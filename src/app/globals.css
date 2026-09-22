@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 html {
-  scroll-behavior: smooth;
+  @media (min-width: 768px) { scroll-behavior: smooth; }
   -webkit-tap-highlight-color: transparent;
 }
 

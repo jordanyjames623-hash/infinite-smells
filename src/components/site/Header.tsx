@@ -30,7 +30,17 @@ export function Header() {
 
   // Sobre el hero oscuro del inicio el header usa vidrio oscuro; al bajar cambia a vidrio claro
   useEffect(() => {
-    const on = () => setDark(pathname === '/' && window.scrollY < window.innerHeight * 0.6)
+    let ticking = false
+    const on = () => {
+      if (!ticking) {
+        window.requestAnimationFrame(() => {
+          const next = pathname === '/' && window.scrollY < window.innerHeight * 0.6
+          setDark(prev => (prev !== next ? next : prev))
+          ticking = false
+        })
+        ticking = true
+      }
+    }
     on()
     window.addEventListener('scroll', on, { passive: true })
     return () => window.removeEventListener('scroll', on)
