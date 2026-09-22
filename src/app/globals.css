@@ -72,3 +72,14 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* Renderizado fluido para tarjetas e imagenes en movil */
+@media (max-width: 768px) {
+  article {
+    content-visibility: auto;
+    contain-intrinsic-size: 320px;
+  }
+  .animate-fade-up {
+    animation-duration: 0.25s !important;
+  }
+}

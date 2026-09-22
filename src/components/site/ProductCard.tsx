@@ -17,7 +17,7 @@ export function ProductCard({ p, index = 0 }: { p: CatalogProduct; index?: numbe
   return (
     <article
       style={{ animationDelay: `${Math.min(index, 8) * 60}ms` }}
-      className="group flex animate-fade-up flex-col overflow-hidden rounded-[28px] border border-black/5 bg-white/70 shadow-sm backdrop-blur transition duration-500 hover:-translate-y-1.5 hover:shadow-lift"
+      className="group flex animate-fade-up flex-col overflow-hidden rounded-[28px] border border-black/5 bg-white/70 shadow-sm transition duration-500 hover:-translate-y-1.5 hover:shadow-lift"
     >
       <Link href={`/producto/${p.slug}`} className="block p-2.5">
         <div className="relative aspect-[4/5] overflow-hidden rounded-[22px] bg-sand-100">
@@ -25,7 +25,7 @@ export function ProductCard({ p, index = 0 }: { p: CatalogProduct; index?: numbe
             <img
               src={p.image_url}
               alt={p.name}
-              loading="lazy"
+              loading="lazy" decoding="async"
               className="h-full w-full object-cover transition duration-700 group-hover:scale-105"
             />
           ) : (
