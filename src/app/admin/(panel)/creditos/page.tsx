@@ -154,7 +154,7 @@ export default function CreditosPage() {
     <div className="space-y-6">
       <PageTitle
         title="Créditos"
-        description="Seguimiento a facturas de crédito, vencimientos y registro de abonos"
+        sub="Seguimiento a facturas de crédito, vencimientos y registro de abonos"
       />
 
       {/* Barra de Filtros con el mismo diseño que Pedidos */}
