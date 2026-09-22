@@ -19,10 +19,10 @@ body {
 @layer components {
   /* Liquid glass */
   .glass {
-    @apply border border-white/30 bg-white/40 shadow-glass backdrop-blur-2xl backdrop-saturate-150;
+    @apply border border-white/30 bg-white/60 backdrop-blur-md md:backdrop-blur-xl; transform: translateZ(0);
   }
   .glass-dark {
-    @apply border border-white/10 bg-army-950/60 shadow-glass backdrop-blur-2xl backdrop-saturate-150;
+    @apply border border-white/10 bg-army-950/75 backdrop-blur-md md:backdrop-blur-xl; transform: translateZ(0);
   }
   .glass-soft {
     @apply border border-black/5 bg-white/60 backdrop-blur-xl;
