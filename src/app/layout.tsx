@@ -14,7 +14,7 @@ const sans = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap
 export const metadata: Metadata = {
   title: { default: 'Infinite Smells', template: '%s · Infinite Smells' },
   description: 'Fragancias que dejan huella. Más que un aroma, es una esencia.',
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000'),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://infinite-smells.vercel.app'),
 }
 
 export const viewport: Viewport = {
