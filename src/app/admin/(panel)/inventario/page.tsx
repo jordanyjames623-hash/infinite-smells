@@ -1,0 +1,211 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import { useAdmin } from '@/components/admin/AdminContext'
+import { Badge, Field, Loading, Modal, PageTitle, Stat, th, td } from '@/components/admin/ui'
+import { errMsg, rows, run, useLoad } from '@/components/admin/hooks'
+import { fmtDate, money } from '@/lib/format'
+
+interface Row {
+  id: string
+  name: string
+  sku: string
+  price: number
+  active: boolean
+}
+interface Move {
+  id: number
+  product_id: string | null
+  delta: number
+  reason: string
+  note: string | null
+  created_at: string
+}
+
+const REASON: Record<string, string> = {
+  sale: 'Venta',
+  restock: 'Reposición',
+  adjustment: 'Ajuste',
+  order_cancel: 'Pedido cancelado',
+}
+
+export default function InventarioPage() {
+  const { supabase, isManager, storeId, myStores, toast } = useAdmin()
+  const [q, setQ] = useState('')
+  const [dlg, setDlg] = useState<{ product: Row; mode: 'restock' | 'adjustment' } | null>(null)
+  const [qty, setQty] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const data = useLoad(async () => {
+    if (!storeId) return { products: [], inv: [], costs: [], moves: [] }
+    const products = await rows<Row>(supabase.from('products').select('id,name,sku,price,active').order('name'))
+    const inv = await rows<{ product_id: string; quantity: number }>(supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId))
+    const costs = isManager ? await rows<{ product_id: string; unit_cost: number }>(supabase.from('product_costs').select('*')) : []
+    const moves = isManager
+      ? await rows<Move>(supabase.from('inventory_movements').select('*').eq('store_id', storeId).order('created_at', { ascending: false }).limit(25))
+      : []
+    return { products, inv, costs, moves }
+  }, [storeId, isManager])
+
+  const stock = useMemo(() => new Map((data.data?.inv ?? []).map((i) => [i.product_id, i.quantity])), [data.data])
+  const cost = useMemo(() => new Map((data.data?.costs ?? []).map((c) => [c.product_id, Number(c.unit_cost)])), [data.data])
+  const names = useMemo(() => new Map((data.data?.products ?? []).map((p) => [p.id, p.name])), [data.data])
+
+  const list = (data.data?.products ?? []).filter((p) => {
+    const t = q.trim().toLowerCase()
+    return !t || p.name.toLowerCase().includes(t) || p.sku.toLowerCase().includes(t)
+  })
+  const units = (data.data?.inv ?? []).reduce((n, i) => n + i.quantity, 0)
+  const totalCost = (data.data?.products ?? []).reduce((n, p) => n + (stock.get(p.id) ?? 0) * (cost.get(p.id) ?? 0), 0)
+  const totalValue = (data.data?.products ?? []).reduce((n, p) => n + (stock.get(p.id) ?? 0) * Number(p.price), 0)
+
+  async function save() {
+    if (!dlg) return
+    let delta = Math.round(Number(qty))
+    if (!delta) return toast('Escribe una cantidad', 'err')
+    if (dlg.mode === 'restock') delta = Math.abs(delta)
+    setBusy(true)
+    try {
+      await run(
+        supabase.rpc('adjust_inventory', {
+          p_product: dlg.product.id,
+          p_store: storeId,
+          p_delta: delta,
+          p_reason: dlg.mode,
+          p_note: note.trim() || null,
+        }),
+      )
+      toast('Inventario actualizado')
+      setDlg(null)
+      setQty('')
+      setNote('')
+      data.reload()
+    } catch (e) {
+      toast(errMsg(e), 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const storeName = myStores.find((s) => s.id === storeId)?.name ?? ''
+
+  return (
+    <>
+      <PageTitle title="Inventario" sub={storeName ? `Existencias en ${storeName}` : 'Selecciona un punto de venta'} />
+
+      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+        <Stat label="Unidades" value={units} />
+        {isManager && <Stat label="Costo de la mercancía" value={money(totalCost)} />}
+        <Stat label="Valor a precio de venta" value={money(totalValue)} />
+      </div>
+
+      <input className="field mb-4 max-w-md" placeholder="Buscar producto o SKU…" value={q} onChange={(e) => setQ(e.target.value)} />
+
+      {data.loading && !data.data ? (
+        <Loading error={data.error} />
+      ) : (
+        <div className="card overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-black/5">
+                <th className={th}>Producto</th>
+                <th className={`${th} text-right`}>Existencia</th>
+                {isManager && <th className={`${th} text-right`}>Costo total</th>}
+                {isManager && <th className={th} />}
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((p) => {
+                const n = stock.get(p.id) ?? 0
+                return (
+                  <tr key={p.id} className="border-b border-black/5 last:border-0">
+                    <td className={td}>
+                      <p className="font-medium">{p.name}</p>
+                      <p className="text-xs text-black/45">{p.sku}</p>
+                    </td>
+                    <td className={`${td} text-right`}>
+                      <Badge tone={n === 0 ? 'red' : n <= 3 ? 'amber' : 'green'}>{n}</Badge>
+                    </td>
+                    {isManager && <td className={`${td} text-right tabular-nums text-black/55`}>{cost.has(p.id) ? money(n * (cost.get(p.id) ?? 0)) : '—'}</td>}
+                    {isManager && (
+                      <td className={`${td} text-right`}>
+                        <div className="flex justify-end gap-2">
+                          <button type="button" className="btn-primary btn-sm" onClick={() => setDlg({ product: p, mode: 'restock' })}>
+                            Reponer
+                          </button>
+                          <button type="button" className="btn-ghost btn-sm" onClick={() => setDlg({ product: p, mode: 'adjustment' })}>
+                            Ajustar
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                )
+              })}
+              {list.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="px-4 py-12 text-center text-black/40">
+                    No hay productos
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {isManager && (data.data?.moves.length ?? 0) > 0 && (
+        <>
+          <h3 className="mb-3 mt-10 font-display text-2xl font-semibold">Movimientos recientes</h3>
+          <div className="card overflow-x-auto">
+            <table className="w-full text-sm">
+              <tbody>
+                {data.data?.moves.map((m) => (
+                  <tr key={m.id} className="border-b border-black/5 last:border-0">
+                    <td className={`${td} text-black/50`}>{fmtDate(m.created_at)}</td>
+                    <td className={td}>{m.product_id ? names.get(m.product_id) ?? '—' : '—'}</td>
+                    <td className={td}>{REASON[m.reason] ?? m.reason}</td>
+                    <td className={`${td} text-black/50`}>{m.note ?? ''}</td>
+                    <td className={`${td} text-right tabular-nums font-medium ${m.delta < 0 ? 'text-red-700' : 'text-army-700'}`}>
+                      {m.delta > 0 ? `+${m.delta}` : m.delta}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {dlg && (
+        <Modal
+          title={dlg.mode === 'restock' ? `Reponer · ${dlg.product.name}` : `Ajustar · ${dlg.product.name}`}
+          onClose={() => setDlg(null)}
+          footer={
+            <>
+              <button type="button" className="btn-ghost btn-sm" onClick={() => setDlg(null)}>
+                Cancelar
+              </button>
+              <button type="button" className="btn-primary btn-sm" disabled={busy} onClick={save}>
+                Guardar
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <Field
+              label={dlg.mode === 'restock' ? 'Unidades que entran' : 'Cambio (usa negativo para restar)'}
+              hint={`Existencia actual: ${stock.get(dlg.product.id) ?? 0}`}
+            >
+              <input className="field" type="number" step="1" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} autoFocus />
+            </Field>
+            <Field label="Nota (opcional)">
+              <input className="field" value={note} onChange={(e) => setNote(e.target.value)} />
+            </Field>
+          </div>
+        </Modal>
+      )}
+    </>
+  )
+}

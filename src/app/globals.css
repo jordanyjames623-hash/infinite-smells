@@ -1,0 +1,74 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html {
+  scroll-behavior: smooth;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  @apply bg-sand-50 text-ink;
+}
+
+::selection {
+  background: #a9b578;
+  color: #0c0e08;
+}
+
+@layer components {
+  /* Liquid glass */
+  .glass {
+    @apply border border-white/30 bg-white/40 shadow-glass backdrop-blur-2xl backdrop-saturate-150;
+  }
+  .glass-dark {
+    @apply border border-white/10 bg-army-950/60 shadow-glass backdrop-blur-2xl backdrop-saturate-150;
+  }
+  .glass-soft {
+    @apply border border-black/5 bg-white/60 backdrop-blur-xl;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-medium tracking-wide transition duration-300 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn bg-army-800 text-sand-50 shadow-[0_6px_20px_rgba(22,26,15,0.25)] hover:-translate-y-0.5 hover:bg-army-700;
+  }
+  .btn-glass {
+    @apply btn glass text-ink hover:bg-white/60;
+  }
+  .btn-light {
+    @apply btn bg-sand-100 text-army-900 hover:-translate-y-0.5 hover:bg-white;
+  }
+  .btn-ghost {
+    @apply btn border border-black/10 bg-transparent text-ink hover:bg-black/5;
+  }
+  .btn-danger {
+    @apply btn border border-red-900/15 bg-transparent text-red-800 hover:bg-red-50;
+  }
+  .btn-sm {
+    @apply px-4 py-2 text-xs;
+  }
+
+  .field {
+    @apply w-full rounded-2xl border border-black/10 bg-white/70 px-4 py-3 text-sm outline-none transition placeholder:text-black/35 focus:border-army-500 focus:bg-white;
+  }
+
+  .eyebrow {
+    @apply text-[11px] font-medium uppercase tracking-[0.28em] text-army-600;
+  }
+
+  .card {
+    @apply rounded-3xl border border-black/5 bg-white/70 shadow-sm backdrop-blur;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
