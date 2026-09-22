@@ -5,7 +5,7 @@ import { waLink } from '@/lib/format'
 import { ProductCard } from '@/components/site/ProductCard'
 import { LogoMark } from '@/components/site/Logo'
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 60
 
 const blurbs: Record<string, string> = {
   perfumes: 'Fragancias con carácter',
