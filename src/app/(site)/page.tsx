@@ -24,35 +24,10 @@ export default async function HomePage() {
     <>
       {/* HERO */}
       <section className="relative isolate overflow-hidden bg-ink text-sand-50">
-        <div aria-hidden className="absolute inset-0 -z-10">
-          <div className="absolute -left-32 top-10 h-[420px] w-[420px] animate-drift rounded-full bg-army-700/50 blur-[110px]" />
-          <div className="absolute right-[-120px] top-1/3 h-[380px] w-[380px] animate-drift rounded-full bg-sand-300/15 blur-[110px] [animation-delay:-6s]" />
-          <div className="absolute bottom-[-160px] left-1/3 h-[340px] w-[340px] rounded-full bg-army-500/25 blur-[120px]" />
-        </div>
-        <div className="mx-auto grid min-h-[100svh] max-w-6xl items-center gap-12 px-6 pb-20 pt-32 lg:grid-cols-[1.15fr_0.85fr]">
-          <div>
-            <p className="eyebrow !text-army-300 animate-fade-up">Infinite Smells</p>
-            <h1
-              style={{ animationDelay: '80ms' }}
-              className="mt-5 animate-fade-up font-display text-[3.4rem] font-medium uppercase leading-[0.95] tracking-tight sm:text-7xl lg:text-[5.5rem]"
-            >
-              Fragancias que dejan huella
-            </h1>
-            <p style={{ animationDelay: '180ms' }} className="mt-6 max-w-md animate-fade-up text-lg text-sand-200/80">
-              Más que un aroma, es una esencia.
-            </p>
-            <div style={{ animationDelay: '280ms' }} className="mt-10 flex animate-fade-up flex-wrap gap-3">
-              <Link href="/catalogo" className="btn-light !px-8 !py-4">
-                Explorar colección <ArrowRight size={16} />
-              </Link>
-              <Link
-                href="/#nosotros"
-                className="btn glass-dark !px-8 !py-4 text-sand-50 hover:!bg-white/10"
-              >
-                Conócenos
-              </Link>
-            </div>
-          </div>
+        <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden" style={{ transform: "translate3d(0,0,0)" }}>
+      <div className="absolute -left-32 top-10 h-[420px] w-[420px] rounded-full opacity-40" style={{ background: "radial-gradient(circle, rgba(74,86,66,0.6) 0%, transparent 70%)" }} />
+      <div className="absolute -right-24 top-1/3 h-[380px] w-[380px] rounded-full opacity-20" style={{ background: "radial-gradient(circle, rgba(230,225,215,0.4) 0%, transparent 70%)" }} />
+    </div>
 
           <div className="relative hidden h-[520px] lg:block" aria-hidden>
             {hero.length > 0 ? (
