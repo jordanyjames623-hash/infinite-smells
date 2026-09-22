@@ -83,3 +83,27 @@ body {
     animation-duration: 0.25s !important;
   }
 }
+
+/* Aceleracion por hardware y fluidez total para iOS Safari */
+@media (max-width: 768px) {
+  header {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background-color: rgba(14, 18, 14, 0.95) !important;
+    transform: translateZ(0);
+    will-change: transform;
+  }
+  
+  /* Eliminar sombras pesadas que causan lag en el scroll de iPhone */
+  .shadow-glass,
+  .shadow-lift,
+  .shadow-2xl {
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08) !important;
+  }
+  
+  /* Forzar aceleracion GPU nativa en el cuerpo de la web */
+  body, main {
+    -webkit-overflow-scrolling: touch;
+    transform: translate3d(0, 0, 0);
+  }
+}
