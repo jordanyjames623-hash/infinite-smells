@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic'
+
 'use client'
 
 import { useAdmin } from '@/components/admin/AdminContext'
