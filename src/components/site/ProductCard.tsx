@@ -1,3 +1,4 @@
+import { optimizeImage } from "@/lib/image"
 import Link from 'next/link'
 import { ImageOff } from 'lucide-react'
 import { money } from '@/lib/format'
@@ -23,7 +24,7 @@ export function ProductCard({ p, index = 0 }: { p: CatalogProduct; index?: numbe
         <div className="relative aspect-[4/5] overflow-hidden rounded-[22px] bg-sand-100">
           {p.image_url ? (
             <img
-              src={p.image_url}
+              src={optimizeImage(p.image_url, 480, 75)}
               alt={p.name}
               loading="lazy" decoding="async"
               className="h-full w-full object-cover transition duration-700 group-hover:scale-105"

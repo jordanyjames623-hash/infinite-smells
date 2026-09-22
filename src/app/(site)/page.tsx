@@ -1,3 +1,4 @@
+import { optimizeImage } from "@/lib/image"
 import Link from 'next/link'
 import { ArrowRight, Gem, MessageCircle, ShieldCheck, Sparkles } from 'lucide-react'
 import { getCatalog, getCategories, getPublicSettings } from '@/lib/data'
@@ -62,7 +63,7 @@ export default async function HomePage() {
                     i === 0 ? 'left-4 top-0 rotate-[-4deg]' : 'bottom-0 right-2 rotate-[5deg] [animation-delay:-5s]'
                   }`}
                 >
-                  <img src={p.image_url as string} alt="" className="aspect-[4/5] w-full rounded-[28px] object-cover" />
+                  <img src={optimizeImage(p.image_url as string, 500, 80)} alt="" className="aspect-[4/5] w-full rounded-[28px] object-cover" />
                   <div className="px-3 pb-2 pt-3">
                     <p className="font-display text-xl font-semibold">{p.name}</p>
                     {p.brand && <p className="text-xs uppercase tracking-widest text-sand-200/60">{p.brand}</p>}
@@ -115,7 +116,7 @@ export default async function HomePage() {
             </Link>
           </div>
           <div className="mt-10 grid grid-cols-1 gap-5 min-[520px]:grid-cols-2 lg:grid-cols-4">
-            {featured.map((p, i) => (
+            {featured.slice(0, 8).map((p, i) => (
               <ProductCard key={p.id} p={p} index={i} />
             ))}
           </div>
