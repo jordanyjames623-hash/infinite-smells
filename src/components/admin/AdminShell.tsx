@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import {
   Boxes,
   ClipboardList,
+  Receipt,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -30,6 +31,7 @@ const NAV = [
   { href: '/admin', label: 'Dashboard', icon: LayoutDashboard, min: 'employee' },
   { href: '/admin/venta', label: 'Nueva venta', icon: ShoppingCart, min: 'employee' },
   { href: '/admin/pedidos', label: 'Pedidos', icon: ClipboardList, min: 'employee' },
+  { href: '/admin/creditos', label: 'Créditos', icon: Receipt, min: 'employee' },
   { href: '/admin/productos', label: 'Productos', icon: Package, min: 'employee' },
   { href: '/admin/inventario', label: 'Inventario', icon: Boxes, min: 'employee' },
   { href: '/admin/clientes', label: 'Clientes', icon: Users, min: 'employee' },
