@@ -1,36 +1,16 @@
-'use client'
+import Link from 'next/link';
 
-import React from 'react'
-import Link from 'next/link'
-
-interface LogoProps {
-  className?: string
-  light?: boolean
-}
-
-export function LogoMark({ className = 'h-10 w-10' }: { className?: string }) {
+export default function Logo() {
   return (
-    <img
-      src="/logo.png"
-      alt="Infinite Smells"
-      className={`rounded-full object-cover border border-amber-900/40 ${className}`}
-    />
-  )
-}
-
-export function Logo({ className = '', light = false }: LogoProps) {
-  return (
-    <Link href="/" className={`flex items-center gap-3 ${className}`}>
-      <LogoMark className="h-10 w-10" />
-      <span
-        className={`font-serif text-lg font-bold tracking-widest hidden sm:inline-block ${
-          light ? 'text-white' : 'text-amber-100'
-        }`}
-      >
-        INFINITE SMELLS
+    <Link href="/" className="inline-flex items-center gap-3">
+      <img
+        src="/logo.png"
+        alt="Infinite Smells"
+        className="h-11 w-11 rounded-full object-cover border border-army-400/30 shadow-md"
+      />
+      <span className="font-display text-lg tracking-wider uppercase text-sand-50">
+        Infinite Smells
       </span>
     </Link>
-  )
+  );
 }
-
-export default Logo
