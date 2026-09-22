@@ -63,7 +63,7 @@ export default async function HomePage() {
                     i === 0 ? 'left-4 top-0 rotate-[-4deg]' : 'bottom-0 right-2 rotate-[5deg] [animation-delay:-5s]'
                   }`}
                 >
-                  <img src={optimizeImage(p.image_url as string, 500, 80)} alt="" className="aspect-[4/5] w-full rounded-[28px] object-cover" />
+                  <img src={optimizeImage(p.image_url as string)} alt="" className="aspect-[4/5] w-full rounded-[28px] object-cover" />
                   <div className="px-3 pb-2 pt-3">
                     <p className="font-display text-xl font-semibold">{p.name}</p>
                     {p.brand && <p className="text-xs uppercase tracking-widest text-sand-200/60">{p.brand}</p>}
