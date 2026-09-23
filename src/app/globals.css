@@ -240,15 +240,8 @@ footer .text-black\/50 {
 
 /* LIQUID GLASS 3D HIPER-REFLECTANTE */
 .liquid-glass-3d {
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.12) 0%,
-    rgba(255, 255, 255, 0.03) 40%,
-    rgba(15, 30, 20, 0.45) 100%
-  ) !important;
-  backdrop-filter: blur(20px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
-  border-radius: 2rem !important;
+  background: #19221d !important;
+  border-radius: 1.5rem !important;
   border: 1px solid rgba(255, 255, 255, 0.18) !important;
   border-top: 1.5px solid rgba(255, 255, 255, 0.5) !important;
   border-left: 1.5px solid rgba(255, 255, 255, 0.35) !important;
