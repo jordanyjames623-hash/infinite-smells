@@ -241,6 +241,61 @@ export default function InventarioPage() {
           </div>
         </Modal>
       )}
+      {share && (
+        <Modal
+          title="Compartir catálogo"
+          onClose={() => setShare(false)}
+          footer={
+            <div className="flex items-center gap-2">
+              <a
+                href={catalogUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-ghost btn-sm inline-flex items-center gap-1.5"
+              >
+                <ExternalLink size={14} /> Abrir tienda
+              </a>
+              <button type="button" className="btn-ghost btn-sm" onClick={() => setShare(false)}>
+                Cerrar
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-4">
+            <p className="text-sm text-black/55">
+              Comparte este enlace con tus clientes para que vean las existencias y precios actualizados en tiempo real.
+            </p>
+            <div className="flex gap-2">
+              <input
+                readOnly
+                value={catalogUrl}
+                onFocus={(e) => e.target.select()}
+                className="field !py-2.5 text-sm flex-1"
+              />
+              <button type="button" onClick={copyLink} className="btn-ghost btn-sm shrink-0">
+                {copied ? (
+                  <span className="inline-flex items-center gap-1">
+                    <Check size={14} /> Copiado
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1">
+                    <Copy size={14} /> Copiar
+                  </span>
+                )}
+              </button>
+            </div>
+            <a
+              className="btn-primary w-full inline-flex items-center justify-center gap-2 text-center"
+              href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <MessageCircle size={16} /> Compartir por WhatsApp
+            </a>
+          </div>
+        </Modal>
+      )}
+
     </>
   )
 }
