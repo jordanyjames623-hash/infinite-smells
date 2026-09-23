@@ -41,11 +41,7 @@ export function ProductCard({
 
   return (
     <article
-      className={`group relative overflow-hidden rounded-3xl transition-all duration-300 hover:-translate-y-1.5 ${
-        isList
-          ? 'flex flex-row items-center p-3 sm:p-4 gap-4'
-          : 'flex flex-col p-3 sm:p-3.5'
-      } bg-white/70 backdrop-blur-md border border-army-950/10 shadow-[0_8px_30px_rgb(0,0,0,0.06)] hover:shadow-[0_20px_40px_rgba(20,35,25,0.14)] dark:bg-[#121915]/80 dark:border-emerald-500/20 dark:shadow-[0_10px_35px_rgba(0,0,0,0.6)] dark:hover:border-emerald-400/40`}
+      className={`group relative overflow-hidden liquid-glass-3d ${isList ? 'flex flex-row items-center p-3 sm:p-4 gap-4' : 'flex flex-col p-3.5'}`}
     >
       {/* Insignia superior izquierda */}
       <div className="absolute left-4 top-4 z-10">
