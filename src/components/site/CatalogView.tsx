@@ -19,6 +19,7 @@ export function CatalogView({
   const [q, setQ] = useState(initialQ)
   const [cat, setCat] = useState(initialCat)
   const [onlyStock, setOnlyStock] = useState(false)
+  const [showOnlySales, setShowOnlySales] = useState(false)
   const [viewMode, setViewMode] = useState<'grid2' | 'list' | 'single'>('grid2')
 
   const list = useMemo(() => {
@@ -26,6 +27,7 @@ export function CatalogView({
     return products.filter((p) => {
       if (cat && p.category_slug !== cat) return false
       if (onlyStock && !p.in_stock) return false
+    if (showOnlySales && !(p.discount_percent && p.discount_percent > 0)) return false
       if (!t) return true
       return [p.name, p.brand ?? '', p.description ?? '', p.sku].some((s) => s.toLowerCase().includes(t))
     })

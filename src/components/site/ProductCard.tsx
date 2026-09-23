@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { ImageOff, Sparkles, X } from 'lucide-react'
+import { ImageOff, Sparkles, X, Flame } from 'lucide-react'
 import { money } from '@/lib/format'
 import type { CatalogProduct } from '@/lib/types'
 import { AddToCartButton } from './AddToCart'
