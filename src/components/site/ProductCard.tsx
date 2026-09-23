@@ -49,7 +49,7 @@ export function ProductCard({
     >
       {/* Insignia superior izquierda */}
       <div className="absolute left-4 top-4 z-10">
-        <AvailabilityBadge a={p.availability} />
+        
       </div>
 
       {/* Contenedor de la Imagen con relieve 3D */}
@@ -102,7 +102,12 @@ export function ProductCard({
 
           {/* Precio y Rebajas */}
           <div className="mt-2 flex items-baseline gap-2">
-            {p.discount_percent && p.discount_percent > 0 && p.original_price && p.original_price > p.price ? (
+            {p.availability && (
+            <div className="pt-0.5 pb-1">
+              <AvailabilityBadge a={p.availability} />
+            </div>
+          )}
+          {p.discount_percent && p.discount_percent > 0 && p.original_price && p.original_price > p.price ? (
               <div className="flex items-center gap-1.5">
                 <span className="text-xs text-black/40 line-through dark:text-white/40 tabular-nums">
                   {money(p.original_price)}
