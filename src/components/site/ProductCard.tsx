@@ -83,18 +83,18 @@ export function ProductCard({
             <span className="text-[11px] font-semibold uppercase tracking-wider text-black/45 dark:text-emerald-400/80">
               {p.brand || 'Infinite Smells'}
             </span>
+            <div className="flex flex-col items-end gap-1.5">
             {p.notes && (
-              <div className="flex flex-col items-end gap-1.5">
-            <button
+              <button
                 type="button"
                 onClick={() => setShowNotes(!showNotes)}
                 className="inline-flex items-center gap-1 rounded-full bg-army-950/5 px-2 py-0.5 text-[10px] font-medium text-army-950/70 hover:bg-army-950/10 dark:bg-white/10 dark:text-sand-200"
               >
                 <Sparkles size={11} /> Notas
               </button>
+            )}
             {p.availability && <AvailabilityBadge a={p.availability} />}
           </div>
-            )}
           </div>
 
           <h3 className="mt-1 font-display text-base font-bold text-army-950 dark:text-sand-50 line-clamp-1">
