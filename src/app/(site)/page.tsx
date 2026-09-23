@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 import Link from 'next/link'
 import Image from 'next/image'
 import { ArrowRight, Sparkles, ShieldCheck, Truck, RefreshCw } from 'lucide-react'
@@ -5,7 +7,6 @@ import { getCatalog, getCategories, getPublicSettings } from '@/lib/data'
 import { ProductCard } from '@/components/site/ProductCard'
 import { optimizeImage } from '@/lib/image'
 
-export const revalidate = 60
 
 export default async function HomePage() {
   const [products, categories, settings] = await Promise.all([

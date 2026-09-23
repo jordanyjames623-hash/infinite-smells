@@ -11,50 +11,79 @@ function publicClient() {
 }
 
 export async function getCatalog(): Promise<CatalogProduct[]> {
-  const { data } = await publicClient()
-    .from('catalog_products')
-    .select('*')
-    .order('featured', { ascending: false })
-    .order('name');
-  return ((data ?? []) as CatalogProduct[]).map((p) => ({ ...p, price: Number(p.price) }));
+  try {
+    const { data, error } = await publicClient()
+      .from('catalog_products')
+      .select('*')
+      .order('featured', { ascending: false })
+      .order('name');
+    if (error || !data) return [];
+    return data.map((p: any) => ({ ...p, price: Number(p.price) }));
+  } catch {
+    return [];
+  }
 }
 
 export async function getProductBySlug(slug: string): Promise<CatalogProduct | null> {
-  const { data } = await publicClient()
-    .from('catalog_products')
-    .select('*')
-    .eq('slug', slug)
-    .maybeSingle();
-  return data ? ({ ...data, price: Number(data.price) } as CatalogProduct) : null;
+  try {
+    const { data, error } = await publicClient()
+      .from('catalog_products')
+      .select('*')
+      .eq('slug', slug)
+      .maybeSingle();
+    if (error || !data) return null;
+    return { ...data, price: Number(data.price) } as CatalogProduct;
+  } catch {
+    return null;
+  }
 }
 
 export async function getCategories(): Promise<Category[]> {
-  const { data } = await publicClient()
-    .from('categories')
-    .select('*')
-    .eq('active', true)
-    .order('sort_order');
-  return (data ?? []) as Category[];
+  try {
+    const { data, error } = await publicClient()
+      .from('categories')
+      .select('*')
+      .eq('active', true)
+      .order('sort_order');
+    return (data ?? []) as Category[];
+  } catch {
+    return [];
+  }
 }
 
 export async function getPublicSettings(): Promise<PublicSettings> {
-  const { data } = await publicClient()
-    .from('settings')
-    .select('*')
-    .limit(1)
-    .maybeSingle();
+  try {
+    const { data } = await publicClient()
+      .from('settings')
+      .select('*')
+      .limit(1)
+      .maybeSingle();
 
-  const settingsObj: any = {
-    whatsapp: (data as any)?.whatsapp || FALLBACK_WHATSAPP,
-    business_name: (data as any)?.business_name || (BRAND as any)?.name || 'Infinite Smells',
-    address: (data as any)?.address || (BRAND as any)?.address || '',
-    schedule: (data as any)?.schedule || (BRAND as any)?.schedule || '',
-    instagram: (data as any)?.instagram || '',
-    facebook: (data as any)?.facebook || '',
-    tiktok: (data as any)?.tiktok || ''
-  };
+    const d = data as any;
+    const settings = {
+      name: d?.name || (BRAND as any)?.name || 'Infinite Smells',
+      whatsapp: d?.whatsapp || FALLBACK_WHATSAPP,
+      shippingFee: Number(d?.shippingFee ?? d?.shipping_fee ?? 0),
+      address: d?.address || (BRAND as any)?.address || '',
+      schedule: d?.schedule || (BRAND as any)?.schedule || '',
+      instagram: d?.instagram || '',
+      facebook: d?.facebook || '',
+      tiktok: d?.tiktok || ''
+    };
 
-  return settingsObj as PublicSettings;
+    return settings as unknown as PublicSettings;
+  } catch {
+    return {
+      name: (BRAND as any)?.name || 'Infinite Smells',
+      whatsapp: FALLBACK_WHATSAPP,
+      shippingFee: 0,
+      address: (BRAND as any)?.address || '',
+      schedule: (BRAND as any)?.schedule || '',
+      instagram: '',
+      facebook: '',
+      tiktok: ''
+    } as unknown as PublicSettings;
+  }
 }
 
 export const getSettings = getPublicSettings;
