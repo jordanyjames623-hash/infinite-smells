@@ -10,7 +10,6 @@ import { money } from '@/lib/format'
 import { AddWithQuantity } from '@/components/site/AddToCart'
 import { AvailabilityBadge } from '@/components/site/ProductCard'
 
-export const dynamic = 'force-dynamic'
 
 export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
   const p = await getProductBySlug(params.slug)
