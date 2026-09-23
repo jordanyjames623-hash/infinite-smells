@@ -44,6 +44,7 @@ export interface CatalogProduct {
 }
 
 export interface Product {
+  notes?: string | null;
   id: string
   sku: string
   slug: string
