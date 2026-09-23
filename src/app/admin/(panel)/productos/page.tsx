@@ -330,9 +330,18 @@ export default function ProductosPage() {
                 </Field>
               )}
               <Field label="Descripción" className="sm:col-span-2">
-                <textarea className="field" rows={3} value={edit.description} onChange={(e) => set('description', e.target.value)} />
-              </Field>
-              <label className="flex items-center gap-2 text-sm">
+            <textarea className="field" rows={3} value={edit.description} onChange={(e) => set('description', e.target.value)} />
+          </Field>
+                    <Field label="Notas del perfume (Opcional)" className="sm:col-span-2">
+            <textarea
+              className="field"
+              rows={2}
+              placeholder="Ej: Salida: Bergamota, Manzana | Corazón: Jazmín | Fondo: Ámbar, Vainilla"
+              value={edit.notes}
+              onChange={(e) => set("notes", e.target.value)}
+            />
+          </Field>
+<label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" className="h-4 w-4 accent-army-700" checked={edit.active} onChange={(e) => set('active', e.target.checked)} />
                 Visible en el catálogo
               </label>
