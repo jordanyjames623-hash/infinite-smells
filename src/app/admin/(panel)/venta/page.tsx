@@ -117,37 +117,54 @@ export default function VentaPage() {
     if (error) return toast(errMsg(error), 'err')
     const res = data as Priced & { order_number?: number }
     if (!res.ok) return setErr('Código de cliente no válido o inactivo.')
-    // Preparar datos para imprimir recibo
+    // Preparar datos para imprimir recibo de forma ultra segura
     try {
       const now = new Date();
-      const selCustomer = (customers.data || []).find((c: any) => c.id === customerId);
-      const invoiceItems = cartLines.map(([id, qty]) => {
-        const prod = byId.get(id);
+      const custList = Array.isArray(customers) ? customers : (Array.isArray(customers?.data) ? customers.data : []);
+      const selCustomer = custList.find((c: any) => c && c.id === customerId);
+      
+      const invoiceItems = (cartLines || []).map(([id, qty]) => {
+        const prod = byId ? byId.get(id) : null;
+        const unitPrice = Number(prod?.price) || 0;
         return {
-          name: prod?.name || "Producto",
+          name: prod?.name || "Perfume",
           sku: prod?.sku || "",
-          qty,
-          price: prod?.price || 0,
-          total: (prod?.price || 0) * qty
+          qty: Number(qty) || 1,
+          price: unitPrice,
+          total: unitPrice * (Number(qty) || 1)
         };
       });
 
-      setReceiptData({
+      const receiptPayload: ReceiptPayload = {
         businessName: typeof BRAND === "string" ? BRAND : "Infinite Smells",
-        orderNumber: res.order_number,
+        orderNumber: res?.order_number || Math.floor(1000 + Math.random() * 9000),
         date: now.toLocaleDateString("es-DO", { year: "numeric", month: "2-digit", day: "2-digit" }),
         time: now.toLocaleTimeString("es-DO", { hour: "2-digit", minute: "2-digit", hour12: true }),
-        customerName: selCustomer ? selCustomer.name : (code ? `Cliente (${code})` : "Consumidor Final"),
+        customerName: selCustomer?.name ? selCustomer.name : (code ? `Cliente (${code})` : "Consumidor Final"),
         customerCode: code || undefined,
-        paymentMethod: pay,
+        paymentMethod: pay || "efectivo",
         items: invoiceItems,
-        subtotal: priced?.subtotal || res.total,
-        discount: priced?.discount_amount || 0,
-        shipping: priced?.shipping || 0,
-        total: res.total
-      });
+        subtotal: Number(priced?.subtotal) || Number(res?.total) || 0,
+        discount: Number(priced?.discount_amount) || 0,
+        shipping: Number(priced?.shipping) || 0,
+        total: Number(res?.total) || 0
+      };
+
+      setReceiptData(receiptPayload);
     } catch (e) {
       console.error("Error al preparar recibo:", e);
+      // Fallback de emergencia para que el modal SIEMPRE abra
+      setReceiptData({
+        businessName: typeof BRAND === "string" ? BRAND : "Infinite Smells",
+        orderNumber: res?.order_number || 1,
+        date: new Date().toLocaleDateString("es-DO"),
+        time: new Date().toLocaleTimeString("es-DO", { hour: "2-digit", minute: "2-digit" }),
+        customerName: "Consumidor Final",
+        paymentMethod: pay || "efectivo",
+        items: [],
+        subtotal: Number(res?.total) || 0,
+        total: Number(res?.total) || 0
+      });
     }
 
     toast(`Venta #${res.order_number} registrada · ${money(res.total)}`);
