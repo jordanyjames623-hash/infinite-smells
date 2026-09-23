@@ -28,29 +28,31 @@ export default async function HomePage() {
           style={{ transform: 'translate3d(0,0,0)' }}
         >
           <div 
-            className="absolute -left-32 top-10 h-[420px] w-[420px] rounded-full opacity-35" 
+            className="absolute -left-20 top-0 h-[300px] w-[300px] sm:h-[420px] sm:w-[420px] rounded-full opacity-35" 
             style={{ background: 'radial-gradient(circle, rgba(74,86,66,0.6) 0%, transparent 70%)' }} 
           />
           <div 
-            className="absolute -right-24 top-1/3 h-[380px] w-[380px] rounded-full opacity-20" 
+            className="absolute -right-16 top-1/4 h-[260px] w-[260px] sm:h-[380px] sm:w-[380px] rounded-full opacity-20" 
             style={{ background: 'radial-gradient(circle, rgba(230,225,215,0.4) 0%, transparent 70%)' }} 
           />
         </div>
 
-        <div className="mx-auto grid min-h-[100svh] max-w-6xl items-center gap-12 px-6 pb-20 pt-32 lg:grid-cols-[1.15fr_0.85fr]">
-          <div>
-            <p className="eyebrow !text-army-300">Infinite Smells</p>
-            <h1 className="mt-5 font-display text-[3.4rem] font-medium uppercase leading-[0.95] tracking-tight sm:text-7xl lg:text-[5.5rem]">
+        <div className="mx-auto grid max-w-6xl items-center gap-8 px-4 pb-14 pt-24 sm:px-6 sm:pb-20 sm:pt-32 lg:grid-cols-[1.15fr_0.85fr]">
+          <div className="text-left">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-army-300">
+              Infinite Smells
+            </p>
+            <h1 className="mt-3 font-display text-4xl font-medium uppercase leading-[1.05] tracking-tight sm:text-6xl lg:text-[5.2rem]">
               Fragancias que dejan huella
             </h1>
-            <p className="mt-6 max-w-md text-lg text-sand-200/80">
+            <p className="mt-4 max-w-md text-base text-sand-200/80 sm:text-lg">
               Más que un aroma, es una esencia.
             </p>
-            <div className="mt-10 flex flex-wrap gap-3">
-              <Link href="/catalogo" className="btn-light px-8 py-4">
+            <div className="mt-7 flex flex-wrap gap-3">
+              <Link href="/catalogo" className="btn-light px-6 py-3.5 text-sm font-medium sm:px-8 sm:py-4">
                 Explorar colección <ArrowRight size={16} />
               </Link>
-              <Link href="#nosotros" className="btn glass-dark px-8 py-4 text-sand-50 hover:!bg-white/10">
+              <Link href="#nosotros" className="btn glass-dark px-6 py-3.5 text-sm text-sand-50 hover:!bg-white/10 sm:px-8 sm:py-4">
                 Conócenos
               </Link>
             </div>
@@ -85,34 +87,34 @@ export default async function HomePage() {
       </section>
 
       {/* BENEFICIOS */}
-      <section className="border-y border-black/5 bg-sand-100/60 py-10">
-        <div className="mx-auto grid max-w-6xl grid-cols-2 gap-6 px-6 sm:grid-cols-4">
-          <div className="flex items-center gap-3">
-            <Sparkles className="text-army-700" size={24} />
+      <section className="border-y border-black/5 bg-sand-100/60 py-6 sm:py-10">
+        <div className="mx-auto grid max-w-6xl grid-cols-2 gap-4 px-4 sm:grid-cols-4 sm:gap-6 sm:px-6">
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <Sparkles className="shrink-0 text-army-700" size={20} />
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-army-950">Originales</p>
-              <p className="text-xs text-black/60">100% garantizados</p>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-army-950 sm:text-xs">Originales</p>
+              <p className="text-[11px] text-black/60 sm:text-xs">100% garantizados</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <Truck className="text-army-700" size={24} />
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <Truck className="shrink-0 text-army-700" size={20} />
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-army-950">Envíos rápidos</p>
-              <p className="text-xs text-black/60">A todo el país</p>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-army-950 sm:text-xs">Envíos rápidos</p>
+              <p className="text-[11px] text-black/60 sm:text-xs">A todo el país</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <ShieldCheck className="text-army-700" size={24} />
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <ShieldCheck className="shrink-0 text-army-700" size={20} />
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-army-950">Compra segura</p>
-              <p className="text-xs text-black/60">Atención directa</p>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-army-950 sm:text-xs">Compra segura</p>
+              <p className="text-[11px] text-black/60 sm:text-xs">Atención directa</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <RefreshCw className="text-army-700" size={24} />
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <RefreshCw className="shrink-0 text-army-700" size={20} />
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-army-950">Variedad</p>
-              <p className="text-xs text-black/60">Nuevos ingresos</p>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-army-950 sm:text-xs">Variedad</p>
+              <p className="text-[11px] text-black/60 sm:text-xs">Nuevos ingresos</p>
             </div>
           </div>
         </div>
@@ -120,17 +122,17 @@ export default async function HomePage() {
 
       {/* DESTACADOS */}
       {featured.length > 0 && (
-        <section className="mx-auto max-w-6xl px-6 py-24">
-          <div className="flex items-end justify-between gap-4">
+        <section className="mx-auto max-w-6xl px-3.5 py-12 sm:px-6 sm:py-20">
+          <div className="flex items-end justify-between gap-4 px-1 sm:px-0">
             <div>
-              <p className="eyebrow">Selección</p>
-              <h2 className="mt-3 font-display text-4xl font-semibold text-army-950 sm:text-5xl">Destacados</h2>
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-army-700">Selección</p>
+              <h2 className="mt-1.5 font-display text-3xl font-semibold text-army-950 sm:text-4xl">Destacados</h2>
             </div>
-            <Link href="/catalogo" className="hidden text-sm text-army-700 underline-offset-4 hover:underline sm:block">
-              Ver todo el catálogo &rarr;
+            <Link href="/catalogo" className="text-xs font-medium text-army-700 underline-offset-4 hover:underline sm:text-sm">
+              Ver todo &rarr;
             </Link>
           </div>
-          <div className="mt-10 grid grid-cols-1 gap-5 min-[520px]:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
             {featured.map((p, i) => (
               <ProductCard key={p.id} p={p} index={i} />
             ))}
@@ -139,13 +141,13 @@ export default async function HomePage() {
       )}
 
       {/* NOSOTROS */}
-      <section id="nosotros" className="scroll-mt-24 bg-army-900 py-24 text-sand-100">
-        <div className="mx-auto max-w-6xl px-6">
-          <p className="eyebrow !text-army-300">Nosotros</p>
-          <h2 className="mt-3 max-w-2xl font-display text-4xl font-semibold sm:text-5xl">
+      <section id="nosotros" className="scroll-mt-20 bg-army-900 py-14 text-sand-100 sm:py-20">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-army-300">Nosotros</p>
+          <h2 className="mt-2.5 max-w-2xl font-display text-2xl font-semibold sm:text-4xl">
             Una marca hecha para quienes valoran los detalles
           </h2>
-          <p className="mt-6 max-w-xl text-sand-200/80 leading-relaxed">
+          <p className="mt-4 max-w-xl text-sm leading-relaxed text-sand-200/80 sm:text-base">
             En {settings.name || 'Infinite Smells'} ofrecemos fragancias exclusivas y de alta durabilidad, seleccionadas cuidadosamente para resaltar tu personalidad en cualquier ocasión.
           </p>
         </div>

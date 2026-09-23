@@ -1,10 +1,10 @@
-import Image from "next/image"
-import { optimizeImage } from "@/lib/image"
 import Link from 'next/link'
+import Image from 'next/image'
 import { ImageOff } from 'lucide-react'
 import { money } from '@/lib/format'
 import type { CatalogProduct } from '@/lib/types'
 import { AddToCartButton } from './AddToCart'
+import { optimizeImage } from '@/lib/image'
 
 export function AvailabilityBadge({ a }: { a: CatalogProduct['availability'] }) {
   const map = {
@@ -12,44 +12,55 @@ export function AvailabilityBadge({ a }: { a: CatalogProduct['availability'] }) 
     low: { t: 'Últimas unidades', c: 'bg-amber-100 text-amber-900' },
     out: { t: 'Agotado', c: 'bg-black/10 text-black/60' },
   } as const
-  return <span className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${map[a].c}`}>{map[a].t}</span>
+  return <span className={`rounded-full px-2 py-0.5 text-[10px] sm:text-[11px] font-medium ${map[a].c}`}>{map[a].t}</span>
 }
 
 export function ProductCard({ p, index = 0 }: { p: CatalogProduct; index?: number }) {
   return (
     <article
-      style={{ animationDelay: `${Math.min(index, 8) * 60}ms` }}
-      className="group flex animate-fade-up flex-col overflow-hidden rounded-[28px] border border-black/5 bg-white/70 shadow-sm transition duration-500 hover:-translate-y-1.5 hover:shadow-lift"
+      className="group flex flex-col overflow-hidden rounded-2xl sm:rounded-[24px] border border-black/5 bg-white/80 shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-md"
     >
-      <Link href={`/producto/${p.slug}`} className="block p-2.5">
-        <div className="relative aspect-[4/5] overflow-hidden rounded-[22px] bg-sand-100">
+      <Link href={`/producto/${p.slug}`} className="block p-1.5 sm:p-2.5">
+        <div className="relative aspect-[4/5] overflow-hidden rounded-xl sm:rounded-[18px] bg-sand-100">
           {p.image_url ? (
             <Image
               src={optimizeImage(p.image_url)}
-              alt={p.name || "Perfume"}
+              alt={p.name || 'Perfume'}
               fill
-              sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
               className="object-cover transition duration-500 group-hover:scale-105"
             />
           ) : (
             <div className="grid h-full w-full place-items-center text-army-700/40">
-              <ImageOff size={34} />
+              <ImageOff size={28} />
             </div>
           )}
-          <div className="absolute left-3 top-3">
+          <div className="absolute left-2 top-2 sm:left-3 sm:top-3">
             <AvailabilityBadge a={p.availability} />
           </div>
         </div>
       </Link>
-      <div className="flex flex-1 flex-col px-5 pb-5 pt-2">
-        {p.brand && <p className="eyebrow !tracking-[0.22em]">{p.brand}</p>}
+
+      <div className="flex flex-1 flex-col p-3 sm:px-4 sm:pb-4 sm:pt-1">
+        {p.brand && (
+          <p className="text-[10px] sm:text-xs uppercase tracking-wider text-army-600 font-medium truncate">
+            {p.brand}
+          </p>
+        )}
         <Link href={`/producto/${p.slug}`}>
-          <h3 className="mt-1 font-display text-2xl font-semibold leading-tight text-army-950">{p.name}</h3>
+          <h3 className="mt-0.5 font-display text-sm sm:text-lg font-semibold leading-tight text-army-950 line-clamp-2">
+            {p.name}
+          </h3>
         </Link>
-        {p.description && <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-black/55">{p.description}</p>}
-        <div className="mt-auto pt-4">
-          <p className="mb-3 font-display text-2xl font-semibold text-army-800">{money(p.price)}</p>
-          <AddToCartButton id={p.id} disabled={!p.in_stock} compact />
+        <div className="mt-auto pt-2.5 sm:pt-3">
+          <div className="flex items-center justify-between gap-1">
+            <span className="font-semibold text-xs sm:text-base text-army-900">
+              {money(p.price)}
+            </span>
+          </div>
+          <div className="mt-2">
+            <AddToCartButton product={p} />
+          </div>
         </div>
       </div>
     </article>
