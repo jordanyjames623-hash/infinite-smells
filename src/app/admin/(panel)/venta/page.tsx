@@ -1,12 +1,13 @@
-
 'use client'
 
+import { Minus, Plus, Search, Trash2, Printer, CheckCircle } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Minus, Plus, Search, Trash2 } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
-import { Badge, Field, Loading, PageTitle } from '@/components/admin/ui'
+import { Badge, Field, Loading, PageTitle, Modal } from '@/components/admin/ui'
 import { errMsg, rows, useLoad } from '@/components/admin/hooks'
-import { money } from '@/lib/format'
+import { money } from '@/lib/format';
+import { printReceipt, type ReceiptPayload } from '@/lib/receipt';
+import { BRAND } from '@/lib/config';
 import type { Priced } from '@/lib/types'
 
 interface Item {
@@ -28,7 +29,8 @@ export default function VentaPage() {
   const [notes, setNotes] = useState('')
   const [priced, setPriced] = useState<Priced | null>(null)
   const [err, setErr] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(false);
+  const [receiptData, setReceiptData] = useState<ReceiptPayload | null>(null);
   const seq = useRef(0)
 
   const items = useLoad(async () => {
@@ -115,7 +117,40 @@ export default function VentaPage() {
     if (error) return toast(errMsg(error), 'err')
     const res = data as Priced & { order_number?: number }
     if (!res.ok) return setErr('Código de cliente no válido o inactivo.')
-    toast(`Venta #${res.order_number} registrada · ${money(res.total)}`)
+    // Preparar datos para imprimir recibo
+    try {
+      const now = new Date();
+      const selCustomer = (customers.data || []).find((c: any) => c.id === customerId);
+      const invoiceItems = cartLines.map(([id, qty]) => {
+        const prod = byId.get(id);
+        return {
+          name: prod?.name || "Producto",
+          sku: prod?.sku || "",
+          qty,
+          price: prod?.price || 0,
+          total: (prod?.price || 0) * qty
+        };
+      });
+
+      setReceiptData({
+        businessName: typeof BRAND === "string" ? BRAND : "Infinite Smells",
+        orderNumber: res.order_number,
+        date: now.toLocaleDateString("es-DO", { year: "numeric", month: "2-digit", day: "2-digit" }),
+        time: now.toLocaleTimeString("es-DO", { hour: "2-digit", minute: "2-digit", hour12: true }),
+        customerName: selCustomer ? selCustomer.name : (code ? `Cliente (${code})` : "Consumidor Final"),
+        customerCode: code || undefined,
+        paymentMethod: pay,
+        items: invoiceItems,
+        subtotal: priced?.subtotal || res.total,
+        discount: priced?.discount_amount || 0,
+        shipping: priced?.shipping || 0,
+        total: res.total
+      });
+    } catch (e) {
+      console.error("Error al preparar recibo:", e);
+    }
+
+    toast(`Venta #${res.order_number} registrada · ${money(res.total)}`);
     setCart({})
     setCode('')
     setNotes('')
@@ -237,6 +272,47 @@ export default function VentaPage() {
           </button>
         </aside>
       </div>
+      {receiptData && (
+        <Modal
+          title="Venta completada con éxito"
+          onClose={() => setReceiptData(null)}
+          footer={
+            <div className="flex items-center justify-end gap-2 w-full">
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => setReceiptData(null)}
+              >
+                Cerrar sin imprimir
+              </button>
+              <button
+                type="button"
+                className="btn-primary btn-sm inline-flex items-center gap-2"
+                onClick={() => {
+                  printReceipt(receiptData);
+                  setReceiptData(null);
+                }}
+              >
+                <Printer size={15} /> Imprimir factura
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-3 py-1">
+            <div className="flex items-center gap-3 rounded-xl bg-emerald-50 p-3 text-emerald-900 border border-emerald-200/60">
+              <CheckCircle size={22} className="shrink-0 text-emerald-600" />
+              <div>
+                <p className="text-sm font-semibold">Venta #{receiptData.orderNumber} registrada</p>
+                <p className="text-xs text-emerald-800/80">Total cobrado: RD${receiptData.total.toLocaleString("es-DO", { minimumFractionDigits: 2 })}</p>
+              </div>
+            </div>
+            <p className="text-sm text-black/60">
+              ¿Deseas imprimir el comprobante para el cliente ahora? Si tienes una impresora de tickets conectada, saldrá automáticamente.
+            </p>
+          </div>
+        </Modal>
+      )}
+
     </>
   )
 }
