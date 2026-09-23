@@ -1,93 +1,181 @@
 'use client'
 
 import { useState } from 'react'
-import { Check, Minus, Plus, ShoppingBag } from 'lucide-react'
 import { useCart } from './CartProvider'
+import { Plus, Minus, Trash2, ShoppingBag } from 'lucide-react'
 
-export function AddToCartButton({
-  id,
-  disabled,
-  compact = false,
-}: {
+interface AddToCartProps {
   id: string
   disabled?: boolean
   compact?: boolean
-}) {
-  const { add } = useCart()
-  const [done, setDone] = useState(false)
+}
 
-  function click() {
-    add(id, 1)
-    setDone(true)
-    setTimeout(() => setDone(false), 1400)
+// Botón para tarjetas de catálogo y página principal con selector de cantidad dinámico
+export function AddToCartButton({ id, disabled = false, compact = false }: AddToCartProps) {
+  const { lines, add, setQty, remove } = useCart()
+
+  const cartItem = lines.find((item) => item.id === id)
+  const qty = cartItem ? cartItem.qty : 0
+
+  if (disabled) {
+    return (
+      <button
+        disabled
+        className={`w-full cursor-not-allowed rounded-full border border-black/10 bg-sand-200/50 font-medium text-black/40 ${
+          compact ? 'py-1.5 text-xs' : 'py-3 text-sm'
+        }`}
+      >
+        Agotado
+      </button>
+    )
+  }
+
+  if (qty > 0) {
+    return (
+      <div
+        className={`flex w-full items-center justify-between rounded-full border border-army-800 bg-army-900 text-sand-50 shadow-sm ${
+          compact ? 'px-2 py-1' : 'px-3 py-1.5'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            if (qty <= 1) {
+              remove(id)
+            } else {
+              setQty(id, qty - 1)
+            }
+          }}
+          className="flex h-7 w-7 items-center justify-center rounded-full text-sand-200 transition hover:bg-white/20 active:scale-95"
+          aria-label={qty <= 1 ? 'Eliminar del carrito' : 'Reducir cantidad'}
+        >
+          {qty <= 1 ? <Trash2 size={14} className="text-red-300" /> : <Minus size={14} />}
+        </button>
+
+        <span className="font-semibold text-xs sm:text-sm text-sand-50 select-none">
+          {qty} en carrito
+        </span>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            add(id, 1)
+          }}
+          className="flex h-7 w-7 items-center justify-center rounded-full text-sand-200 transition hover:bg-white/20 active:scale-95"
+          aria-label="Aumentar cantidad"
+        >
+          <Plus size={14} />
+        </button>
+      </div>
+    )
   }
 
   return (
     <button
       type="button"
-      disabled={disabled}
-      onClick={click}
-      className={`${compact ? 'btn-primary btn-sm' : 'btn-primary'} w-full`}
+      onClick={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        add(id, 1)
+      }}
+      className={`group/btn flex w-full items-center justify-center gap-1.5 rounded-full border border-army-800 bg-army-900 font-medium text-sand-50 shadow-sm transition hover:bg-army-800 active:scale-95 ${
+        compact ? 'py-1.5 text-xs' : 'py-3 text-sm'
+      }`}
     >
-      {disabled ? (
-        'Agotado'
-      ) : done ? (
-        <>
-          <Check size={16} /> Agregado
-        </>
-      ) : (
-        <>
-          <ShoppingBag size={16} /> Agregar al carrito
-        </>
-      )}
+      <ShoppingBag size={compact ? 13 : 15} className="transition group-hover/btn:scale-110" />
+      <span>{compact ? 'Agregar' : 'Agregar al carrito'}</span>
     </button>
   )
 }
 
-export function AddWithQuantity({ id, disabled }: { id: string; disabled?: boolean }) {
-  const { add } = useCart()
-  const [qty, setQty] = useState(1)
-  const [done, setDone] = useState(false)
+// Control interactivo para la página individual de producto /producto/[slug]
+export function AddWithQuantity({ id, disabled = false }: { id: string; disabled?: boolean }) {
+  const { lines, add, setQty, remove } = useCart()
+  const [localQty, setLocalQty] = useState(1)
 
-  function click() {
-    add(id, qty)
-    setDone(true)
-    setTimeout(() => setDone(false), 1400)
+  const cartItem = lines.find((item) => item.id === id)
+  const inCartQty = cartItem ? cartItem.qty : 0
+
+  if (disabled) {
+    return (
+      <button
+        disabled
+        className="w-full cursor-not-allowed rounded-full border border-black/10 bg-sand-200/50 py-3.5 text-sm font-medium text-black/40"
+      >
+        Producto agotado
+      </button>
+    )
   }
 
-  return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-      <div className="glass-soft inline-flex items-center justify-between rounded-full p-1">
+  // Si ya está agregado al carrito, se sincroniza el control directamente con el carrito
+  if (inCartQty > 0) {
+    return (
+      <div className="flex w-full items-center justify-between rounded-full border border-army-800 bg-army-900 px-4 py-2 text-sand-50 shadow-sm">
         <button
           type="button"
-          onClick={() => setQty((q) => Math.max(1, q - 1))}
-          aria-label="Disminuir"
-          className="grid h-10 w-10 place-items-center rounded-full transition hover:bg-black/5 active:scale-95"
+          onClick={() => {
+            if (inCartQty <= 1) {
+              remove(id)
+            } else {
+              setQty(id, inCartQty - 1)
+            }
+          }}
+          className="flex h-9 w-9 items-center justify-center rounded-full text-sand-200 transition hover:bg-white/20 active:scale-95"
+          aria-label={inCartQty <= 1 ? 'Eliminar del carrito' : 'Reducir unidades'}
         >
-          <Minus size={16} />
+          {inCartQty <= 1 ? <Trash2 size={16} className="text-red-300" /> : <Minus size={16} />}
         </button>
-        <span className="w-10 text-center text-sm font-medium tabular-nums">{qty}</span>
+
+        <span className="font-semibold text-sm sm:text-base text-sand-50 select-none">
+          {inCartQty} en el carrito
+        </span>
+
         <button
           type="button"
-          onClick={() => setQty((q) => Math.min(99, q + 1))}
-          aria-label="Aumentar"
-          className="grid h-10 w-10 place-items-center rounded-full transition hover:bg-black/5 active:scale-95"
+          onClick={() => add(id, 1)}
+          className="flex h-9 w-9 items-center justify-center rounded-full text-sand-200 transition hover:bg-white/20 active:scale-95"
+          aria-label="Agregar más unidades"
         >
           <Plus size={16} />
         </button>
       </div>
-      <button type="button" disabled={disabled} onClick={click} className="btn-primary flex-1">
-        {disabled ? (
-          'Agotado'
-        ) : done ? (
-          <>
-            <Check size={16} /> Agregado
-          </>
-        ) : (
-          <>
-            <ShoppingBag size={16} /> Agregar al carrito
-          </>
-        )}
+    )
+  }
+
+  // Si aún no está en el carrito, permite elegir cantidad y presionar Agregar
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row">
+      <div className="flex items-center justify-between rounded-full border border-black/10 bg-sand-100 px-3 py-1.5 sm:w-36">
+        <button
+          type="button"
+          onClick={() => setLocalQty((prev) => Math.max(1, prev - 1))}
+          className="flex h-8 w-8 items-center justify-center rounded-full text-army-900 transition hover:bg-black/5"
+          aria-label="Disminuir"
+        >
+          <Minus size={15} />
+        </button>
+        <span className="font-semibold text-sm text-army-950">{localQty}</span>
+        <button
+          type="button"
+          onClick={() => setLocalQty((prev) => prev + 1)}
+          className="flex h-8 w-8 items-center justify-center rounded-full text-army-900 transition hover:bg-black/5"
+          aria-label="Aumentar"
+        >
+          <Plus size={15} />
+        </button>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => add(id, localQty)}
+        className="flex flex-1 items-center justify-center gap-2 rounded-full border border-army-800 bg-army-900 py-3.5 text-sm font-medium text-sand-50 shadow-sm transition hover:bg-army-800 active:scale-95"
+      >
+        <ShoppingBag size={16} />
+        <span>Agregar al carrito</span>
       </button>
     </div>
   )
