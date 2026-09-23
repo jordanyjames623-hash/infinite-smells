@@ -10,6 +10,7 @@ import { money, slugify } from '@/lib/format'
 import type { Category, Product } from '@/lib/types'
 
 interface Editing {
+  notes: string
   id?: string
   name: string
   brand: string
@@ -28,6 +29,7 @@ interface Editing {
 }
 
 const blank = (): Editing => ({
+    notes: '',
   name: '',
   brand: '',
   sku: '',
@@ -74,6 +76,7 @@ export default function ProductosPage() {
     if (!p) return setEdit(blank())
     setEdit({
       id: p.id,
+      notes: p.notes ?? '',
       name: p.name,
       brand: p.brand ?? '',
       sku: p.sku,
@@ -107,6 +110,7 @@ export default function ProductosPage() {
         sku: edit.sku.trim() || slugify(edit.name).toUpperCase(),
         slug: edit.slug.trim() || slugify(edit.name),
         description: edit.description.trim() || null,
+      notes: edit.notes.trim() || null,
         category_id: edit.category_id || null,
         price: Number(edit.price),
         active: edit.active,

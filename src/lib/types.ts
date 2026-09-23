@@ -26,6 +26,7 @@ export interface Category {
 }
 
 export interface CatalogProduct {
+  notes?: string | null;
   id: string
   sku: string
   slug: string
