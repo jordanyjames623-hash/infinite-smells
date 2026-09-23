@@ -46,6 +46,18 @@ export default async function ProductPage({ params }: { params: { slug: string }
           {p.description && <p className="mt-6 max-w-lg leading-relaxed text-black/65">{p.description}</p>}
           <div className="mt-9 max-w-md">
             <AddWithQuantity id={p.id} disabled={!p.in_stock} />
+
+            {p.notes && (
+              <div className="mt-8 rounded-2xl border border-army-950/10 bg-army-50/50 p-5 backdrop-blur-sm">
+                <div className="flex items-center gap-2 mb-2 text-army-950 font-medium text-xs tracking-wider uppercase">
+                  <span>✨</span>
+                  <span>Notas Olfativas</span>
+                </div>
+                <p className="text-sm leading-relaxed text-army-900/80 whitespace-pre-line">
+                  {p.notes}
+                </p>
+              </div>
+            )}
           </div>
           <p className="mt-5 text-sm text-black/40">Finaliza tu pedido por WhatsApp desde el carrito.</p>
         </div>
