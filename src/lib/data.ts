@@ -59,30 +59,18 @@ export async function getPublicSettings(): Promise<PublicSettings> {
       .limit(1)
       .maybeSingle();
 
-    const d = data as any;
-    const settings = {
-      name: d?.name || (BRAND as any)?.name || 'Infinite Smells',
-      whatsapp: d?.whatsapp || FALLBACK_WHATSAPP,
-      shippingFee: Number(d?.shippingFee ?? d?.shipping_fee ?? 0),
-      address: d?.address || (BRAND as any)?.address || '',
-      schedule: d?.schedule || (BRAND as any)?.schedule || '',
-      instagram: d?.instagram || '',
-      facebook: d?.facebook || '',
-      tiktok: d?.tiktok || ''
+    const d = (data || {}) as any;
+    return {
+      name: d.name || BRAND || 'Infinite Smells',
+      whatsapp: d.whatsapp || FALLBACK_WHATSAPP || '',
+      shippingFee: Number(d.shippingFee ?? d.shipping_fee ?? 0)
     };
-
-    return settings as unknown as PublicSettings;
   } catch {
     return {
-      name: (BRAND as any)?.name || 'Infinite Smells',
-      whatsapp: FALLBACK_WHATSAPP,
-      shippingFee: 0,
-      address: (BRAND as any)?.address || '',
-      schedule: (BRAND as any)?.schedule || '',
-      instagram: '',
-      facebook: '',
-      tiktok: ''
-    } as unknown as PublicSettings;
+      name: BRAND || 'Infinite Smells',
+      whatsapp: FALLBACK_WHATSAPP || '',
+      shippingFee: 0
+    };
   }
 }
 
