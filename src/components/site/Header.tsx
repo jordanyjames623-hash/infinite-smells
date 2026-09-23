@@ -78,7 +78,9 @@ export function Header() {
               <Link
                 key={l.href}
                 href={l.href}
-                className="fixed top-4 left-1/2 -translate-x-1/2 z-40 w-[95%] max-w-5xl rounded-full bg-[#121614]/90 backdrop-blur-md border border-white/10 shadow-2xl px-4 py-2.5 text-sand-50 transition-all duration-300"
+                className={`rounded-full px-4 py-2 text-sm transition ${
+                  dark ? 'hover:bg-white/10' : 'hover:bg-white/50'
+                } ${pathname === l.href ? (dark ? 'bg-white/10 font-medium' : 'bg-white/50 font-medium') : 'opacity-80'}`}
               >
                 {l.label}
               </Link>
@@ -90,14 +92,14 @@ export function Header() {
               type="button"
               onClick={() => setSearching((s) => !s)}
               aria-label="Buscar"
-              className="fixed top-4 left-1/2 -translate-x-1/2 z-40 w-[95%] max-w-5xl rounded-full bg-[#121614]/90 backdrop-blur-md border border-white/10 shadow-2xl px-4 py-2.5 text-sand-50 transition-all duration-300"
+              className={`grid h-10 w-10 place-items-center rounded-full transition active:scale-95 ${dark ? 'hover:bg-white/10' : 'hover:bg-white/50'}`}
             >
               <Search size={19} />
             </button>
             <Link
               href="/carrito"
               aria-label={`Carrito, ${count} artículos`}
-              className="fixed top-4 left-1/2 -translate-x-1/2 z-40 w-[95%] max-w-5xl rounded-full bg-[#121614]/90 backdrop-blur-md border border-white/10 shadow-2xl px-4 py-2.5 text-sand-50 transition-all duration-300"
+              className={`relative grid h-10 w-10 place-items-center rounded-full transition active:scale-95 ${dark ? 'hover:bg-white/10' : 'hover:bg-white/50'}`}
             >
               <ShoppingBag size={19} />
               {count > 0 && (
@@ -110,7 +112,7 @@ export function Header() {
               type="button"
               onClick={() => setOpen(true)}
               aria-label="Abrir menú"
-              className="fixed top-4 left-1/2 -translate-x-1/2 z-40 w-[95%] max-w-5xl rounded-full bg-[#121614]/90 backdrop-blur-md border border-white/10 shadow-2xl px-4 py-2.5 text-sand-50 transition-all duration-300"
+              className={`grid h-10 w-10 place-items-center rounded-full transition active:scale-95 md:hidden ${dark ? 'hover:bg-white/10' : 'hover:bg-white/50'}`}
             >
               <Menu size={20} />
             </button>

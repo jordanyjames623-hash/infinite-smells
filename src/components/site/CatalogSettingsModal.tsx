@@ -72,7 +72,7 @@ export function CatalogSettingsModal({ onResetFilters }: CatalogSettingsModalPro
         type="button"
         onClick={() => setOpen(true)}
         title="Opciones e Información"
-        className="fixed top-5 right-4 sm:right-8 z-50 flex items-center gap-1.5 rounded-full bg-[#121614]/90 hover:bg-[#1a201d] px-3.5 py-1.5 text-xs font-medium text-sand-100 border border-white/15 shadow-xl backdrop-blur-md transition-all duration-200 hover:scale-105 active:scale-95"
+        className="fixed top-4 right-20 sm:right-24 z-50 flex items-center gap-1.5 rounded-full bg-army-950/90 hover:bg-black px-3.5 py-1.5 text-xs font-medium text-sand-50 shadow-lg backdrop-blur-md transition-all duration-200 hover:scale-105 active:scale-95 border border-white/20 dark:bg-sand-50/95 dark:text-army-950 dark:hover:bg-white"
       >
         <SlidersHorizontal size={15} />
         <span>Opciones & Info</span>
