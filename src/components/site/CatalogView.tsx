@@ -1,3 +1,4 @@
+import { CatalogSettingsModal } from './CatalogSettingsModal'
 'use client'
 
 import { useMemo, useState } from 'react'

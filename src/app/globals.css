@@ -107,3 +107,27 @@ body {
     transform: translate3d(0, 0, 0);
   }
 }
+
+
+html.dark {
+  background-color: #0d0f0e !important;
+  color: #f6f3ee !important;
+}
+
+html.dark body {
+  background-color: #0d0f0e !important;
+  color: #f6f3ee !important;
+}
+
+html.dark .card,
+html.dark article {
+  background-color: #171a18 !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html.dark input,
+html.dark select {
+  background-color: #1a1d1b !important;
+  color: #fff !important;
+  border-color: rgba(255, 255, 255, 0.15) !important;
+}
