@@ -1,7 +1,8 @@
-
 'use client'
 
+import { Check, Copy, MessageCircle, Share2, ExternalLink } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { BRAND, SITE_URL } from '@/lib/config'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, Loading, Modal, PageTitle, Stat, th, td } from '@/components/admin/ui'
 import { errMsg, rows, run, useLoad } from '@/components/admin/hooks'
@@ -31,6 +32,24 @@ const REASON: Record<string, string> = {
 }
 
 export default function InventarioPage() {
+  const [share, setShare] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const catalogUrl = typeof window !== "undefined" ? `${window.location.origin}/catalogo` : (SITE_URL ? `${SITE_URL}/catalogo` : "/catalogo")
+  const shareText = `¡Descubre nuestro catálogo de perfumes! ${typeof BRAND === "string" ? BRAND : "Infinite Smells"}: ${catalogUrl}`
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(catalogUrl)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+      if (typeof toast === "function") toast("Enlace copiado al portapapeles", "ok")
+      else alert("Enlace copiado al portapapeles")
+    } catch {
+      if (typeof toast === "function") toast("No se pudo copiar el enlace", "err")
+      else alert("No se pudo copiar el enlace")
+    }
+  }
+
   const { supabase, isManager, storeId, myStores, toast } = useAdmin()
   const [q, setQ] = useState('')
   const [dlg, setDlg] = useState<{ product: Row; mode: 'restock' | 'adjustment' } | null>(null)
@@ -93,7 +112,22 @@ export default function InventarioPage() {
 
   return (
     <>
-      <PageTitle title="Inventario" sub={storeName ? `Existencias en ${storeName}` : 'Selecciona un punto de venta'} />
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="font-serif text-2xl font-bold tracking-tight text-army-950 sm:text-3xl">Inventario</h1>
+          <p className="mt-1 text-sm text-army-950/60">
+            {storeName ? `Existencias en ${storeName}` : "Selecciona un punto de venta"}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShare(true)}
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-army-900 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-army-950 transition active:scale-95"
+        >
+          <Share2 size={16} />
+          <span>Compartir catálogo</span>
+        </button>
+      </div>
 
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <Stat label="Unidades" value={units} />
