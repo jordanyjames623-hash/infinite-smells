@@ -59,7 +59,7 @@ export function ProductCard({ p, index = 0 }: { p: CatalogProduct; index?: numbe
             </span>
           </div>
           <div className="mt-2">
-            <AddToCartButton product={p} />
+            <AddToCartButton id={p.id} disabled={p.availability === 'out'} compact />
           </div>
         </div>
       </div>
