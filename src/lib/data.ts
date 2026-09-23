@@ -1,3 +1,4 @@
+import { unstable_noStore as noStore } from 'next/cache';
 import { createClient } from '@supabase/supabase-js'
 import { FALLBACK_WHATSAPP, BRAND } from './config'
 import type { CatalogProduct, Category, PublicSettings } from './types'
@@ -22,7 +23,8 @@ export async function getCatalog(): Promise<CatalogProduct[]> {
   return ((data ?? []) as CatalogProduct[]).map((p) => ({ ...p, price: Number(p.price) }))
 }
 
-export async function getProductBySlug(slug: string): Promise<CatalogProduct | null> {
+export async function getProductBySlug(slug: string) {
+  noStore();: Promise<CatalogProduct | null> {
   const { data } = await publicClient().from('catalog_products').select('*').eq('slug', slug).maybeSingle()
   return data ? ({ ...data, price: Number(data.price) } as CatalogProduct) : null
 }
