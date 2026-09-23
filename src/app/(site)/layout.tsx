@@ -1,3 +1,4 @@
+import { CatalogSettingsModal } from '@/components/site/CatalogSettingsModal'
 import type { ReactNode } from 'react'
 import { CartProvider } from '@/components/site/CartProvider'
 import { Header } from '@/components/site/Header'
@@ -22,7 +23,9 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
         />
       </div>
       <Header />
-      <main>{children}</main>
+      <main>{children}
+      <CatalogSettingsModal />
+    </main>
       <Footer name={settings.name} whatsapp={settings.whatsapp} />
     </CartProvider>
   )
