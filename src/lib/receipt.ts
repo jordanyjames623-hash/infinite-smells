@@ -22,9 +22,9 @@ export interface ReceiptPayload {
 }
 
 export function printReceipt(data: ReceiptPayload) {
-  const printWindow = window.open('', '_blank', 'width=380,height=600')
+  const printWindow = window.open('', '_blank', 'width=340,height=600')
   if (!printWindow) {
-    alert('Por favor permite las ventanas emergentes (pop-ups) en tu navegador para imprimir la factura.')
+    alert('Por favor permite las ventanas emergentes en tu navegador para imprimir la factura.')
     return
   }
 
@@ -32,12 +32,12 @@ export function printReceipt(data: ReceiptPayload) {
     .map(
       (item) => `
       <tr>
-        <td style="padding: 4px 0; vertical-align: top;">
-          <div style="font-weight: 600; font-size: 13px;">${item.name}</div>
-          ${item.sku ? `<div style="font-size: 10px; color: #555;">SKU: ${item.sku}</div>` : ''}
-          <div style="font-size: 11px; color: #444;">${item.qty} x RD$${item.price.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</div>
+        <td style="padding: 2.5px 0; vertical-align: top;">
+          <div style="font-weight: 700; font-size: 11px; line-height: 1.15; word-break: break-word;">${item.name}</div>
+          ${item.sku ? `<div style="font-size: 9px; color: #444;">SKU: ${item.sku}</div>` : ''}
+          <div style="font-size: 10px; color: #333;">${item.qty} x RD$${item.price.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</div>
         </td>
-        <td style="padding: 4px 0; text-align: right; vertical-align: top; font-weight: 600; font-size: 13px;">
+        <td style="padding: 2.5px 0; text-align: right; vertical-align: top; font-weight: 700; font-size: 11px; white-space: nowrap;">
           RD$${item.total.toLocaleString('es-DO', { minimumFractionDigits: 2 })}
         </td>
       </tr>
@@ -47,15 +47,15 @@ export function printReceipt(data: ReceiptPayload) {
 
   const discountHtml = data.discount && data.discount > 0
     ? `<tr>
-        <td style="padding: 2px 0; color: #444;">Descuento:</td>
-        <td style="padding: 2px 0; text-align: right; font-weight: 600; color: #c00;">-RD$${data.discount.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</td>
+        <td style="padding: 1.5px 0; color: #333;">Descuento:</td>
+        <td style="padding: 1.5px 0; text-align: right; font-weight: 700; color: #000;">-RD$${data.discount.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</td>
        </tr>`
     : ''
 
   const shippingHtml = data.shipping && data.shipping > 0
     ? `<tr>
-        <td style="padding: 2px 0; color: #444;">Envío:</td>
-        <td style="padding: 2px 0; text-align: right; font-weight: 600;">RD$${data.shipping.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</td>
+        <td style="padding: 1.5px 0; color: #333;">Envío:</td>
+        <td style="padding: 1.5px 0; text-align: right; font-weight: 700;">RD$${data.shipping.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</td>
        </tr>`
     : ''
 
@@ -67,88 +67,125 @@ export function printReceipt(data: ReceiptPayload) {
         <title>Factura #${data.orderNumber || ''} - ${data.businessName}</title>
         <style>
           @page {
-            margin: 4mm;
-            size: auto;
-          }
-          body {
-            font-family: 'Courier New', Courier, monospace, -apple-system, BlinkMacSystemFont, sans-serif;
-            color: #000;
-            background: #fff;
+            /* 58mm estandar para mini impresoras termicas POS. Si la impresora es de 80mm se autoajusta */
+            size: 58mm auto;
             margin: 0;
-            padding: 8px;
-            font-size: 12px;
-            line-height: 1.3;
+          }
+          *, *::before, *::after {
+            box-sizing: border-box;
+          }
+          html, body {
+            margin: 0;
+            padding: 0;
+            background: #fff;
+            color: #000;
+            font-family: 'Courier New', Courier, monospace, -apple-system, sans-serif;
+            font-size: 10.5px;
+            line-height: 1.25;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+          .ticket-container {
+            width: 58mm;
+            max-width: 58mm;
+            margin: 0 auto;
+            padding: 2mm 3mm 4mm 3mm;
           }
           .text-center { text-align: center; }
-          .bold { font-weight: bold; }
+          .bold { font-weight: 700; }
           .divider {
             border-top: 1px dashed #000;
-            margin: 8px 0;
+            margin: 4px 0;
+          }
+          .double-divider {
+            border-top: 1px double #000;
+            margin: 4px 0;
           }
           table {
             width: 100%;
             border-collapse: collapse;
           }
+          @media screen {
+            body {
+              background: #e5e5e5;
+              padding: 15px;
+              display: flex;
+              justify-content: center;
+            }
+            .ticket-container {
+              background: #fff;
+              box-shadow: 0 4px 10px rgba(0,0,0,0.15);
+              border-radius: 4px;
+            }
+          }
         </style>
       </head>
       <body>
-        <div class="text-center">
-          <div style="font-size: 18px; font-weight: 900; letter-spacing: 0.5px; text-transform: uppercase;">
-            ${data.businessName}
+        <div class="ticket-container">
+          <!-- CABECERA -->
+          <div class="text-center">
+            <div style="font-size: 14px; font-weight: 900; letter-spacing: 0.5px; text-transform: uppercase;">
+              ${data.businessName}
+            </div>
+            ${data.orderNumber 
+              ? `<div style="font-size: 11px; margin-top: 2px; font-weight: 700;">FACTURA #${data.orderNumber}</div>` 
+              : '<div style="font-size: 10px; margin-top: 2px; font-weight: 700;">COMPROBANTE DE VENTA</div>'}
           </div>
-          ${data.orderNumber ? `<div style="font-size: 12px; margin-top: 2px; font-weight: bold;">FACTURA DE VENTA #${data.orderNumber}</div>` : '<div style="font-size: 12px; margin-top: 2px; font-weight: bold;">COMPROBANTE DE VENTA</div>'}
-        </div>
 
-        <div class="divider"></div>
+          <div class="divider"></div>
 
-        <div>
-          <div><span class="bold">Fecha:</span> ${data.date}</div>
-          <div><span class="bold">Hora:</span> ${data.time}</div>
-          <div><span class="bold">Cliente:</span> ${data.customerName || 'Consumidor Final'}</div>
-          ${data.customerCode ? `<div><span class="bold">Código/ID:</span> ${data.customerCode}</div>` : ''}
-          ${data.paymentMethod ? `<div><span class="bold">Método de pago:</span> ${data.paymentMethod.toUpperCase()}</div>` : ''}
-        </div>
+          <!-- DATOS DE LA VENTA -->
+          <div style="font-size: 10px;">
+            <div><span class="bold">Fecha:</span> ${data.date} <span class="bold" style="margin-left: 4px;">Hora:</span> ${data.time}</div>
+            <div><span class="bold">Cliente:</span> ${data.customerName || 'Consumidor Final'}</div>
+            ${data.customerCode ? `<div><span class="bold">Código/ID:</span> ${data.customerCode}</div>` : ''}
+            ${data.paymentMethod ? `<div><span class="bold">Pago:</span> ${data.paymentMethod.toUpperCase()}</div>` : ''}
+          </div>
 
-        <div class="divider"></div>
+          <div class="divider"></div>
 
-        <table>
-          <thead>
-            <tr style="border-bottom: 1px dashed #000;">
-              <th style="text-align: left; padding-bottom: 4px; font-size: 11px;">DESCRIPCIÓN</th>
-              <th style="text-align: right; padding-bottom: 4px; font-size: 11px;">TOTAL</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${itemsHtml}
-          </tbody>
-        </table>
+          <!-- TABLA PRODUCTOS -->
+          <table>
+            <thead>
+              <tr style="border-bottom: 1px dashed #000;">
+                <th style="text-align: left; padding-bottom: 2px; font-size: 9.5px;">CANT / ARTÍCULO</th>
+                <th style="text-align: right; padding-bottom: 2px; font-size: 9.5px;">TOTAL</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${itemsHtml}
+            </tbody>
+          </table>
 
-        <div class="divider"></div>
+          <div class="divider"></div>
 
-        <table>
-          <tbody>
-            <tr>
-              <td style="padding: 2px 0; color: #444;">Subtotal:</td>
-              <td style="padding: 2px 0; text-align: right; font-weight: 600;">
-                RD$${data.subtotal.toLocaleString('es-DO', { minimumFractionDigits: 2 })}
-              </td>
-            </tr>
-            ${discountHtml}
-            ${shippingHtml}
-            <tr style="font-size: 15px;">
-              <td style="padding: 6px 0 2px 0; font-weight: 900;">TOTAL:</td>
-              <td style="padding: 6px 0 2px 0; text-align: right; font-weight: 900;">
-                RD$${data.total.toLocaleString('es-DO', { minimumFractionDigits: 2 })}
-              </td>
-            </tr>
-          </tbody>
-        </table>
+          <!-- TOTALES -->
+          <table>
+            <tbody>
+              <tr>
+                <td style="padding: 1.5px 0; color: #333;">Subtotal:</td>
+                <td style="padding: 1.5px 0; text-align: right; font-weight: 700;">
+                  RD$${data.subtotal.toLocaleString('es-DO', { minimumFractionDigits: 2 })}
+                </td>
+              </tr>
+              ${discountHtml}
+              ${shippingHtml}
+              <tr style="font-size: 12.5px;">
+                <td style="padding: 4px 0 2px 0; font-weight: 900;">TOTAL:</td>
+                <td style="padding: 4px 0 2px 0; text-align: right; font-weight: 900;">
+                  RD$${data.total.toLocaleString('es-DO', { minimumFractionDigits: 2 })}
+                </td>
+              </tr>
+            </tbody>
+          </table>
 
-        <div class="divider"></div>
+          <div class="double-divider"></div>
 
-        <div class="text-center" style="margin-top: 14px; margin-bottom: 8px;">
-          <div style="font-size: 13px; font-weight: bold;">¡Gracias por su compra!</div>
-          <div style="font-size: 10px; margin-top: 4px; color: #555;">Esperamos servirle de nuevo pronto</div>
+          <!-- PIE DE PAGINA -->
+          <div class="text-center" style="margin-top: 8px; margin-bottom: 2px;">
+            <div style="font-size: 11px; font-weight: 700;">¡Gracias por su compra!</div>
+            <div style="font-size: 9px; margin-top: 2px; color: #444;">Vuelva pronto</div>
+          </div>
         </div>
 
         <script>
@@ -157,7 +194,7 @@ export function printReceipt(data: ReceiptPayload) {
             window.print();
             setTimeout(function() {
               window.close();
-            }, 1000);
+            }, 600);
           };
         </script>
       </body>
