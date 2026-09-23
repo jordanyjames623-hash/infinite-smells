@@ -4,7 +4,8 @@ import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
 import { getPublicSettings } from '@/lib/data'
 
-export const revalidate = 60
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export default async function SiteLayout({ children }: { children: ReactNode }) {
   const settings = await getPublicSettings()

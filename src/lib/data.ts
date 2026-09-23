@@ -52,6 +52,12 @@ export async function getCategories(): Promise<Category[]> {
 }
 
 export async function getPublicSettings(): Promise<PublicSettings> {
+  const fallback: PublicSettings = {
+    name: typeof BRAND === 'string' ? BRAND : 'Infinite Smells',
+    whatsapp: FALLBACK_WHATSAPP || '18092498196',
+    shippingFee: 0
+  };
+
   try {
     const { data } = await publicClient()
       .from('settings')
@@ -59,18 +65,16 @@ export async function getPublicSettings(): Promise<PublicSettings> {
       .limit(1)
       .maybeSingle();
 
-    const d = (data || {}) as any;
+    if (!data) return fallback;
+
+    const d = data as any;
     return {
-      name: d.name || BRAND || 'Infinite Smells',
-      whatsapp: d.whatsapp || FALLBACK_WHATSAPP || '',
+      name: d.name || d.business_name || fallback.name,
+      whatsapp: d.whatsapp || fallback.whatsapp,
       shippingFee: Number(d.shippingFee ?? d.shipping_fee ?? 0)
     };
   } catch {
-    return {
-      name: BRAND || 'Infinite Smells',
-      whatsapp: FALLBACK_WHATSAPP || '',
-      shippingFee: 0
-    };
+    return fallback;
   }
 }
 
