@@ -109,25 +109,91 @@ body {
 }
 
 
+
+
+
+
+
+
+
+
+
+/* MODO OSCURO PREMIUM - INFINITE SMELLS */
 html.dark {
-  background-color: #0d0f0e !important;
+  background-color: #0b0d0c !important;
   color: #f6f3ee !important;
 }
 
 html.dark body {
-  background-color: #0d0f0e !important;
+  background-color: #0b0d0c !important;
   color: #f6f3ee !important;
 }
 
-html.dark .card,
-html.dark article {
-  background-color: #171a18 !important;
-  border-color: rgba(255, 255, 255, 0.08) !important;
+/* Encabezados y títulos principales */
+html.dark h1,
+html.dark h2,
+html.dark h3,
+html.dark .font-display {
+  color: #fbf9f5 !important;
 }
 
-html.dark input,
-html.dark select {
-  background-color: #1a1d1b !important;
-  color: #fff !important;
+/* Tarjetas de productos en dark mode */
+html.dark article,
+html.dark .group.relative {
+  background-color: #131715 !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.5) !important;
+}
+
+/* Nombres de los perfumes y marcas */
+html.dark article h3,
+html.dark .group h3,
+html.dark article .font-medium,
+html.dark .font-semibold {
+  color: #f4f1ea !important;
+}
+
+html.dark .text-black\/40,
+html.dark .text-black\/50,
+html.dark .text-black\/60,
+html.dark .text-black\/70,
+html.dark .text-black\/80 {
+  color: rgba(246, 243, 238, 0.65) !important;
+}
+
+/* Precios */
+html.dark .text-army-950,
+html.dark .tabular-nums {
+  color: #fbf9f5 !important;
+}
+
+/* Barra de búsqueda */
+html.dark input[type="text"],
+html.dark input[type="search"] {
+  background-color: #141816 !important;
+  color: #ffffff !important;
   border-color: rgba(255, 255, 255, 0.15) !important;
+}
+
+html.dark input::placeholder {
+  color: rgba(255, 255, 255, 0.4) !important;
+}
+
+/* Botones de filtro de categorías */
+html.dark button {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+/* Contenedor de la imagen del producto para suavizar el blanco */
+html.dark .bg-sand-100 {
+  background-color: #ffffff !important;
+  border-radius: 0.75rem;
+}
+
+/* Footer y secciones inferiores */
+html.dark footer,
+html.dark header {
+  background-color: #0b0d0c !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  color: #f6f3ee !important;
 }
