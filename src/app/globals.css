@@ -191,9 +191,48 @@ html.dark .bg-sand-100 {
 }
 
 /* Footer y secciones inferiores */
+
+
+
+/* FOOTER SIEMPRE CLARO CON TEXTO OSCURO */
 html.dark footer,
-html.dark header {
-  background-color: #0b0d0c !important;
-  border-color: rgba(255, 255, 255, 0.08) !important;
-  color: #f6f3ee !important;
+footer {
+  background-color: #f6f3ee !important;
+  color: #1a1c1b !important;
+}
+
+html.dark footer h2,
+html.dark footer h3,
+html.dark footer h4,
+html.dark footer .font-display,
+footer h2,
+footer h3,
+footer h4 {
+  color: #111312 !important;
+}
+
+html.dark footer p,
+html.dark footer span,
+html.dark footer div,
+footer p,
+footer span {
+  color: #2b2e2c !important;
+}
+
+html.dark footer a,
+footer a {
+  color: #1a1c1b !important;
+}
+
+html.dark footer a:hover,
+footer a:hover {
+  color: #000000 !important;
+}
+
+html.dark footer .text-black\/40,
+html.dark footer .text-black\/50,
+html.dark footer .text-black\/60,
+footer .text-black\/40,
+footer .text-black\/50 {
+  color: rgba(20, 22, 21, 0.65) !important;
 }
