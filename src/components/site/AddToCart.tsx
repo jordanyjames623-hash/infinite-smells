@@ -153,7 +153,7 @@ export function AddWithQuantity({ id, disabled = false }: { id: string; disabled
         <button
           type="button"
           onClick={() => setLocalQty((prev) => Math.max(1, prev - 1))}
-          className="w-full flex items-center justify-center gap-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-army-950 font-bold py-2.5 px-4 text-xs transition-all duration-200 shadow-[0_2px_12px_rgba(52,211,153,0.3)] active:scale-98"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-army-900 transition hover:bg-black/5"
           aria-label="Disminuir"
         >
           <Minus size={15} />
