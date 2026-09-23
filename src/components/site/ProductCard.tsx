@@ -18,16 +18,17 @@ export function AvailabilityBadge({ a }: { a: CatalogProduct['availability'] }) 
   return <span className={`rounded-full px-2 py-0.5 text-[10px] sm:text-[11px] font-medium ${map[a].c}`}>{map[a].t}</span>
 }
 
-export function ProductCard({ p, index = 0 }: { p: CatalogProduct; index?: number }) {
+export function ProductCard({ p, index = 0, viewMode = 'grid2' }: { p: CatalogProduct; index?: number; viewMode?: 'grid2' | 'list' | 'single' }) {
   const [showNotes, setShowNotes] = useState(false)
+  const isList = viewMode === 'list'
 
   return (
     <article
-      className="group relative flex flex-col overflow-hidden rounded-2xl sm:rounded-[24px] border border-black/5 bg-white/80 shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-md"
+      className={`group relative overflow-hidden rounded-2xl border border-black/5 bg-white/80 shadow-sm transition duration-300 hover:-translate-y-0.5 hover:shadow-md ${isList ? 'flex flex-row items-center p-2.5 sm:p-3 gap-3 sm:gap-4' : 'flex flex-col'}`}
     >
       <div className="relative">
         <Link href={`/producto/${p.slug}`} className="block p-1.5 sm:p-2.5">
-          <div className="relative aspect-[4/5] overflow-hidden rounded-xl sm:rounded-[18px] bg-sand-100">
+          <div className={`relative overflow-hidden rounded-xl bg-sand-100 shrink-0 ${isList ? 'w-24 h-28 sm:w-32 sm:h-36 aspect-square' : 'aspect-[4/5] w-full'}`}>
             {p.image_url ? (
               <Image
                 src={optimizeImage(p.image_url)}

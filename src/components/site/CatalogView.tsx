@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { Search, X } from 'lucide-react'
+import { Search, X, LayoutGrid, List, Rows3 } from 'lucide-react'
 import type { CatalogProduct, Category } from '@/lib/types'
 import { ProductCard } from './ProductCard'
 
@@ -19,6 +19,7 @@ export function CatalogView({
   const [q, setQ] = useState(initialQ)
   const [cat, setCat] = useState(initialCat)
   const [onlyStock, setOnlyStock] = useState(false)
+  const [viewMode, setViewMode] = useState<'grid2' | 'list' | 'single'>('grid2')
 
   const list = useMemo(() => {
     const t = q.trim().toLowerCase()
@@ -77,9 +78,51 @@ export function CatalogView({
         </label>
       </div>
 
-      <p className="mb-5 mt-4 text-sm text-black/45">
-        {list.length} {list.length === 1 ? 'producto' : 'productos'}
-      </p>
+      <div className="mb-5 mt-4 flex items-center justify-between gap-3 border-b border-black/5 pb-3">
+        <p className="text-sm text-black/50 font-medium">
+          {list.length} {list.length === 1 ? "producto" : "productos"}
+        </p>
+
+        {/* Selector de vistas en la esquina */}
+        <div className="flex items-center gap-1 rounded-xl bg-black/5 p-1 border border-black/5">
+          <button
+            type="button"
+            title="Cuadros (2 por fila)"
+            onClick={() => setViewMode("grid2")}
+            className={`flex items-center justify-center p-1.5 rounded-lg transition-all ${
+              viewMode === "grid2"
+                ? "bg-white text-army-950 shadow-sm"
+                : "text-black/40 hover:text-black/70"
+            }`}
+          >
+            <LayoutGrid size={17} />
+          </button>
+          <button
+            type="button"
+            title="En fila (Lista)"
+            onClick={() => setViewMode("list")}
+            className={`flex items-center justify-center p-1.5 rounded-lg transition-all ${
+              viewMode === "list"
+                ? "bg-white text-army-950 shadow-sm"
+                : "text-black/40 hover:text-black/70"
+            }`}
+          >
+            <List size={17} />
+          </button>
+          <button
+            type="button"
+            title="En columna (1 por fila)"
+            onClick={() => setViewMode("single")}
+            className={`flex items-center justify-center p-1.5 rounded-lg transition-all ${
+              viewMode === "single"
+                ? "bg-white text-army-950 shadow-sm"
+                : "text-black/40 hover:text-black/70"
+            }`}
+          >
+            <Rows3 size={17} />
+          </button>
+        </div>
+      </div>
 
       {list.length === 0 ? (
         <div className="glass-soft rounded-3xl px-6 py-16 text-center">
@@ -87,9 +130,17 @@ export function CatalogView({
           <p className="mt-2 text-sm text-black/50">Prueba con otra búsqueda o cambia de categoría.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 min-[520px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div
+        className={
+          viewMode === "grid2"
+            ? "grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4"
+            : viewMode === "single"
+            ? "grid grid-cols-1 gap-5 max-w-md mx-auto"
+            : "flex flex-col gap-3 sm:gap-4"
+        }
+      >
           {list.map((p, i) => (
-            <ProductCard key={p.id} p={p} index={i} />
+            <ProductCard key={p.id} p={p} index={i} viewMode={viewMode} />
           ))}
         </div>
       )}
