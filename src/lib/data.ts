@@ -23,8 +23,8 @@ export async function getCatalog(): Promise<CatalogProduct[]> {
   return ((data ?? []) as CatalogProduct[]).map((p) => ({ ...p, price: Number(p.price) }))
 }
 
-export async function getProductBySlug(slug: string) {
-  noStore();: Promise<CatalogProduct | null> {
+export async function getProductBySlug(slug: string): Promise<CatalogProduct | null> {
+  noStore();
   const { data } = await publicClient().from('catalog_products').select('*').eq('slug', slug).maybeSingle()
   return data ? ({ ...data, price: Number(data.price) } as CatalogProduct) : null
 }
