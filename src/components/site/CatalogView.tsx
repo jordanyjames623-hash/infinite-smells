@@ -24,16 +24,29 @@ export function CatalogView({
   const [viewMode, setViewMode] = useState<'grid2' | 'list' | 'single'>('grid2')
 
   const list = useMemo(() => {
-    const t = q.trim().toLowerCase()
+    const term = q.trim().toLowerCase()
     return products.filter((p) => {
-      if (showSales && !(Number(p.discount_percent) > 0)) return false
-    if (cat && p.category_slug !== cat) return false
-      if (onlyStock && !p.in_stock) return false
-    if (showOnlySales && !(p.discount_percent && p.discount_percent > 0)) return false
-      if (!t) return true
-      return [p.name, p.brand ?? '', p.description ?? '', p.sku].some((s) => s.toLowerCase().includes(t))
+      // 1. Filtro de Ofertas
+      if (showSales && !(Number(p.discount_percent) > 0)) {
+        return false
+      }
+      // 2. Filtro de Categoría
+      if (cat && p.category_slug !== cat) {
+        return false
+      }
+      // 3. Filtro Solo Disponibles
+      if (onlyStock && !p.in_stock) {
+        return false
+      }
+      // 4. Filtro por buscador
+      if (!term) return true
+      const name = (p.name || "").toLowerCase()
+      const brand = (p.brand || "").toLowerCase()
+      const desc = (p.description || "").toLowerCase()
+      const sku = (p.sku || "").toLowerCase()
+      return name.includes(term) || brand.includes(term) || desc.includes(term) || sku.includes(term)
     })
-  }, [products, q, cat, onlyStock])
+  }, [products, q, cat, onlyStock, showSales])
 
   const chip = (active: boolean) =>
     `whitespace-nowrap rounded-full px-5 py-2.5 text-sm transition active:scale-95 ${
@@ -71,8 +84,8 @@ export function CatalogView({
               key={c.id}
               type="button"
               onClick={() => {
-                setCat(c.slug)
                 setShowSales(false)
+                setCat(c.slug)
               }}
               className={chip(cat === c.slug && !showSales)}
             >
