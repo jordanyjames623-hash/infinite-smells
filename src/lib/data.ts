@@ -21,7 +21,7 @@ export async function getCatalog(): Promise<CatalogProduct[]> {
       .order('featured', { ascending: false })
       .order('name');
     if (error || !data) return [];
-    return data.map((p: any) => ({ ...p, price: Number(p.price) }));
+    return data.map((p: any) => ({ ...p, price: Number(p.price), original_price: p.original_price ? Number(p.original_price) : null, discount_percent: p.discount_percent ? Number(p.discount_percent) : 0 }));
   } catch {
     return [];
   }

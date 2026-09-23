@@ -19,13 +19,15 @@ export function CatalogView({
   const [q, setQ] = useState(initialQ)
   const [cat, setCat] = useState(initialCat)
   const [onlyStock, setOnlyStock] = useState(false)
+  const [showSales, setShowSales] = useState(false)
   const [showOnlySales, setShowOnlySales] = useState(false)
   const [viewMode, setViewMode] = useState<'grid2' | 'list' | 'single'>('grid2')
 
   const list = useMemo(() => {
     const t = q.trim().toLowerCase()
     return products.filter((p) => {
-      if (cat && p.category_slug !== cat) return false
+      if (showSales && !(Number(p.discount_percent) > 0)) return false
+    if (cat && p.category_slug !== cat) return false
       if (onlyStock && !p.in_stock) return false
     if (showOnlySales && !(p.discount_percent && p.discount_percent > 0)) return false
       if (!t) return true
@@ -61,14 +63,36 @@ export function CatalogView({
       </div>
 
       <div className="-mx-6 mt-5 flex items-center gap-2 overflow-x-auto px-6 pb-2 sm:mx-0 sm:px-0">
-        <button type="button" onClick={() => setCat('')} className={chip(cat === '')}>
+        <button type="button" onClick={() => { setCat(''); setShowSales(false); }} className={chip(cat === '' && !showSales)}>
           Todo
         </button>
         {categories.map((c) => (
-          <button key={c.id} type="button" onClick={() => setCat(c.slug)} className={chip(cat === c.slug)}>
-            {c.name}
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => {
+                setCat(c.slug)
+                setShowSales(false)
+              }}
+              className={chip(cat === c.slug && !showSales)}
+            >
+              {c.name}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => {
+              setShowSales(!showSales)
+              if (!showSales) setCat("")
+            }}
+            className={`${chip(showSales)} inline-flex items-center gap-1.5 ${
+              showSales
+                ? "!bg-amber-500 !text-white !border-amber-600 shadow-sm"
+                : "!border-amber-300 !bg-amber-50/80 !text-amber-900 hover:!bg-amber-100"
+            }`}
+          >
+            <span>🔥</span> Ofertas
           </button>
-        ))}
         <label className="ml-auto flex shrink-0 cursor-pointer items-center gap-2 pl-4 text-sm text-black/60">
           <input
             type="checkbox"
