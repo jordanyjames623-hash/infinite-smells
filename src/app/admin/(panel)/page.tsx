@@ -1,41 +1,33 @@
-
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useAdmin } from '@/components/admin/AdminContext'
-import { Loading, PageTitle, Stat, Badge, statusTone, th, td } from '@/components/admin/ui'
+import { Badge, Field, Loading, PageTitle, StatCard, StatusTone, td, th } from '@/components/admin/ui'
 import { rows, useLoad } from '@/components/admin/hooks'
-import { daysAgoStr, fmtDate, money, todayStr } from '@/lib/format'
-import { STATUS_LABEL, STATUS_ORDER } from '@/lib/types'
-
-interface Summary {
-  orders: number
-  pending: number
-  sales: number
-  discounts: number
-  by_status: Record<string, number>
-  by_store: { store_id: string; orders: number; sales: number }[]
-  by_user: { user_id: string; orders: number; sales: number }[]
-  active_customers: number
-  active_products: number
-  low_stock: number
-}
+import { daysAgo, formatDate, money, today } from '@/lib/format'
+import { ORDER_STATUSES, STATUS_LABEL } from '@/lib/types'
 
 export default function DashboardPage() {
   const { supabase, stores, isManager } = useAdmin()
-  const [from, setFrom] = useState(daysAgoStr(30))
-  const [to, setTo] = useState(todayStr())
+  const [from, setFrom] = useState(daysAgo(30))
+  const [to, setTo] = useState(today())
   const [store, setStore] = useState('')
   const [status, setStatus] = useState('')
   const [user, setUser] = useState('')
   const [customer, setCustomer] = useState('')
 
-  const people = useLoad(
-    () => rows<{ id: string; full_name: string | null; email: string | null }>(supabase.from('profiles').select('id,full_name,email').order('full_name')),
+  const users = useLoad(
+    () =>
+      rows<{ id: string; full_name: string | null; email: string | null }>(
+        supabase.from('profiles').select('id,full_name,email').order('full_name'),
+      ),
     [isManager],
   )
-  const customers = useLoad(() => rows<{ id: string; name: string }>(supabase.from('customers').select('id,name').order('name')), [])
+  const customers = useLoad(
+    () => rows<{ id: string; name: string }>(supabase.from('customers').select('id,name').order('name')),
+    [],
+  )
 
   const summary = useLoad(async () => {
     const { data, error } = await supabase.rpc('dashboard_summary', {
@@ -47,21 +39,22 @@ export default function DashboardPage() {
       p_customer: customer || null,
     })
     if (error) throw new Error(error.message)
-    return data as Summary
+    return data
   }, [from, to, store, user, status, customer])
 
-  interface RecentOrder {
-    id: string
-    order_number: number
-    customer_name: string
-    total: number
-    status: (typeof STATUS_ORDER)[number]
-    created_at: string
-    source: 'catalog' | 'pos'
-    store_id: string
-  }
+  // Cargar ventas de colaboradores en el rango de fechas seleccionado
+  const collabSalesData = useLoad(async () => {
+    let q = supabase
+      .from('collaborator_sales')
+      .select('id,collaborator_id,quantity,unit_price,total_amount,total_commission,created_at,collaborators(name)')
+      .order('created_at', { ascending: false })
 
-  const recent = useLoad(async () => {
+    if (from) q = q.gte('created_at', `${from}T00:00:00`)
+    if (to) q = q.lte('created_at', `${to}T23:59:59`)
+    return rows(q)
+  }, [from, to])
+
+  const recentOrders = useLoad(async () => {
     let q = supabase
       .from('orders')
       .select('id,order_number,customer_name,total,status,created_at,source,store_id')
@@ -69,20 +62,61 @@ export default function DashboardPage() {
       .limit(8)
     if (store) q = q.eq('store_id', store)
     if (status) q = q.eq('status', status)
-    return rows<RecentOrder>(q)
+    return rows(q)
   }, [store, status])
 
   const storeName = (id: string) => stores.find((s) => s.id === id)?.name ?? '—'
-  const personName = (id: string) => {
-    const p = (people.data ?? []).find((x) => x.id === id)
-    return p?.full_name || p?.email || '—'
+  const userName = (id: string) => {
+    const u = (users.data ?? []).find((u) => u.id === id)
+    return u?.full_name || u?.email || '—'
   }
-  const s = summary.data
+
+  const S = summary.data
+
+  // Cálculos de colaboradores con comisiones rebajadas
+  const cSales = (collabSalesData.data ?? []) as Array<{
+    id: string
+    collaborator_id: string
+    quantity: number
+    unit_price: number
+    total_amount: number
+    total_commission: number
+    collaborators?: { name: string }
+  }>
+
+  const collabNetTotal = useMemo(() => {
+    return cSales.reduce((acc, s) => acc + (Number(s.total_amount || 0) - Number(s.total_commission || 0)), 0)
+  }, [cSales])
+
+  const collabTotalComm = useMemo(() => {
+    return cSales.reduce((acc, s) => acc + Number(s.total_commission || 0), 0)
+  }, [cSales])
+
+  const collabUnits = useMemo(() => {
+    return cSales.reduce((acc, s) => acc + Number(s.quantity || 0), 0)
+  }, [cSales])
+
+  const byCollab = useMemo(() => {
+    const map = new Map<string, { name: string; units: number; net: number; comm: number }>()
+    for (const s of cSales) {
+      const cid = s.collaborator_id
+      const cName = s.collaborators?.name || 'Colaborador'
+      const cur = map.get(cid) || { name: cName, units: 0, net: 0, comm: 0 }
+      cur.units += Number(s.quantity || 0)
+      cur.net += Number(s.total_amount || 0) - Number(s.total_commission || 0)
+      cur.comm += Number(s.total_commission || 0)
+      map.set(cid, cur)
+    }
+    return Array.from(map.entries())
+      .map(([id, val]) => ({ id, ...val }))
+      .sort((a, b) => b.net - a.net)
+  }, [cSales])
 
   return (
     <>
-      <PageTitle title="Dashboard" sub="Resumen de ventas y pedidos" />
+      <PageTitle title="Dashboard" sub="Resumen global de ventas, pedidos y colaboradores" />
 
+      {/* FILTROS */}
       <div className="card mb-6 grid gap-3 p-4 sm:grid-cols-3 lg:grid-cols-6">
         <label className="text-xs text-black/45">
           Desde
@@ -96,9 +130,9 @@ export default function DashboardPage() {
           Punto de venta
           <select className="field mt-1 !py-2" value={store} onChange={(e) => setStore(e.target.value)}>
             <option value="">Todos</option>
-            {stores.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
+            {stores.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
               </option>
             ))}
           </select>
@@ -107,20 +141,25 @@ export default function DashboardPage() {
           Estado
           <select className="field mt-1 !py-2" value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">Todos</option>
-            {STATUS_ORDER.map((x) => (
-              <option key={x} value={x}>
-                {STATUS_LABEL[x]}
+            {ORDER_STATUSES.map((st) => (
+              <option key={st} value={st}>
+                {STATUS_LABEL[st]}
               </option>
             ))}
           </select>
         </label>
         <label className="text-xs text-black/45">
           Empleado
-          <select className="field mt-1 !py-2" value={user} onChange={(e) => setUser(e.target.value)} disabled={!isManager}>
+          <select
+            className="field mt-1 !py-2"
+            value={user}
+            onChange={(e) => setUser(e.target.value)}
+            disabled={!isManager}
+          >
             <option value="">Todos</option>
-            {(people.data ?? []).map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.full_name || x.email}
+            {(users.data ?? []).map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.full_name || u.email}
               </option>
             ))}
           </select>
@@ -129,63 +168,100 @@ export default function DashboardPage() {
           Cliente
           <select className="field mt-1 !py-2" value={customer} onChange={(e) => setCustomer(e.target.value)}>
             <option value="">Todos</option>
-            {(customers.data ?? []).map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
+            {(customers.data ?? []).map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
               </option>
             ))}
           </select>
         </label>
       </div>
 
-      {summary.loading && !s ? (
+      {summary.loading && !S ? (
         <Loading error={summary.error} />
-      ) : s ? (
+      ) : S ? (
         <>
+          {/* TARJETAS DE MÉTRICAS */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat label="Ventas" value={money(s.sales)} sub="sin contar cancelados" />
-            <Stat label="Pedidos" value={s.orders} sub={`${s.pending} pendientes`} />
-            <Stat label="Descuentos otorgados" value={money(s.discounts)} />
-            <Stat label="Stock bajo" value={s.low_stock} sub="productos con 3 o menos" />
-            <Stat label="Clientes activos" value={s.active_customers} />
-            <Stat label="Productos activos" value={s.active_products} />
+            <StatCard
+              label="Ventas Totales"
+              value={money((S.sales || 0) + collabNetTotal)}
+              sub={collabNetTotal > 0 ? `Incluye ${money(collabNetTotal)} neto de colaboradores` : 'sin contar cancelados'}
+            />
+            <StatCard
+              label="Ventas Colaboradores (Neto)"
+              value={money(collabNetTotal)}
+              sub={`${collabUnits} uds (Comisiones: ${money(collabTotalComm)})`}
+            />
+            <StatCard label="Pedidos" value={S.orders} sub={`${S.pending} pendientes`} />
+            <StatCard label="Descuentos otorgados" value={money(S.discounts)} />
+            <StatCard label="Stock bajo" value={S.low_stock} sub="productos con 3 o menos" />
+            <StatCard label="Clientes activos" value={S.active_customers} />
+            <StatCard label="Productos activos" value={S.active_products} />
           </div>
 
-          <div className="mt-6 grid gap-4 lg:grid-cols-3">
+          {/* DESGLOSE POR CATEGORÍA Y COLABORADORES */}
+          <div className="mt-6 grid gap-4 lg:grid-cols-4">
             <div className="card p-5">
-              <h3 className="font-display text-2xl font-semibold">Por estado</h3>
+              <h3 className="font-display text-xl font-semibold">Por estado</h3>
               <ul className="mt-3 space-y-2 text-sm">
-                {STATUS_ORDER.map((k) => (
-                  <li key={k} className="flex items-center justify-between">
-                    <Badge tone={statusTone(k)}>{STATUS_LABEL[k]}</Badge>
-                    <span className="tabular-nums">{s.by_status[k] ?? 0}</span>
+                {ORDER_STATUSES.map((st) => (
+                  <li key={st} className="flex items-center justify-between">
+                    <Badge tone={StatusTone(st)}>{STATUS_LABEL[st]}</Badge>
+                    <span className="tabular-nums">{S.by_status[st] ?? 0}</span>
                   </li>
                 ))}
               </ul>
             </div>
+
             <div className="card p-5">
-              <h3 className="font-display text-2xl font-semibold">Por punto de venta</h3>
+              <h3 className="font-display text-xl font-semibold">Por punto de venta</h3>
               <ul className="mt-3 space-y-2 text-sm">
-                {s.by_store.length === 0 && <li className="text-black/40">Sin datos</li>}
-                {s.by_store.map((x) => (
-                  <li key={x.store_id} className="flex justify-between">
-                    <span>{storeName(x.store_id)}</span>
+                {S.by_store.length === 0 && <li className="text-black/40">Sin datos</li>}
+                {S.by_store.map((s) => (
+                  <li key={s.store_id} className="flex justify-between">
+                    <span>{storeName(s.store_id)}</span>
                     <span className="tabular-nums text-black/60">
-                      {x.orders} · {money(x.sales)}
+                      {s.orders} · {money(s.sales)}
                     </span>
                   </li>
                 ))}
               </ul>
             </div>
+
             <div className="card p-5">
-              <h3 className="font-display text-2xl font-semibold">Por empleado</h3>
+              <h3 className="font-display text-xl font-semibold">Por empleado</h3>
               <ul className="mt-3 space-y-2 text-sm">
-                {s.by_user.length === 0 && <li className="text-black/40">Sin ventas en punto de venta</li>}
-                {s.by_user.map((x) => (
-                  <li key={x.user_id} className="flex justify-between">
-                    <span className="truncate pr-3">{personName(x.user_id)}</span>
+                {S.by_user.length === 0 && <li className="text-black/40">Sin ventas en POS</li>}
+                {S.by_user.map((u) => (
+                  <li key={u.user_id} className="flex justify-between">
+                    <span className="truncate pr-3">{userName(u.user_id)}</span>
                     <span className="shrink-0 tabular-nums text-black/60">
-                      {x.orders} · {money(x.sales)}
+                      {u.orders} · {money(u.sales)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* SECCIÓN NUEVA: POR COLABORADOR */}
+            <div className="card p-5 border border-army-800/10">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-xl font-semibold text-army-950">Por colaborador</h3>
+                <Link href="/admin/colaboradores" className="text-xs text-army-700 hover:underline">
+                  Ver todos →
+                </Link>
+              </div>
+              <ul className="mt-3 space-y-2.5 text-sm">
+                {byCollab.length === 0 && <li className="text-black/40">Sin ventas en este rango</li>}
+                {byCollab.map((c) => (
+                  <li key={c.id} className="flex items-center justify-between">
+                    <span className="truncate pr-2 font-medium text-army-950">{c.name}</span>
+                    <span className="shrink-0 text-right">
+                      <span className="font-mono font-bold text-army-900 block">{money(c.net)}</span>
+                      <span className="text-[10px] text-black/45 block">
+                        {c.units} uds (Com. {money(c.comm)})
+                      </span>
                     </span>
                   </li>
                 ))}
@@ -197,6 +273,7 @@ export default function DashboardPage() {
         <Loading error={summary.error} />
       )}
 
+      {/* PEDIDOS RECIENTES */}
       <div className="mt-8 flex items-center justify-between">
         <h3 className="font-display text-2xl font-semibold">Pedidos recientes</h3>
         <Link href="/admin/pedidos" className="text-sm text-army-700 hover:underline">
@@ -216,19 +293,19 @@ export default function DashboardPage() {
             </tr>
           </thead>
           <tbody>
-            {(recent.data ?? []).map((o) => (
+            {(recentOrders.data ?? []).map((o) => (
               <tr key={o.id} className="border-b border-black/5 last:border-0">
                 <td className={td}>#{o.order_number}</td>
                 <td className={td}>{o.customer_name}</td>
                 <td className={td}>{o.source === 'catalog' ? 'Catálogo' : 'Punto de venta'}</td>
-                <td className={`${td} text-black/50`}>{fmtDate(o.created_at)}</td>
+                <td className={`${td} text-black/50`}>{formatDate(o.created_at)}</td>
                 <td className={td}>
-                  <Badge tone={statusTone(o.status)}>{STATUS_LABEL[o.status]}</Badge>
+                  <Badge tone={StatusTone(o.status)}>{STATUS_LABEL[o.status]}</Badge>
                 </td>
                 <td className={`${td} text-right tabular-nums`}>{money(o.total)}</td>
               </tr>
             ))}
-            {(recent.data ?? []).length === 0 && (
+            {(recentOrders.data ?? []).length === 0 && (
               <tr>
                 <td colSpan={6} className="px-4 py-10 text-center text-black/40">
                   Todavía no hay pedidos
