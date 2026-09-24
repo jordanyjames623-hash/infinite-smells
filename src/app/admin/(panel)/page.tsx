@@ -75,14 +75,14 @@ export default function DashboardPage() {
 
   // Cálculos de colaboradores con comisiones rebajadas
   const cSales = useMemo(() => {
-    return (collabSalesData.data ?? []) as Array<{
+    return (collabSalesData.data ?? []) as unknown as Array<{
       id: string
       collaborator_id: string
       quantity: number
       unit_price: number
       total_amount: number
       total_commission: number
-      collaborators?: { name: string }
+      collaborators?: { name: string } | Array<{ name: string }> | null
     }>
   }, [collabSalesData.data])
 
@@ -102,7 +102,8 @@ export default function DashboardPage() {
     const map = new Map<string, { name: string; units: number; net: number; comm: number }>()
     for (const s of cSales) {
       const cid = s.collaborator_id
-      const cName = s.collaborators?.name || 'Colaborador'
+      const rawCollab = s.collaborators
+      const cName = (Array.isArray(rawCollab) ? rawCollab[0]?.name : rawCollab?.name) || 'Colaborador'
       const cur = map.get(cid) || { name: cName, units: 0, net: 0, comm: 0 }
       cur.units += Number(s.quantity || 0)
       cur.net += Number(s.total_amount || 0) - Number(s.total_commission || 0)
