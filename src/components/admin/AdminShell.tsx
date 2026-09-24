@@ -39,7 +39,7 @@ const NAV = [
   { href: '/admin/ofertas', label: 'Ofertas', icon: Flame, min: 'manager' },
   { href: '/admin/inventario', label: 'Inventario', icon: Boxes, min: 'employee' },
   { href: '/admin/clientes', label: 'Clientes', icon: Users, min: 'employee' },
-  { href: '/admin/colaboradores', label: 'Colaboradores', icon: min: 'employee' },
+  { href: '/admin/colaboradores', label: 'Colaboradores', icon: UserCheck, min: 'employee' },
   { href: '/admin/descuentos', label: 'Descuentos', icon: Percent, min: 'manager' },
   { href: '/admin/categorias', label: 'Categorías', icon: Tags, min: 'manager' },
   { href: '/admin/puntos-de-venta', label: 'Puntos de venta', icon: StoreIcon, min: 'admin' },
