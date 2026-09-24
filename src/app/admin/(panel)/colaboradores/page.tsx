@@ -330,6 +330,55 @@ export default function ColaboradoresPage() {
     }
   }
 
+  async function deleteSale(s: SaleRecord) {
+    if (
+      !confirm(
+        `¿Deseas eliminar esta venta de ${s.quantity} unidad(es)? Se restablecerá la mercancía al inventario del colaborador.`
+      )
+    )
+      return
+    try {
+      await run(supabase.from('collaborator_sales').delete().eq('id', s.id))
+
+      if (s.product_id && s.collaborator_id) {
+        const invItem = items.find(
+          (it) => it.collaborator_id === s.collaborator_id && it.product_id === s.product_id
+        )
+        if (invItem) {
+          await run(
+            supabase
+              .from('collaborator_inventory')
+              .update({
+                quantity: Number(invItem.quantity || 0) + Number(s.quantity || 0),
+                total_sold: Math.max(0, Number(invItem.total_sold || 0) - Number(s.quantity || 0)),
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', invItem.id)
+          )
+        }
+      }
+
+      toast('Venta eliminada y mercancía restablecida al inventario')
+      data.reload()
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Error al eliminar venta'
+      toast(msg, 'err')
+    }
+  }
+
+  async function deletePayout(p: PayoutRecord) {
+    if (!confirm(`¿Eliminar este registro de entrega de comisión de ${money(p.amount)}?`)) return
+    try {
+      await run(supabase.from('collaborator_payouts').delete().eq('id', p.id))
+      toast('Registro de entrega eliminado')
+      data.reload()
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Error al eliminar registro'
+      toast(msg, 'err')
+    }
+  }
+
+
   return (
     <>
       <PageTitle
@@ -640,9 +689,7 @@ export default function ColaboradoresPage() {
                           <th className={`${th} text-right`}>Precio Venta</th>
                           <th className={`${th} text-right`}>Total Venta</th>
                           <th className={`${th} text-right`}>Comisión Generada</th>
-                          <th className={th}>Nota / Referencia</th>
-                        </tr>
-                      </thead>
+                          <th className={th}>Nota / Referencia</th>\n                    <th className={`${th} text-right`}>Acción</th>\n                  </tr>\n                </thead>
                       <tbody className="divide-y divide-black/5">
                         {activeSales.map((s) => (
                           <tr key={s.id} className="hover:bg-black/[0.02]">
@@ -663,8 +710,7 @@ export default function ColaboradoresPage() {
                             <td className={`${td} text-right font-mono font-bold text-emerald-800`}>
                               +{money(s.total_commission)}
                             </td>
-                            <td className={`${td} text-xs text-black/50 italic`}>{s.notes || '-'}</td>
-                          </tr>
+                            <td className={`${td} text-xs text-black/50 italic`}>{s.notes || '-'}</td>\n                      <td className={`${td} text-right`}>\n                        <button\n                          type="button"\n                          onClick={() => deleteSale(s)}\n                          className="p-1.5 text-black/30 hover:text-red-600 rounded-lg transition"\n                          title="Eliminar venta y restablecer mercancía"\n                        >\n                          <Trash2 size={15} />\n                        </button>\n                      </td>\n                    </tr>
                         ))}
                       </tbody>
                     </table>
@@ -686,9 +732,7 @@ export default function ColaboradoresPage() {
                         <tr className="border-b border-black/10">
                           <th className={th}>Fecha de entrega</th>
                           <th className={`${th} text-right`}>Monto entregado</th>
-                          <th className={th}>Detalles / Referencia</th>
-                        </tr>
-                      </thead>
+                          <th className={th}>Detalles / Referencia</th>\n                    <th className={`${th} text-right`}>Acción</th>\n                  </tr>\n                </thead>
                       <tbody className="divide-y divide-black/5">
                         {activePayouts.map((p) => (
                           <tr key={p.id} className="hover:bg-black/[0.02]">
@@ -704,8 +748,7 @@ export default function ColaboradoresPage() {
                             <td className={`${td} text-right font-mono font-bold text-emerald-800 text-base`}>
                               {money(p.amount)}
                             </td>
-                            <td className={`${td} text-xs text-black/60`}>{p.notes || 'Liquidación de comisiones'}</td>
-                          </tr>
+                            <td className={`${td} text-xs text-black/60`}>{p.notes || 'Liquidación de comisiones'}</td>\n                      <td className={`${td} text-right`}>\n                        <button\n                          type="button"\n                          onClick={() => deletePayout(p)}\n                          className="p-1.5 text-black/30 hover:text-red-600 rounded-lg transition"\n                          title="Eliminar registro de pago"\n                        >\n                          <Trash2 size={15} />\n                        </button>\n                      </td>\n                    </tr>
                         ))}
                       </tbody>
                     </table>
