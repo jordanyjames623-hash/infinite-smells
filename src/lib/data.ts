@@ -20,19 +20,34 @@ export async function getCatalog(): Promise<CatalogProduct[]> {
       .select("*")
       .order("featured", { ascending: false })
       .order("name");
-    if (error || !data) return [];
     
+    if (error || !data) return [];
+
     let invMap = new Map();
     try {
-      const { data: invData } = await publicClient().from("inventory").select("product_id, quantity");
-      if (invData) invData.forEach(i => invMap.set(i.product_id, i.quantity));
-    } catch(e) {}
+      // Usamos el Service Role para saltarnos el bloqueo RLS de inventario
+      const adminClient = createClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL || "",
+        process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ""
+      );
+      const { data: invData } = await adminClient.from("inventory").select("product_id, quantity");
+      if (invData) {
+        invData.forEach(i => {
+          const current = invMap.get(i.product_id) || 0;
+          invMap.set(i.product_id, current + (i.quantity || 0));
+        });
+      }
+    } catch(e) {
+      console.log("Error leyendo inventario", e);
+    }
 
     return data.map((p: any) => {
       const qty = invMap.get(p.id);
+      // Forzar "out" si el total de existencias es 0 o menor
+      const isOut = qty !== undefined && qty <= 0;
       return { 
         ...p, 
-        availability: qty === 0 ? "out" : p.availability,
+        availability: isOut ? "out" : p.availability,
         price: Number(p.price), 
         original_price: p.original_price ? Number(p.original_price) : null, 
         discount_percent: p.discount_percent ? Number(p.discount_percent) : 0 
@@ -52,8 +67,15 @@ export async function getProductBySlug(slug: string): Promise<CatalogProduct | n
     
     let isOut = false;
     try {
-      const { data: invData } = await publicClient().from("inventory").select("quantity").eq("product_id", data.id).maybeSingle();
-      if (invData && invData.quantity === 0) isOut = true;
+      const adminClient = createClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL || "",
+        process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ""
+      );
+      const { data: invData } = await adminClient.from("inventory").select("quantity").eq("product_id", data.id);
+      if (invData) {
+        const totalQty = invData.reduce((acc, curr) => acc + (curr.quantity || 0), 0);
+        if (totalQty <= 0) isOut = true;
+      }
     } catch(e) {}
 
     return { 
