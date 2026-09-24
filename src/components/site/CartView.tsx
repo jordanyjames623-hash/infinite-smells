@@ -150,7 +150,7 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
     setAppliedCode('')
   }
 
-  // Lógica del Código Colaborador
+  // Validación directa contra la tabla de colaboradores
   async function applyCollabCode() {
     const c = collabCodeInput.trim().toUpperCase()
     if (!c) return
@@ -214,9 +214,10 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
     const fullNotes = [notes.trim(), collabNote].filter(Boolean).join(' · ')
 
     setSending(true)
+    // Pasamos solo 'code' (código de cliente habitual) a place_catalog_order para no disparar intentos fallidos
     const { data, error } = await supabase.rpc('place_catalog_order', {
       p_items: lines.map((l) => ({ product_id: l.id, quantity: l.qty })),
-      p_code: code || (appliedCollab ? appliedCollab.code : null),
+      p_code: code || null,
       p_customer_name: name.trim(),
       p_customer_phone: phone.trim(),
       p_delivery: delivery,
@@ -228,12 +229,11 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
 
     const res = data as Priced & { order_number: number; whatsapp_number: string | null }
     if (!res.ok) {
-      setCodeMsg('Ese código no es válido o ya no está activo.')
-      setCode('')
+      setErr('No se pudo procesar el pedido. Verifica los datos.')
       return
     }
 
-    // Si hubo colaboración, actualizar la orden para reflejar el descuento y el código
+    // Actualizar la orden creada con el código y descuento del colaborador
     if (appliedCollab) {
       await supabase
         .from('orders')
@@ -251,7 +251,7 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
       orderNumber: res.order_number,
       lines: res.lines,
       subtotal: Number(res.subtotal),
-      code: code || appliedCollab?.code || undefined,
+      code: code || (appliedCollab ? `${appliedCollab.code} (${appliedCollab.name})` : undefined),
       discountPercent: (Number(res.discount_percent) || 0) + (appliedCollab?.discount_percent || 0),
       discountFixed: Number(res.discount_fixed),
       discountAmount: Number(res.discount_amount) + collabDiscountAmount,
@@ -568,7 +568,7 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
           </div>
         </dl>
 
-        {err && <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-800">{err}</p>}
+        {err && <p className="rounded-2xl bg-red-50 px-4 py-3 text{err && <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-800">{err}</p>}
         {hasIssues && (
           <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
             Algunos productos no tienen suficientes unidades. Ajusta las cantidades para continuar.
