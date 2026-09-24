@@ -1,3 +1,4 @@
+import { RefreshHandler } from '@/components/common/RefreshHandler'
 import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'
 import { Cormorant_Garamond, Inter } from 'next/font/google'
@@ -27,7 +28,8 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="es" className={`${display.variable} ${sans.variable}`}>
-      <body className="font-sans antialiased">{children}</body>
+      <body className="font-sans antialiased">
+        <RefreshHandler />{children}</body>
     </html>
   )
 }
