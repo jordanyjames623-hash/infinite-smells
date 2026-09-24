@@ -214,7 +214,6 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
     const fullNotes = [notes.trim(), collabNote].filter(Boolean).join(' · ')
 
     setSending(true)
-    // Pasamos solo 'code' (código de cliente habitual) a place_catalog_order para no disparar intentos fallidos
     const { data, error } = await supabase.rpc('place_catalog_order', {
       p_items: lines.map((l) => ({ product_id: l.id, quantity: l.qty })),
       p_code: code || null,
@@ -233,7 +232,6 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
       return
     }
 
-    // Actualizar la orden creada con el código y descuento del colaborador
     if (appliedCollab) {
       await supabase
         .from('orders')
@@ -568,7 +566,7 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
           </div>
         </dl>
 
-        {err && <p className="rounded-2xl bg-red-50 px-4 py-3 text{err && <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-800">{err}</p>}
+        {err && <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-800">{err}</p>}
         {hasIssues && (
           <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
             Algunos productos no tienen suficientes unidades. Ajusta las cantidades para continuar.
