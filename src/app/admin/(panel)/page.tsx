@@ -8,6 +8,31 @@ import { rows, useLoad } from '@/components/admin/hooks'
 import { daysAgoStr, fmtDate, money, todayStr } from '@/lib/format'
 import { STATUS_ORDER, STATUS_LABEL } from '@/lib/types'
 
+interface StoreStat {
+  store_id: string
+  orders: number
+  sales: number
+}
+
+interface UserStat {
+  user_id: string
+  orders: number
+  sales: number
+}
+
+interface DashboardSummary {
+  sales: number
+  orders: number
+  pending: number
+  discounts: number
+  low_stock: number
+  active_customers: number
+  active_products: number
+  by_status: Record<string, number>
+  by_store: StoreStat[]
+  by_user: UserStat[]
+}
+
 export default function DashboardPage() {
   const { supabase, stores, isManager } = useAdmin()
   const [from, setFrom] = useState(daysAgoStr(30))
@@ -39,7 +64,7 @@ export default function DashboardPage() {
       p_customer: customer || null,
     })
     if (error) throw new Error(error.message)
-    return data
+    return data as DashboardSummary
   }, [from, to, store, user, status, customer])
 
   // Cargar ventas de colaboradores en el rango de fechas seleccionado
@@ -221,7 +246,7 @@ export default function DashboardPage() {
               <h3 className="font-display text-xl font-semibold">Por punto de venta</h3>
               <ul className="mt-3 space-y-2 text-sm">
                 {S.by_store.length === 0 && <li className="text-black/40">Sin datos</li>}
-                {S.by_store.map((s) => (
+                {S.by_store.map((s: StoreStat) => (
                   <li key={s.store_id} className="flex justify-between">
                     <span>{storeName(s.store_id)}</span>
                     <span className="tabular-nums text-black/60">
@@ -236,7 +261,7 @@ export default function DashboardPage() {
               <h3 className="font-display text-xl font-semibold">Por empleado</h3>
               <ul className="mt-3 space-y-2 text-sm">
                 {S.by_user.length === 0 && <li className="text-black/40">Sin ventas en POS</li>}
-                {S.by_user.map((u) => (
+                {S.by_user.map((u: UserStat) => (
                   <li key={u.user_id} className="flex justify-between">
                     <span className="truncate pr-3">{userName(u.user_id)}</span>
                     <span className="shrink-0 tabular-nums text-black/60">
