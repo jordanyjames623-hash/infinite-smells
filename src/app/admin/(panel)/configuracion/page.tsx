@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Field, Loading, PageTitle } from '@/components/admin/ui'
-import { errMsg, rows, run, useLoad } from '@/components/admin/hooks'
+import { rows, run, useLoad } from '@/components/admin/hooks'
 import { waNumber } from '@/lib/format'
 import { AlertTriangle, Trash2, Lock, X } from 'lucide-react'
 
@@ -14,7 +14,6 @@ export default function ConfiguracionPage() {
   const [fee, setFee] = useState('0')
   const [busy, setBusy] = useState(false)
 
-  // Estados para el modal de borrado seguro
   const [showResetModal, setShowResetModal] = useState(false)
   const [resetPassword, setResetPassword] = useState('')
   const [resetting, setResetting] = useState(false)
@@ -43,8 +42,9 @@ export default function ConfiguracionPage() {
       )
       setWa(number)
       toast('Configuración guardada')
-    } catch (e) {
-      const msg = e?.message || e?.error_description || (typeof e === 'object' ? JSON.stringify(e) : String(e)); toast(msg, 'err')
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : (e as { message?: string })?.message || String(e)
+      toast(msg, 'err')
     } finally {
       setBusy(false)
     }
@@ -64,13 +64,16 @@ export default function ConfiguracionPage() {
         admin_key: resetPassword,
       })
 
-      if (error) throw error
+      if (error) {
+        throw new Error(error.message || 'Error al ejecutar en la base de datos')
+      }
 
       toast('Historial de ventas, pedidos y movimientos eliminado con éxito')
       setShowResetModal(false)
       setResetPassword('')
-    } catch (e) {
-      toast(errMsg(e), 'err')
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : (e as { message?: string })?.message || 'Error al eliminar historial'
+      toast(msg, 'err')
     } finally {
       setResetting(false)
     }
@@ -83,7 +86,6 @@ export default function ConfiguracionPage() {
         <Loading error={data.error} />
       ) : (
         <div className="max-w-xl space-y-8">
-          {/* AJUSTES DE TIENDA */}
           <div className="card space-y-5 p-6">
             <Field label="Nombre del negocio">
               <input className="field" value={name} onChange={(e) => setName(e.target.value)} />
@@ -99,7 +101,6 @@ export default function ConfiguracionPage() {
             </button>
           </div>
 
-          {/* ZONA DE PELIGRO: RESTABLECER HISTORIAL */}
           <div className="card border border-red-200/90 bg-red-50/20 p-6 space-y-4">
             <div className="flex items-center gap-2.5 text-red-700">
               <AlertTriangle className="h-5 w-5 shrink-0" />
@@ -125,7 +126,6 @@ export default function ConfiguracionPage() {
         </div>
       )}
 
-      {/* MODAL DE SEGURIDAD */}
       {showResetModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl space-y-5 animate-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
