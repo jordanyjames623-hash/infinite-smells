@@ -263,6 +263,28 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
     })
     const number = (res.whatsapp_number || whatsapp || '').trim()
     const link = number ? waLink(number, text) : ''
+        // Notificación automática a Telegram en segundo plano
+    fetch("/api/notify-order", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        orderNumber: res.order_number,
+        customerName: name.trim(),
+        customerPhone: phone.trim(),
+        delivery,
+        address: address.trim(),
+        lines: res.lines,
+        subtotal: Number(res.subtotal),
+        discountAmount: Number(res.discount_amount) + collabDiscountAmount,
+        collab: appliedCollab
+          ? { name: appliedCollab.name, code: appliedCollab.code, discount_percent: appliedCollab.discount_percent }
+          : null,
+        shipping: Number(res.shipping),
+        total: finalTotal,
+        notes: fullNotes,
+      }),
+    }).catch(() => {})
+
     clear()
     setDone({ number: res.order_number, link, text })
     if (link) window.location.assign(link)
