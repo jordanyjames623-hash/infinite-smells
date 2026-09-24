@@ -20,7 +20,7 @@ import {
   Tags,
   UserCog,
   Users,
-  X
+  X,
   UserCheck,
 } from 'lucide-react'
 import { getSupabase } from '@/lib/supabase/client'
