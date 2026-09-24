@@ -3,15 +3,15 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useAdmin } from '@/components/admin/AdminContext'
-import { Badge, Field, Loading, PageTitle, StatCard, StatusTone, td, th } from '@/components/admin/ui'
+import { Badge, Field, Loading, PageTitle, Stat, statusTone, td, th } from '@/components/admin/ui'
 import { rows, useLoad } from '@/components/admin/hooks'
-import { daysAgo, formatDate, money, today } from '@/lib/format'
-import { ORDER_STATUSES, STATUS_LABEL } from '@/lib/types'
+import { daysAgoStr, fmtDate, money, todayStr } from '@/lib/format'
+import { STATUS_ORDER, STATUS_LABEL } from '@/lib/types'
 
 export default function DashboardPage() {
   const { supabase, stores, isManager } = useAdmin()
-  const [from, setFrom] = useState(daysAgo(30))
-  const [to, setTo] = useState(today())
+  const [from, setFrom] = useState(daysAgoStr(30))
+  const [to, setTo] = useState(todayStr())
   const [store, setStore] = useState('')
   const [status, setStatus] = useState('')
   const [user, setUser] = useState('')
@@ -74,15 +74,17 @@ export default function DashboardPage() {
   const S = summary.data
 
   // Cálculos de colaboradores con comisiones rebajadas
-  const cSales = (collabSalesData.data ?? []) as Array<{
-    id: string
-    collaborator_id: string
-    quantity: number
-    unit_price: number
-    total_amount: number
-    total_commission: number
-    collaborators?: { name: string }
-  }>
+  const cSales = useMemo(() => {
+    return (collabSalesData.data ?? []) as Array<{
+      id: string
+      collaborator_id: string
+      quantity: number
+      unit_price: number
+      total_amount: number
+      total_commission: number
+      collaborators?: { name: string }
+    }>
+  }, [collabSalesData.data])
 
   const collabNetTotal = useMemo(() => {
     return cSales.reduce((acc, s) => acc + (Number(s.total_amount || 0) - Number(s.total_commission || 0)), 0)
@@ -141,7 +143,7 @@ export default function DashboardPage() {
           Estado
           <select className="field mt-1 !py-2" value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">Todos</option>
-            {ORDER_STATUSES.map((st) => (
+            {STATUS_ORDER.map((st) => (
               <option key={st} value={st}>
                 {STATUS_LABEL[st]}
               </option>
@@ -183,21 +185,21 @@ export default function DashboardPage() {
         <>
           {/* TARJETAS DE MÉTRICAS */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard
+            <Stat
               label="Ventas Totales"
               value={money((S.sales || 0) + collabNetTotal)}
               sub={collabNetTotal > 0 ? `Incluye ${money(collabNetTotal)} neto de colaboradores` : 'sin contar cancelados'}
             />
-            <StatCard
+            <Stat
               label="Ventas Colaboradores (Neto)"
               value={money(collabNetTotal)}
               sub={`${collabUnits} uds (Comisiones: ${money(collabTotalComm)})`}
             />
-            <StatCard label="Pedidos" value={S.orders} sub={`${S.pending} pendientes`} />
-            <StatCard label="Descuentos otorgados" value={money(S.discounts)} />
-            <StatCard label="Stock bajo" value={S.low_stock} sub="productos con 3 o menos" />
-            <StatCard label="Clientes activos" value={S.active_customers} />
-            <StatCard label="Productos activos" value={S.active_products} />
+            <Stat label="Pedidos" value={S.orders} sub={`${S.pending} pendientes`} />
+            <Stat label="Descuentos otorgados" value={money(S.discounts)} />
+            <Stat label="Stock bajo" value={S.low_stock} sub="productos con 3 o menos" />
+            <Stat label="Clientes activos" value={S.active_customers} />
+            <Stat label="Productos activos" value={S.active_products} />
           </div>
 
           {/* DESGLOSE POR CATEGORÍA Y COLABORADORES */}
@@ -205,9 +207,9 @@ export default function DashboardPage() {
             <div className="card p-5">
               <h3 className="font-display text-xl font-semibold">Por estado</h3>
               <ul className="mt-3 space-y-2 text-sm">
-                {ORDER_STATUSES.map((st) => (
+                {STATUS_ORDER.map((st) => (
                   <li key={st} className="flex items-center justify-between">
-                    <Badge tone={StatusTone(st)}>{STATUS_LABEL[st]}</Badge>
+                    <Badge tone={statusTone(st)}>{STATUS_LABEL[st]}</Badge>
                     <span className="tabular-nums">{S.by_status[st] ?? 0}</span>
                   </li>
                 ))}
@@ -298,9 +300,9 @@ export default function DashboardPage() {
                 <td className={td}>#{o.order_number}</td>
                 <td className={td}>{o.customer_name}</td>
                 <td className={td}>{o.source === 'catalog' ? 'Catálogo' : 'Punto de venta'}</td>
-                <td className={`${td} text-black/50`}>{formatDate(o.created_at)}</td>
+                <td className={`${td} text-black/50`}>{fmtDate(o.created_at)}</td>
                 <td className={td}>
-                  <Badge tone={StatusTone(o.status)}>{STATUS_LABEL[o.status]}</Badge>
+                  <Badge tone={statusTone(o.status)}>{STATUS_LABEL[o.status]}</Badge>
                 </td>
                 <td className={`${td} text-right tabular-nums`}>{money(o.total)}</td>
               </tr>
