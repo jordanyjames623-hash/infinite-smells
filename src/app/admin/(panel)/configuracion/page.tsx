@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useEffect, useState } from 'react'
@@ -6,6 +5,7 @@ import { useAdmin } from '@/components/admin/AdminContext'
 import { Field, Loading, PageTitle } from '@/components/admin/ui'
 import { errMsg, rows, run, useLoad } from '@/components/admin/hooks'
 import { waNumber } from '@/lib/format'
+import { AlertTriangle, Trash2, Lock, X } from 'lucide-react'
 
 export default function ConfiguracionPage() {
   const { supabase, toast } = useAdmin()
@@ -13,6 +13,11 @@ export default function ConfiguracionPage() {
   const [wa, setWa] = useState('')
   const [fee, setFee] = useState('0')
   const [busy, setBusy] = useState(false)
+
+  // Estados para el modal de borrado seguro
+  const [showResetModal, setShowResetModal] = useState(false)
+  const [resetPassword, setResetPassword] = useState('')
+  const [resetting, setResetting] = useState(false)
 
   const data = useLoad(() => rows<{ key: string; value: unknown }>(supabase.from('settings').select('key,value')), [])
 
@@ -45,25 +50,148 @@ export default function ConfiguracionPage() {
     }
   }
 
+  async function handleResetHistory() {
+    if (!resetPassword.trim()) {
+      return toast('Debes ingresar la contraseña de seguridad', 'err')
+    }
+    if (resetPassword !== 'James161423') {
+      return toast('Contraseña incorrecta. Acción denegada.', 'err')
+    }
+
+    setResetting(true)
+    try {
+      const { error } = await supabase.rpc('reset_sales_and_history', {
+        admin_key: resetPassword,
+      })
+
+      if (error) throw error
+
+      toast('Historial de ventas, pedidos y movimientos eliminado con éxito')
+      setShowResetModal(false)
+      setResetPassword('')
+    } catch (e) {
+      toast(errMsg(e), 'err')
+    } finally {
+      setResetting(false)
+    }
+  }
+
   return (
     <>
-      <PageTitle title="Configuración" sub="Estos datos se usan en todo el catálogo público" />
+      <PageTitle title="Configuración" sub="Ajustes generales de la tienda y mantenimiento del sistema" />
       {data.loading && !data.data ? (
         <Loading error={data.error} />
       ) : (
-        <div className="card max-w-xl space-y-5 p-6">
-          <Field label="Nombre del negocio">
-            <input className="field" value={name} onChange={(e) => setName(e.target.value)} />
-          </Field>
-          <Field label="WhatsApp que recibe los pedidos" hint="Con código de país, solo dígitos. Si escribes 10 dígitos se agrega el +1 (RD). Ej: 18095551234">
-            <input className="field" inputMode="tel" value={wa} onChange={(e) => setWa(e.target.value)} placeholder="18095551234" />
-          </Field>
-          <Field label="Costo de envío a domicilio (RD$)" hint="0 = “Por coordinar”. Se suma al total cuando el cliente elige envío.">
-            <input className="field" type="number" min="0" step="1" value={fee} onChange={(e) => setFee(e.target.value)} />
-          </Field>
-          <button type="button" className="btn-primary" disabled={busy} onClick={save}>
-            {busy ? 'Guardando…' : 'Guardar configuración'}
-          </button>
+        <div className="max-w-xl space-y-8">
+          {/* AJUSTES DE TIENDA */}
+          <div className="card space-y-5 p-6">
+            <Field label="Nombre del negocio">
+              <input className="field" value={name} onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <Field label="WhatsApp que recibe los pedidos" hint="Con código de país, solo dígitos. Si escribes 10 dígitos se agrega el +1 (RD). Ej: 18095551234">
+              <input className="field" inputMode="tel" value={wa} onChange={(e) => setWa(e.target.value)} placeholder="18095551234" />
+            </Field>
+            <Field label="Costo de envío a domicilio (RD$)" hint="0 = “Por coordinar”. Se suma al total cuando el cliente elige envío.">
+              <input className="field" type="number" min="0" step="1" value={fee} onChange={(e) => setFee(e.target.value)} />
+            </Field>
+            <button type="button" className="btn-primary" disabled={busy} onClick={save}>
+              {busy ? 'Guardando…' : 'Guardar configuración'}
+            </button>
+          </div>
+
+          {/* ZONA DE PELIGRO: RESTABLECER HISTORIAL */}
+          <div className="card border border-red-200/90 bg-red-50/20 p-6 space-y-4">
+            <div className="flex items-center gap-2.5 text-red-700">
+              <AlertTriangle className="h-5 w-5 shrink-0" />
+              <h2 className="font-display text-lg font-semibold text-red-950">Zona de peligro</h2>
+            </div>
+            <p className="text-xs leading-relaxed text-black/65">
+              Esta acción borra permanentemente todos los pedidos, las ventas de mostrador (POS), el historial de cambios de estados y los registros de movimientos de inventario. Tu catálogo de productos, existencias actuales y clientes se mantendrán intactos.
+            </p>
+            <div>
+              <button
+                type="button"
+                onClick={() => {
+                  setResetPassword('')
+                  setShowResetModal(true)
+                }}
+                className="inline-flex items-center gap-2 rounded-xl border border-red-300 bg-white px-4 py-2.5 text-xs font-semibold text-red-700 shadow-sm transition hover:bg-red-50 active:scale-95"
+              >
+                <Trash2 className="h-4 w-4" />
+                Borrar historial de ventas y pedidos
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE SEGURIDAD */}
+      {showResetModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl space-y-5 animate-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between">
+              <div className="flex items-center gap-3">
+                <div className="grid h-10 w-10 place-items-center rounded-2xl bg-red-100 text-red-700">
+                  <Lock className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="font-display text-lg font-bold text-black">Confirmar eliminación</h3>
+                  <p className="text-xs text-black/50">Esta acción no se puede deshacer</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowResetModal(false)}
+                className="rounded-full p-1.5 text-black/40 hover:bg-black/5 hover:text-black"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <p className="text-xs leading-relaxed text-black/65">
+              Para confirmar el borrado total de ventas, pedidos y movimientos de inventario, ingresa la contraseña de autorización:
+            </p>
+
+            <Field label="Contraseña de autorización">
+              <input
+                type="password"
+                className="field"
+                placeholder="Ingresa la contraseña..."
+                autoFocus
+                value={resetPassword}
+                onChange={(e) => setResetPassword(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleResetHistory()
+                }}
+              />
+            </Field>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowResetModal(false)}
+                disabled={resetting}
+                className="rounded-xl px-4 py-2.5 text-xs font-semibold text-black/60 hover:bg-black/5"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleResetHistory}
+                disabled={resetting || !resetPassword}
+                className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-semibold text-white shadow-md transition hover:bg-red-700 disabled:opacity-50 active:scale-95"
+              >
+                {resetting ? (
+                  'Eliminando…'
+                ) : (
+                  <>
+                    <Trash2 className="h-4 w-4" />
+                    Confirmar y borrar todo
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </>
