@@ -6,7 +6,7 @@ import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, Loading, PageTitle, Stat, statusTone, td, th } from '@/components/admin/ui'
 import { rows, useLoad } from '@/components/admin/hooks'
 import { daysAgoStr, fmtDate, money, todayStr } from '@/lib/format'
-import { STATUS_ORDER, STATUS_LABEL } from '@/lib/types'
+import { STATUS_ORDER, STATUS_LABEL, type OrderStatus } from '@/lib/types'
 
 interface StoreStat {
   store_id: string
@@ -31,6 +31,17 @@ interface DashboardSummary {
   by_status: Record<string, number>
   by_store: StoreStat[]
   by_user: UserStat[]
+}
+
+interface RecentOrder {
+  id: string
+  order_number: number
+  customer_name: string
+  total: number
+  status: OrderStatus
+  created_at: string
+  source: string
+  store_id: string
 }
 
 export default function DashboardPage() {
@@ -87,7 +98,7 @@ export default function DashboardPage() {
       .limit(8)
     if (store) q = q.eq('store_id', store)
     if (status) q = q.eq('status', status)
-    return rows(q)
+    return rows<RecentOrder>(q)
   }, [store, status])
 
   const storeName = (id: string) => stores.find((s) => s.id === id)?.name ?? '—'
@@ -321,14 +332,14 @@ export default function DashboardPage() {
             </tr>
           </thead>
           <tbody>
-            {(recentOrders.data ?? []).map((o) => (
+            {(recentOrders.data ?? []).map((o: RecentOrder) => (
               <tr key={o.id} className="border-b border-black/5 last:border-0">
                 <td className={td}>#{o.order_number}</td>
                 <td className={td}>{o.customer_name}</td>
                 <td className={td}>{o.source === 'catalog' ? 'Catálogo' : 'Punto de venta'}</td>
                 <td className={`${td} text-black/50`}>{fmtDate(o.created_at)}</td>
                 <td className={td}>
-                  <Badge tone={statusTone(o.status)}>{STATUS_LABEL[o.status]}</Badge>
+                  <Badge tone={statusTone(o.status)}>{STATUS_LABEL[o.status] ?? o.status}</Badge>
                 </td>
                 <td className={`${td} text-right tabular-nums`}>{money(o.total)}</td>
               </tr>
