@@ -8,16 +8,15 @@ import { money } from '@/lib/format'
 import {
   Boxes,
   CheckCircle2,
-  DollarSign,
+  Clock,
+  CreditCard,
   Edit2,
+  History,
   PackagePlus,
   Plus,
   Trash2,
   UserCheck,
   Users,
-  History,
-  CreditCard,
-  Clock
 } from 'lucide-react'
 
 interface Collaborator {
@@ -87,12 +86,19 @@ export default function ColaboradoresPage() {
   const [activeTab, setActiveTab] = useState<'inventory' | 'history' | 'commissions'>('inventory')
 
   // Modales
-  const [modalCollab, setModalCollab] = useState<{ open: boolean; id?: string; name: string; phone: string; notes: string }>({
+  const [modalCollab, setModalCollab] = useState<{
+    open: boolean
+    id?: string
+    name: string
+    phone: string
+    notes: string
+  }>({
     open: false,
     name: '',
     phone: '',
     notes: '',
   })
+
   const [modalAssign, setModalAssign] = useState<{
     open: boolean
     productId: string
@@ -108,12 +114,23 @@ export default function ColaboradoresPage() {
     commType: 'percent',
     commVal: '15',
   })
-  const [modalSell, setModalSell] = useState<{ open: boolean; item?: CollabItem; qty: string; note: string }>({
+
+  const [modalSell, setModalSell] = useState<{
+    open: boolean
+    item?: CollabItem
+    qty: string
+    note: string
+  }>({
     open: false,
     qty: '1',
     note: '',
   })
-  const [modalPayout, setModalPayout] = useState<{ open: boolean; amount: string; note: string }>({
+
+  const [modalPayout, setModalPayout] = useState<{
+    open: boolean
+    amount: string
+    note: string
+  }>({
     open: false,
     amount: '',
     note: '',
@@ -157,7 +174,10 @@ export default function ColaboradoresPage() {
 
   // Métricas globales
   const totalStockInStreet = items.reduce((acc, it) => acc + Number(it.quantity || 0), 0)
-  const totalValueInStreet = items.reduce((acc, it) => acc + Number(it.quantity || 0) * Number(it.custom_price || 0), 0)
+  const totalValueInStreet = items.reduce(
+    (acc, it) => acc + Number(it.quantity || 0) * Number(it.custom_price || 0),
+    0
+  )
   const globalPendingCommission = collabs.reduce((acc, c) => {
     const cSales = sales.filter((s) => s.collaborator_id === c.id)
     const cPayouts = payouts.filter((p) => p.collaborator_id === c.id)
@@ -207,7 +227,6 @@ export default function ColaboradoresPage() {
 
     if (qty <= 0) return toast('La cantidad debe ser mayor a 0', 'err')
 
-    // Calcular monto exacto de comisión unitaria en pesos
     const commAmount =
       modalAssign.commType === 'percent'
         ? Math.round((price * commVal) / 100)
@@ -263,7 +282,6 @@ export default function ColaboradoresPage() {
     const totalComm = soldQty * commPerUnit
 
     try {
-      // Registrar en historial de ventas
       await run(
         supabase.from('collaborator_sales').insert({
           collaborator_id: activeCollab.id,
@@ -277,7 +295,6 @@ export default function ColaboradoresPage() {
         })
       )
 
-      // Actualizar stock en mano del colaborador
       await run(
         supabase.from('collaborator_inventory').update({
           quantity: currentQty - soldQty,
@@ -295,41 +312,7 @@ export default function ColaboradoresPage() {
     }
   }
 
-  // 4. Registrar entrega / pago de comisiones
-  async function handlePayout() {
-    if (!activeCollab) return
-    const amount = Number(modalPayout.amount) || 0
-    if (amount <= 0) return toast('Ingresa un monto válido mayor a 0', 'err')
-
-    try {
-      await run(
-        supabase.from('collaborator_payouts').insert({
-          collaborator_id: activeCollab.id,
-          amount,
-          notes: modalPayout.note.trim() || null,
-        })
-      )
-      toast(`Pago de ${money(amount)} entregado a ${activeCollab.name}`)
-      setModalPayout({ open: false, amount: '', note: '' })
-      data.reload()
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Error al registrar pago'
-      toast(msg, 'err')
-    }
-  }
-
-  async function removeItem(itemId: string) {
-    if (!confirm('¿Deseas retirar este perfume del inventario del colaborador?')) return
-    try {
-      await run(supabase.from('collaborator_inventory').delete().eq('id', itemId))
-      toast('Perfume retirado')
-      data.reload()
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Error al retirar'
-      toast(msg, 'err')
-    }
-  }
-
+  // 4. Eliminar venta del historial y restablecer inventario
   async function deleteSale(s: SaleRecord) {
     if (
       !confirm(
@@ -366,6 +349,30 @@ export default function ColaboradoresPage() {
     }
   }
 
+  // 5. Registrar entrega / pago de comisiones
+  async function handlePayout() {
+    if (!activeCollab) return
+    const amount = Number(modalPayout.amount) || 0
+    if (amount <= 0) return toast('Ingresa un monto válido mayor a 0', 'err')
+
+    try {
+      await run(
+        supabase.from('collaborator_payouts').insert({
+          collaborator_id: activeCollab.id,
+          amount,
+          notes: modalPayout.note.trim() || null,
+        })
+      )
+      toast(`Pago de ${money(amount)} entregado a ${activeCollab.name}`)
+      setModalPayout({ open: false, amount: '', note: '' })
+      data.reload()
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Error al registrar pago'
+      toast(msg, 'err')
+    }
+  }
+
+  // 6. Eliminar registro de pago
   async function deletePayout(p: PayoutRecord) {
     if (!confirm(`¿Eliminar este registro de entrega de comisión de ${money(p.amount)}?`)) return
     try {
@@ -378,6 +385,18 @@ export default function ColaboradoresPage() {
     }
   }
 
+  // 7. Retirar perfume del inventario
+  async function removeItem(itemId: string) {
+    if (!confirm('¿Deseas retirar este perfume del inventario del colaborador?')) return
+    try {
+      await run(supabase.from('collaborator_inventory').delete().eq('id', itemId))
+      toast('Perfume retirado')
+      data.reload()
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Error al retirar'
+      toast(msg, 'err')
+    }
+  }
 
   return (
     <>
@@ -689,7 +708,10 @@ export default function ColaboradoresPage() {
                           <th className={`${th} text-right`}>Precio Venta</th>
                           <th className={`${th} text-right`}>Total Venta</th>
                           <th className={`${th} text-right`}>Comisión Generada</th>
-                          <th className={th}>Nota / Referencia</th>\n                    <th className={`${th} text-right`}>Acción</th>\n                  </tr>\n                </thead>
+                          <th className={th}>Nota / Referencia</th>
+                          <th className={`${th} text-right`}>Acción</th>
+                        </tr>
+                      </thead>
                       <tbody className="divide-y divide-black/5">
                         {activeSales.map((s) => (
                           <tr key={s.id} className="hover:bg-black/[0.02]">
@@ -710,7 +732,18 @@ export default function ColaboradoresPage() {
                             <td className={`${td} text-right font-mono font-bold text-emerald-800`}>
                               +{money(s.total_commission)}
                             </td>
-                            <td className={`${td} text-xs text-black/50 italic`}>{s.notes || '-'}</td>\n                      <td className={`${td} text-right`}>\n                        <button\n                          type="button"\n                          onClick={() => deleteSale(s)}\n                          className="p-1.5 text-black/30 hover:text-red-600 rounded-lg transition"\n                          title="Eliminar venta y restablecer mercancía"\n                        >\n                          <Trash2 size={15} />\n                        </button>\n                      </td>\n                    </tr>
+                            <td className={`${td} text-xs text-black/50 italic`}>{s.notes || '-'}</td>
+                            <td className={`${td} text-right`}>
+                              <button
+                                type="button"
+                                onClick={() => deleteSale(s)}
+                                className="p-1.5 text-black/30 hover:text-red-600 rounded-lg transition"
+                                title="Eliminar venta y restablecer inventario"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </td>
+                          </tr>
                         ))}
                       </tbody>
                     </table>
@@ -732,7 +765,10 @@ export default function ColaboradoresPage() {
                         <tr className="border-b border-black/10">
                           <th className={th}>Fecha de entrega</th>
                           <th className={`${th} text-right`}>Monto entregado</th>
-                          <th className={th}>Detalles / Referencia</th>\n                    <th className={`${th} text-right`}>Acción</th>\n                  </tr>\n                </thead>
+                          <th className={th}>Detalles / Referencia</th>
+                          <th className={`${th} text-right`}>Acción</th>
+                        </tr>
+                      </thead>
                       <tbody className="divide-y divide-black/5">
                         {activePayouts.map((p) => (
                           <tr key={p.id} className="hover:bg-black/[0.02]">
@@ -748,7 +784,18 @@ export default function ColaboradoresPage() {
                             <td className={`${td} text-right font-mono font-bold text-emerald-800 text-base`}>
                               {money(p.amount)}
                             </td>
-                            <td className={`${td} text-xs text-black/60`}>{p.notes || 'Liquidación de comisiones'}</td>\n                      <td className={`${td} text-right`}>\n                        <button\n                          type="button"\n                          onClick={() => deletePayout(p)}\n                          className="p-1.5 text-black/30 hover:text-red-600 rounded-lg transition"\n                          title="Eliminar registro de pago"\n                        >\n                          <Trash2 size={15} />\n                        </button>\n                      </td>\n                    </tr>
+                            <td className={`${td} text-xs text-black/60`}>{p.notes || 'Liquidación de comisiones'}</td>
+                            <td className={`${td} text-right`}>
+                              <button
+                                type="button"
+                                onClick={() => deletePayout(p)}
+                                className="p-1.5 text-black/30 hover:text-red-600 rounded-lg transition"
+                                title="Eliminar entrega"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </td>
+                          </tr>
                         ))}
                       </tbody>
                     </table>
@@ -863,48 +910,58 @@ export default function ColaboradoresPage() {
               </Field>
             </div>
 
-            {/* CONFIGURACIÓN DE COMISIÓN (% O FIJA) */}
-            <div className="rounded-2xl border border-black/5 bg-sand-50/70 p-4 space-y-3">
-              <span className="text-xs font-bold uppercase tracking-wider text-black/60 block">
-                Comisión del Colaborador
-              </span>
-              <div className="grid grid-cols-2 gap-4">
-                <Field label="Tipo de comisión">
-                  <select
-                    className="field"
-                    value={modalAssign.commType}
-                    onChange={(e) =>
-                      setModalAssign((m) => ({ ...m, commType: e.target.value as 'percent' | 'fixed' }))
-                    }
-                  >
-                    <option value="percent">Porcentaje (%)</option>
-                    <option value="fixed">Monto Fijo (RD$)</option>
-                  </select>
-                </Field>
-                <Field
-                  label={modalAssign.commType === 'percent' ? 'Porcentaje (%)' : 'Monto Fijo (RD$)'}
-                  hint={modalAssign.commType === 'percent' ? 'Ej: 15 para 15%' : 'Ej: 300 pesos'}
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Tipo de comisión">
+                <select
+                  className="field"
+                  value={modalAssign.commType}
+                  onChange={(e) =>
+                    setModalAssign((m) => ({
+                      ...m,
+                      commType: e.target.value as 'percent' | 'fixed',
+                      commVal: e.target.value === 'percent' ? '15' : '300',
+                    }))
+                  }
                 >
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    className="field font-mono"
-                    value={modalAssign.commVal}
-                    onChange={(e) => setModalAssign((m) => ({ ...m, commVal: e.target.value }))}
-                  />
-                </Field>
-              </div>
+                  <option value="percent">Porcentaje (%)</option>
+                  <option value="fixed">Monto fijo (RD$)</option>
+                </select>
+              </Field>
+              <Field
+                label={modalAssign.commType === 'percent' ? 'Porcentaje (%)' : 'Monto fijo (RD$)'}
+                hint="Ganancia por unidad"
+              >
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  className="field font-mono"
+                  value={modalAssign.commVal}
+                  onChange={(e) => setModalAssign((m) => ({ ...m, commVal: e.target.value }))}
+                />
+              </Field>
+            </div>
 
-              <div className="border-t border-black/5 pt-2 flex justify-between items-center text-xs">
-                <span className="text-black/50">Comisión calculada por perfume:</span>
-                <span className="font-mono font-bold text-emerald-800">
+            <div className="rounded-xl bg-army-50 p-3.5 border border-army-200/50 text-xs space-y-1">
+              <div className="flex justify-between text-army-950">
+                <span>Comisión estimada por unidad:</span>
+                <span className="font-bold font-mono">
                   {money(
                     modalAssign.commType === 'percent'
-                      ? Math.round(((Number(modalAssign.price) || 0) * (Number(modalAssign.commVal) || 0)) / 100)
-                      : Number(modalAssign.commVal) || 0
-                  )}{' '}
-                  / unidad
+                      ? Math.round((Number(modalAssign.price || 0) * Number(modalAssign.commVal || 0)) / 100)
+                      : Number(modalAssign.commVal || 0)
+                  )}
+                </span>
+              </div>
+              <div className="flex justify-between text-army-900/70">
+                <span>Tu ingreso neto por unidad:</span>
+                <span className="font-mono">
+                  {money(
+                    Number(modalAssign.price || 0) -
+                      (modalAssign.commType === 'percent'
+                        ? Math.round((Number(modalAssign.price || 0) * Number(modalAssign.commVal || 0)) / 100)
+                        : Number(modalAssign.commVal || 0))
+                  )}
                 </span>
               </div>
             </div>
@@ -912,64 +969,68 @@ export default function ColaboradoresPage() {
         </Modal>
       )}
 
-      {/* MODAL MARCAR VENDIDO */}
-      {modalSell.open && modalSell.item && (
+      {/* MODAL MARCAR VENTA */}
+      {modalSell.open && modalSell.item && activeCollab && (
         <Modal
-          title={`Registrar venta - ${modalSell.item.products?.name}`}
+          title={`Marcar venta: ${modalSell.item.products?.name}`}
           onClose={() => setModalSell({ open: false, qty: '1', note: '' })}
           footer={
             <div className="flex justify-end gap-2">
-              <button type="button" className="btn-ghost btn-sm" onClick={() => setModalSell({ open: false, qty: '1', note: '' })}>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => setModalSell({ open: false, qty: '1', note: '' })}
+              >
                 Cancelar
               </button>
-              <button type="button" className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-md transition hover:bg-emerald-700" onClick={confirmSell}>
-                <CheckCircle2 size={15} /> Confirmar venta
+              <button type="button" className="btn-primary btn-sm" onClick={confirmSell}>
+                Confirmar venta
               </button>
             </div>
           }
         >
           <div className="space-y-4">
-            <div className="rounded-2xl bg-emerald-50/60 p-4 border border-emerald-200/60">
-              <p className="text-xs text-emerald-900 font-medium">Colaborador: {activeCollab?.name}</p>
-              <p className="text-sm font-bold text-emerald-950 mt-1">{modalSell.item.products?.name}</p>
-              <div className="flex justify-between items-center mt-2 text-xs text-emerald-800">
-                <span>Disponible: <strong>{modalSell.item.quantity} unidades</strong></span>
-                <span>Comisión: <strong className="font-mono">{money(modalSell.item.commission_amount)} / ud</strong></span>
-              </div>
-            </div>
-
-            <Field label="¿Cuántas unidades vendió el colaborador?">
+            <Field label="Cantidad vendida" hint={`Disponible en mano: ${modalSell.item.quantity}`}>
               <input
                 type="number"
                 min="1"
                 max={modalSell.item.quantity}
-                className="field text-lg font-bold"
+                className="field"
                 value={modalSell.qty}
                 onChange={(e) => setModalSell((m) => ({ ...m, qty: e.target.value }))}
                 autoFocus
               />
             </Field>
 
-            <Field label="Nota / Referencia de la venta (Opcional)" hint="Ej: Cliente María, Pago en efectivo">
+            <Field label="Nota o referencia (Opcional)" hint="Ej: Cliente de Instagram, pagó en efectivo...">
               <input
                 className="field"
-                placeholder="Detalle o referencia..."
                 value={modalSell.note}
                 onChange={(e) => setModalSell((m) => ({ ...m, note: e.target.value }))}
+                placeholder="Detalles de la venta..."
               />
             </Field>
 
-            <div className="rounded-xl bg-black/5 p-3 text-xs space-y-1">
-              <div className="flex justify-between items-center">
-                <span className="text-black/60">Venta total generada:</span>
-                <span className="font-mono font-bold text-army-950">
-                  {money((Number(modalSell.qty) || 0) * Number(modalSell.item.custom_price))}
+            <div className="rounded-xl bg-sand-50/80 p-3.5 border border-black/5 text-xs space-y-1.5">
+              <div className="flex justify-between text-black/70">
+                <span>Total cobrado al cliente:</span>
+                <span className="font-bold font-mono text-army-950">
+                  {money(Number(modalSell.qty || 0) * Number(modalSell.item.custom_price || 0))}
                 </span>
               </div>
-              <div className="flex justify-between items-center text-emerald-800 font-semibold">
-                <span>Comisión ganada por el colaborador:</span>
+              <div className="flex justify-between text-emerald-800">
+                <span>Comisión para {activeCollab.name}:</span>
+                <span className="font-bold font-mono">
+                  +{money(Number(modalSell.qty || 0) * Number(modalSell.item.commission_amount || 0))}
+                </span>
+              </div>
+              <div className="flex justify-between text-army-900 border-t border-black/5 pt-1.5 font-semibold">
+                <span>Tu neto a recibir:</span>
                 <span className="font-mono">
-                  +{money((Number(modalSell.qty) || 0) * Number(modalSell.item.commission_amount))}
+                  {money(
+                    Number(modalSell.qty || 0) *
+                      (Number(modalSell.item.custom_price || 0) - Number(modalSell.item.commission_amount || 0))
+                  )}
                 </span>
               </div>
             </div>
@@ -977,54 +1038,49 @@ export default function ColaboradoresPage() {
         </Modal>
       )}
 
-      {/* MODAL ENTREGAR / PAGAR COMISIÓN */}
+      {/* MODAL REGISTRAR ENTREGA DE COMISIÓN */}
       {modalPayout.open && activeCollab && (
         <Modal
-          title={`Registrar entrega de comisión a ${activeCollab.name}`}
+          title={`Entregar comisión a ${activeCollab.name}`}
           onClose={() => setModalPayout({ open: false, amount: '', note: '' })}
           footer={
             <div className="flex justify-end gap-2">
-              <button type="button" className="btn-ghost btn-sm" onClick={() => setModalPayout({ open: false, amount: '', note: '' })}>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => setModalPayout({ open: false, amount: '', note: '' })}
+              >
                 Cancelar
               </button>
               <button type="button" className="btn-primary btn-sm" onClick={handlePayout}>
-                Registrar pago
+                Registrar entrega
               </button>
             </div>
           }
         >
           <div className="space-y-4">
-            <div className="rounded-2xl bg-amber-50/70 p-4 border border-amber-200/60">
-              <span className="text-xs text-amber-900 font-semibold uppercase tracking-wider block">
-                Comisión Pendiente Actual
-              </span>
-              <p className="font-mono text-2xl font-bold text-amber-950 mt-1">
-                {money(collabPendingCommission)}
-              </p>
-              <p className="text-xs text-amber-800 mt-1">
-                Puedes liquidar el monto completo o registrar un pago parcial.
-              </p>
+            <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900 border border-amber-200">
+              Comisión pendiente calculada: <strong>{money(collabPendingCommission)}</strong>
             </div>
 
-            <Field label="Monto entregado / pagado (RD$)">
+            <Field label="Monto a entregar (RD$)">
               <input
                 type="number"
                 min="1"
                 step="1"
-                className="field text-lg font-bold font-mono"
+                className="field font-mono text-base"
                 value={modalPayout.amount}
                 onChange={(e) => setModalPayout((m) => ({ ...m, amount: e.target.value }))}
-                placeholder="RD$ 0"
                 autoFocus
               />
             </Field>
 
-            <Field label="Nota / Comprobante (Opcional)" hint="Ej: Transferencia Popular, Efectivo en mano">
+            <Field label="Nota / Comprobante (Opcional)" hint="Ej: Transferencia Banreservas, Efectivo...">
               <input
                 className="field"
-                placeholder="Detalles de la entrega..."
                 value={modalPayout.note}
                 onChange={(e) => setModalPayout((m) => ({ ...m, note: e.target.value }))}
+                placeholder="Referencia de pago..."
               />
             </Field>
           </div>
