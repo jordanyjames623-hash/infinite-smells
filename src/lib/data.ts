@@ -16,31 +16,52 @@ function publicClient() {
 export async function getCatalog(): Promise<CatalogProduct[]> {
   try {
     const { data, error } = await publicClient()
-      .from('catalog_products')
-      .select('*')
-      .order('featured', { ascending: false })
-      .order('name');
+      .from("catalog_products")
+      .select("*")
+      .order("featured", { ascending: false })
+      .order("name");
     if (error || !data) return [];
-    return data.map((p: any) => ({ ...p, price: Number(p.price), original_price: p.original_price ? Number(p.original_price) : null, discount_percent: p.discount_percent ? Number(p.discount_percent) : 0 }));
-  } catch {
-    return [];
-  }
+    
+    let invMap = new Map();
+    try {
+      const { data: invData } = await publicClient().from("inventory").select("product_id, quantity");
+      if (invData) invData.forEach(i => invMap.set(i.product_id, i.quantity));
+    } catch(e) {}
+
+    return data.map((p: any) => {
+      const qty = invMap.get(p.id);
+      return { 
+        ...p, 
+        availability: qty === 0 ? "out" : p.availability,
+        price: Number(p.price), 
+        original_price: p.original_price ? Number(p.original_price) : null, 
+        discount_percent: p.discount_percent ? Number(p.discount_percent) : 0 
+      };
+    });
+  } catch { return []; }
 }
 
 export async function getProductBySlug(slug: string): Promise<CatalogProduct | null> {
   try {
-    // Consulta primero a catalog_products; si no viene notes o falla, busca en products
     const { data, error } = await publicClient()
-      .from('catalog_products')
-      .select('*')
-      .eq('slug', slug)
+      .from("catalog_products")
+      .select("*")
+      .eq("slug", slug)
       .maybeSingle();
-
     if (error || !data) return null;
-    return { ...data, price: Number(data.price) } as CatalogProduct;
-  } catch {
-    return null;
-  }
+    
+    let isOut = false;
+    try {
+      const { data: invData } = await publicClient().from("inventory").select("quantity").eq("product_id", data.id).maybeSingle();
+      if (invData && invData.quantity === 0) isOut = true;
+    } catch(e) {}
+
+    return { 
+      ...data, 
+      availability: isOut ? "out" : data.availability,
+      price: Number(data.price) 
+    } as CatalogProduct;
+  } catch { return null; }
 }
 
 export async function getCategories(): Promise<Category[]> {
