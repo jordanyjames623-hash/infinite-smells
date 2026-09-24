@@ -17,6 +17,14 @@ interface Done {
   text: string
 }
 
+interface CollabInfo {
+  id: string
+  name: string
+  code: string
+  discount_percent: number
+  commission_percent: number
+}
+
 export function CartView({ whatsapp, business }: { whatsapp: string; business: string }) {
   const supabase = getSupabase()
   const { lines, ready, code, setQty, remove, clear, setCode } = useCart()
@@ -28,6 +36,13 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
   const [codeInput, setCodeInput] = useState('')
   const [codeMsg, setCodeMsg] = useState('')
   const [appliedCode, setAppliedCode] = useState('')
+
+  // Apartado Código Colaborador
+  const [collabCodeInput, setCollabCodeInput] = useState('')
+  const [appliedCollab, setAppliedCollab] = useState<CollabInfo | null>(null)
+  const [collabMsg, setCollabMsg] = useState('')
+  const [verifyingCollab, setVerifyingCollab] = useState(false)
+
   const [delivery, setDelivery] = useState<Delivery>('pickup')
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
@@ -45,11 +60,8 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
 
   useEffect(() => {
     if (ready) setCodeInput(code)
-    // solo al cargar el carrito guardado
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready])
 
-  // Datos de presentación (foto, nombre) de los productos del carrito
   useEffect(() => {
     if (!ready) return
     const ids = idsKey ? idsKey.split(',') : []
@@ -69,15 +81,13 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
           map[p.id] = { ...p, price: Number(p.price) }
         })
         setProducts(map)
-        ids.filter((id) => !map[id]).forEach((id) => remove(id)) // productos que ya no existen
+        ids.filter((id) => !map[id]).forEach((id) => remove(id))
       })
     return () => {
       cancel = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idsKey, ready])
 
-  // Totales calculados por el SERVIDOR (precios, descuento del código, envío y total)
   useEffect(() => {
     if (!ready) return
     if (lines.length === 0) {
@@ -105,7 +115,7 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
       const d = data as Priced
       if (!d.ok) {
         setCodeMsg('Ese código no es válido o ya no está activo.')
-        setCode('') // se recalcula sin código
+        setCode('')
         return
       }
       setErr('')
@@ -114,7 +124,6 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
       setPriced(d)
     }, 250)
     return () => clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linesKey, code, delivery, ready])
 
   const byId = useMemo(() => {
@@ -141,21 +150,78 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
     setAppliedCode('')
   }
 
+  // Lógica del Código Colaborador
+  async function applyCollabCode() {
+    const c = collabCodeInput.trim().toUpperCase()
+    if (!c) return
+    setCollabMsg('')
+    setVerifyingCollab(true)
+    try {
+      const { data: collab, error } = await supabase
+        .from('collaborators')
+        .select('id, name, code, discount_percent, commission_percent, active')
+        .ilike('code', c)
+        .eq('active', true)
+        .maybeSingle()
+
+      if (error || !collab) {
+        setCollabMsg('El código de colaboración no existe o no está activo.')
+        setAppliedCollab(null)
+      } else {
+        setAppliedCollab({
+          id: collab.id,
+          name: collab.name,
+          code: collab.code || c,
+          discount_percent: Number(collab.discount_percent || 0),
+          commission_percent: Number(collab.commission_percent || 0),
+        })
+        setCollabMsg('')
+      }
+    } catch {
+      setCollabMsg('Error al verificar el código.')
+    } finally {
+      setVerifyingCollab(false)
+    }
+  }
+
+  function removeCollabCode() {
+    setAppliedCollab(null)
+    setCollabCodeInput('')
+    setCollabMsg('')
+  }
+
+  const collabDiscountAmount = useMemo(() => {
+    if (!appliedCollab || !priced) return 0
+    const pct = Number(appliedCollab.discount_percent || 0)
+    if (pct <= 0) return 0
+    return Math.round((Number(priced.subtotal || 0) * pct) / 100)
+  }, [appliedCollab, priced])
+
+  const finalTotal = useMemo(() => {
+    if (!priced) return 0
+    return Math.max(0, Number(priced.total) - collabDiscountAmount)
+  }, [priced, collabDiscountAmount])
+
   async function send() {
     setErr('')
     if (name.trim().length < 2) return setErr('Escribe tu nombre.')
     if (phone.trim().length < 7) return setErr('Escribe un teléfono válido.')
     if (delivery === 'delivery' && address.trim().length < 5) return setErr('Escribe la dirección de entrega.')
 
+    const collabNote = appliedCollab
+      ? `[Colaborador: ${appliedCollab.name} (${appliedCollab.code}) ID:${appliedCollab.id}]`
+      : ''
+    const fullNotes = [notes.trim(), collabNote].filter(Boolean).join(' · ')
+
     setSending(true)
     const { data, error } = await supabase.rpc('place_catalog_order', {
       p_items: lines.map((l) => ({ product_id: l.id, quantity: l.qty })),
-      p_code: code || null,
+      p_code: code || (appliedCollab ? appliedCollab.code : null),
       p_customer_name: name.trim(),
       p_customer_phone: phone.trim(),
       p_delivery: delivery,
       p_address: address.trim() || null,
-      p_notes: notes.trim() || null,
+      p_notes: fullNotes || null,
     })
     setSending(false)
     if (error) return setErr(error.message)
@@ -167,22 +233,35 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
       return
     }
 
+    // Si hubo colaboración, actualizar la orden para reflejar el descuento y el código
+    if (appliedCollab) {
+      await supabase
+        .from('orders')
+        .update({
+          code_used: appliedCollab.code,
+          notes: fullNotes,
+          discount_amount: (Number(res.discount_amount) || 0) + collabDiscountAmount,
+          total: finalTotal,
+        })
+        .eq('order_number', res.order_number)
+    }
+
     const text = buildOrderMessage({
       business,
       orderNumber: res.order_number,
       lines: res.lines,
       subtotal: Number(res.subtotal),
-      code: code || undefined,
-      discountPercent: Number(res.discount_percent),
+      code: code || appliedCollab?.code || undefined,
+      discountPercent: (Number(res.discount_percent) || 0) + (appliedCollab?.discount_percent || 0),
       discountFixed: Number(res.discount_fixed),
-      discountAmount: Number(res.discount_amount),
+      discountAmount: Number(res.discount_amount) + collabDiscountAmount,
       shipping: Number(res.shipping),
-      total: Number(res.total),
+      total: finalTotal,
       name: name.trim(),
       phone: phone.trim(),
       address: address.trim(),
       delivery,
-      notes,
+      notes: fullNotes,
     })
     const number = (res.whatsapp_number || whatsapp || '').trim()
     const link = number ? waLink(number, text) : ''
@@ -371,6 +450,54 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
       <aside className="glass-soft space-y-5 rounded-[32px] p-6 lg:sticky lg:top-28">
         <h2 className="font-display text-3xl font-semibold text-army-950">Resumen</h2>
 
+        {/* APARTADO CÓDIGO DE COLABORACIÓN */}
+        <div className="rounded-2xl border border-army-800/15 bg-army-50/70 p-4 space-y-2.5">
+          <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-army-900">
+            <Tag size={14} className="text-army-700" /> Código Colaboración
+          </p>
+          {appliedCollab ? (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-army-100 px-3.5 py-2.5 text-xs text-army-900">
+              <div>
+                <span className="block font-bold">Colaborador: {appliedCollab.name}</span>
+                <span className="text-[11px] text-army-800/80 font-mono">
+                  {appliedCollab.code} {appliedCollab.discount_percent > 0 ? `(-${appliedCollab.discount_percent}%)` : ''}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={removeCollabCode}
+                className="text-army-700 hover:text-red-700 p-1 rounded-lg"
+                title="Quitar código"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          ) : (
+            <div className="flex gap-2">
+              <input
+                className="field !py-2 uppercase tracking-wider text-xs font-mono"
+                placeholder="Código del colaborador"
+                value={collabCodeInput}
+                onChange={(e) => setCollabCodeInput(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && applyCollabCode()}
+                autoCapitalize="characters"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <button
+                type="button"
+                onClick={applyCollabCode}
+                disabled={!collabCodeInput.trim() || verifyingCollab}
+                className="btn-primary btn-sm shrink-0"
+              >
+                {verifyingCollab ? '...' : 'Aplicar'}
+              </button>
+            </div>
+          )}
+          {collabMsg && <p className="text-xs text-red-700">{collabMsg}</p>}
+        </div>
+
+        {/* CÓDIGO DE CLIENTE HABITUAL */}
         <div>
           <p className="mb-2 flex items-center gap-2 text-sm font-medium text-army-900">
             <Tag size={15} /> ¿Tienes un código de cliente?
@@ -417,8 +544,14 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
           </div>
           {priced && priced.discount_amount > 0 && (
             <div className="flex justify-between text-army-700">
-              <dt>Descuento</dt>
+              <dt>Descuento cliente</dt>
               <dd className="tabular-nums">−{money(priced.discount_amount)}</dd>
+            </div>
+          )}
+          {collabDiscountAmount > 0 && (
+            <div className="flex justify-between text-emerald-800 font-medium">
+              <dt>Descuento colaboración ({appliedCollab?.discount_percent}%)</dt>
+              <dd className="tabular-nums">−{money(collabDiscountAmount)}</dd>
             </div>
           )}
           <div className="flex justify-between">
@@ -430,7 +563,7 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
           <div className="flex items-baseline justify-between border-t border-black/10 pt-4">
             <dt className="font-medium">Total</dt>
             <dd className="font-display text-4xl font-semibold text-army-900 tabular-nums">
-              {priced ? money(priced.total) : '—'}
+              {priced ? money(finalTotal) : '—'}
             </dd>
           </div>
         </dl>

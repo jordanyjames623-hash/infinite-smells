@@ -14,6 +14,7 @@ import {
   History,
   PackagePlus,
   Plus,
+  Tag,
   Trash2,
   UserCheck,
   Users,
@@ -22,6 +23,9 @@ import {
 interface Collaborator {
   id: string
   name: string
+  code: string | null
+  discount_percent: number | null
+  commission_percent: number | null
   phone: string | null
   notes: string | null
   active: boolean
@@ -90,11 +94,17 @@ export default function ColaboradoresPage() {
     open: boolean
     id?: string
     name: string
+    code: string
+    discount_percent: string
+    commission_percent: string
     phone: string
     notes: string
   }>({
     open: false,
     name: '',
+    code: '',
+    discount_percent: '10',
+    commission_percent: '10',
     phone: '',
     notes: '',
   })
@@ -190,26 +200,25 @@ export default function ColaboradoresPage() {
   async function saveCollaborator() {
     if (!modalCollab.name.trim()) return toast('El nombre del colaborador es obligatorio', 'err')
     try {
+      const payload = {
+        name: modalCollab.name.trim(),
+        code: modalCollab.code.trim().toUpperCase() || null,
+        discount_percent: Number(modalCollab.discount_percent) || 0,
+        commission_percent: Number(modalCollab.commission_percent) || 0,
+        phone: modalCollab.phone.trim() || null,
+        notes: modalCollab.notes.trim() || null,
+      }
+
       if (modalCollab.id) {
-        await run(
-          supabase.from('collaborators').update({
-            name: modalCollab.name.trim(),
-            phone: modalCollab.phone.trim() || null,
-            notes: modalCollab.notes.trim() || null,
-          }).eq('id', modalCollab.id)
-        )
+        await run(supabase.from('collaborators').update(payload).eq('id', modalCollab.id))
         toast('Colaborador actualizado')
       } else {
-        const { data: newC, error } = await supabase.from('collaborators').insert({
-          name: modalCollab.name.trim(),
-          phone: modalCollab.phone.trim() || null,
-          notes: modalCollab.notes.trim() || null,
-        }).select().single()
+        const { data: newC, error } = await supabase.from('collaborators').insert(payload).select().single()
         if (error) throw error
         toast('Colaborador creado con éxito')
         if (newC) setSelectedId(newC.id)
       }
-      setModalCollab({ open: false, name: '', phone: '', notes: '' })
+      setModalCollab({ open: false, name: '', code: '', discount_percent: '10', commission_percent: '10', phone: '', notes: '' })
       data.reload()
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Error al guardar colaborador'
@@ -407,7 +416,17 @@ export default function ColaboradoresPage() {
           <button
             type="button"
             className="btn-primary flex items-center gap-2"
-            onClick={() => setModalCollab({ open: true, name: '', phone: '', notes: '' })}
+            onClick={() =>
+              setModalCollab({
+                open: true,
+                name: '',
+                code: '',
+                discount_percent: '10',
+                commission_percent: '10',
+                phone: '',
+                notes: '',
+              })
+            }
           >
             <Plus size={16} /> Nuevo colaborador
           </button>
@@ -454,13 +473,23 @@ export default function ColaboradoresPage() {
           <button
             type="button"
             className="btn-primary mt-5 inline-flex items-center gap-2"
-            onClick={() => setModalCollab({ open: true, name: '', phone: '', notes: '' })}
+            onClick={() =>
+              setModalCollab({
+                open: true,
+                name: '',
+                code: '',
+                discount_percent: '10',
+                commission_percent: '10',
+                phone: '',
+                notes: '',
+              })
+            }
           >
             <Plus size={16} /> Crear primer colaborador
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[280px_1fr]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[300px_1fr]">
           {/* LISTA DE COLABORADORES */}
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wider text-black/40 px-1 mb-2">Colaboradores</p>
@@ -482,13 +511,17 @@ export default function ColaboradoresPage() {
                   <div className="flex items-start justify-between">
                     <div>
                       <p className="font-semibold text-army-950 text-sm">{c.name}</p>
-                      {c.phone && <p className="text-xs text-black/50 mt-0.5">{c.phone}</p>}
+                      {c.code && (
+                        <span className="inline-flex items-center gap-1 rounded bg-army-100 px-1.5 py-0.5 text-[10px] font-mono font-bold text-army-900 mt-1">
+                          🏷️ {c.code}
+                        </span>
+                      )}
                     </div>
                     <span className="rounded-full bg-army-100 px-2 py-0.5 text-[11px] font-semibold text-army-800">
                       {count} disp.
                     </span>
                   </div>
-                  {c.notes && <p className="text-xs text-black/60 mt-2 line-clamp-1 italic">{c.notes}</p>}
+                  {c.phone && <p className="text-xs text-black/50 mt-1">{c.phone}</p>}
                 </div>
               )
             })}
@@ -509,6 +542,9 @@ export default function ColaboradoresPage() {
                           open: true,
                           id: activeCollab.id,
                           name: activeCollab.name,
+                          code: activeCollab.code || '',
+                          discount_percent: String(activeCollab.discount_percent ?? '10'),
+                          commission_percent: String(activeCollab.commission_percent ?? '10'),
                           phone: activeCollab.phone || '',
                           notes: activeCollab.notes || '',
                         })
@@ -519,10 +555,16 @@ export default function ColaboradoresPage() {
                       <Edit2 size={14} />
                     </button>
                   </div>
-                  <p className="text-xs text-black/55 mt-0.5">
-                    {activeCollab.phone ? `Contacto: ${activeCollab.phone}` : 'Sin teléfono'}{' '}
-                    {activeCollab.notes && `• ${activeCollab.notes}`}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2 mt-1">
+                    {activeCollab.code ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 border border-emerald-300 px-2 py-0.5 text-xs font-mono font-bold text-emerald-900">
+                        <Tag size={12} /> Código: {activeCollab.code} (Desc: {activeCollab.discount_percent ?? 0}% | Com: {activeCollab.commission_percent ?? 0}%)
+                      </span>
+                    ) : (
+                      <span className="text-xs text-black/40 italic">Sin código asignado</span>
+                    )}
+                    {activeCollab.phone && <span className="text-xs text-black/55">• {activeCollab.phone}</span>}
+                  </div>
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -833,6 +875,38 @@ export default function ColaboradoresPage() {
                 autoFocus
               />
             </Field>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <Field label="Código único" hint="Ej: CARLOS10">
+                <input
+                  className="field uppercase font-mono tracking-wider"
+                  value={modalCollab.code}
+                  onChange={(e) => setModalCollab((m) => ({ ...m, code: e.target.value.toUpperCase() }))}
+                  placeholder="CODIGO"
+                />
+              </Field>
+              <Field label="Descuento cliente (%)" hint="% descuento en web">
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  className="field font-mono"
+                  value={modalCollab.discount_percent}
+                  onChange={(e) => setModalCollab((m) => ({ ...m, discount_percent: e.target.value }))}
+                />
+              </Field>
+              <Field label="Comisión colab. (%)" hint="% comisión que gana">
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  className="field font-mono"
+                  value={modalCollab.commission_percent}
+                  onChange={(e) => setModalCollab((m) => ({ ...m, commission_percent: e.target.value }))}
+                />
+              </Field>
+            </div>
+
             <Field label="Teléfono / WhatsApp (Opcional)">
               <input
                 className="field"
@@ -843,7 +917,7 @@ export default function ColaboradoresPage() {
             </Field>
             <Field label="Notas o condiciones del acuerdo (Opcional)">
               <textarea
-                className="field min-h-[80px]"
+                className="field min-h-[70px]"
                 value={modalCollab.notes}
                 onChange={(e) => setModalCollab((m) => ({ ...m, notes: e.target.value }))}
                 placeholder="Detalles sobre el acuerdo, zona o condiciones..."
