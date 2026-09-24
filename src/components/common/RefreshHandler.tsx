@@ -1,20 +1,24 @@
 'use client'
 
-import { useEffect } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
+import { useEffect, useRef } from 'react'
+import { useRouter } from 'next/navigation'
 
 export function RefreshHandler() {
-  const pathname = usePathname()
   const router = useRouter()
+  const executedRef = useRef(false)
 
   useEffect(() => {
-    // 1. Resetear scroll siempre arriba al recargar
+    // Se ejecuta una sola vez al cargar/recargar la página, nunca al hacer clic entre pestañas
+    if (executedRef.current) return
+    executedRef.current = true
+
+    // 1. Resetear scroll arriba del todo
     if (typeof window !== 'undefined' && 'scrollRestoration' in history) {
       history.scrollRestoration = 'manual'
     }
     window.scrollTo(0, 0)
 
-    // 2. Detectar si la carga actual fue por refresh (F5 / Cmd+R)
+    // 2. Detectar si la carga inicial fue por un refresh (F5 / Cmd+R)
     const navEntries = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]
     const isReload =
       navEntries.length > 0
@@ -22,19 +26,18 @@ export function RefreshHandler() {
         : (performance as unknown as { navigation?: { type: number } }).navigation?.type === 1
 
     if (isReload) {
-      if (pathname.startsWith('/admin')) {
-        // En cualquier parte del admin, volver al Dashboard (/admin)
-        if (pathname !== '/admin') {
+      const currentPath = window.location.pathname
+      if (currentPath.startsWith('/admin')) {
+        if (currentPath !== '/admin') {
           router.replace('/admin')
         }
       } else {
-        // En cualquier parte de la tienda pública, volver a Inicio (/)
-        if (pathname !== '/') {
+        if (currentPath !== '/') {
           router.replace('/')
         }
       }
     }
-  }, [pathname, router])
+  }, [router])
 
   return null
 }
