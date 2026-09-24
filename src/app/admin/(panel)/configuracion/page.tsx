@@ -44,7 +44,7 @@ export default function ConfiguracionPage() {
       setWa(number)
       toast('Configuración guardada')
     } catch (e) {
-      toast(errMsg(e), 'err')
+      const msg = e?.message || e?.error_description || (typeof e === 'object' ? JSON.stringify(e) : String(e)); toast(msg, 'err')
     } finally {
       setBusy(false)
     }
