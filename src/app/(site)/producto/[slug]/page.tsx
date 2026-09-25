@@ -1,6 +1,3 @@
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
-
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -10,6 +7,7 @@ import { money } from '@/lib/format'
 import { AddWithQuantity } from '@/components/site/AddToCart'
 import { AvailabilityBadge } from '@/components/site/ProductCard'
 
+export const dynamic = 'force-dynamic'
 
 export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
   const p = await getProductBySlug(params.slug)
@@ -44,22 +42,20 @@ export default async function ProductPage({ params }: { params: { slug: string }
             <AvailabilityBadge a={p.availability} />
             {p.category_name && <span className="text-sm text-black/45">{p.category_name}</span>}
           </div>
-          <p className="mt-6 font-display text-5xl font-semibold text-army-800">{money(p.price)}</p>
+          {p.discount_percent && Number(p.discount_percent) > 0 && p.original_price && Number(p.original_price) > Number(p.price) ? (
+            <div className="mt-6 flex flex-wrap items-baseline gap-3">
+              <span className="font-display text-5xl font-semibold text-emerald-800">{money(p.price)}</span>
+              <span className="text-2xl text-black/40 line-through tabular-nums">{money(p.original_price)}</span>
+              <span className="rounded-full bg-gradient-to-r from-amber-600 to-red-600 px-3 py-1 text-xs font-bold text-white shadow-sm">
+                -{p.discount_percent}% OFERTA
+              </span>
+            </div>
+          ) : (
+            <p className="mt-6 font-display text-5xl font-semibold text-army-800">{money(p.price)}</p>
+          )}
           {p.description && <p className="mt-6 max-w-lg leading-relaxed text-black/65">{p.description}</p>}
           <div className="mt-9 max-w-md">
             <AddWithQuantity id={p.id} disabled={!p.in_stock} />
-
-            {p.notes && (
-              <div className="mt-8 rounded-2xl border border-army-950/10 bg-army-50/50 p-5 backdrop-blur-sm">
-                <div className="flex items-center gap-2 mb-2 text-army-950 font-medium text-xs tracking-wider uppercase">
-                  <span>✨</span>
-                  <span>Notas Olfativas</span>
-                </div>
-                <p className="text-sm leading-relaxed text-army-900/80 whitespace-pre-line">
-                  {p.notes}
-                </p>
-              </div>
-            )}
           </div>
           <p className="mt-5 text-sm text-black/40">Finaliza tu pedido por WhatsApp desde el carrito.</p>
         </div>
