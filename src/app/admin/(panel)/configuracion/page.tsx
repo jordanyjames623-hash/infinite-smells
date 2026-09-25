@@ -1,11 +1,11 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { AlertTriangle, Trash2 } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Field, Loading, PageTitle } from '@/components/admin/ui'
-import { errMsg, rows, run, useLoad } from '@/components/admin/hooks'
+import { rows, run, useLoad } from '@/components/admin/hooks'
 import { waNumber } from '@/lib/format'
+import { AlertTriangle, Trash2, Lock, X } from 'lucide-react'
 
 export default function ConfiguracionPage() {
   const { supabase, toast } = useAdmin()
@@ -13,6 +13,10 @@ export default function ConfiguracionPage() {
   const [wa, setWa] = useState('')
   const [fee, setFee] = useState('0')
   const [busy, setBusy] = useState(false)
+
+  const [showResetModal, setShowResetModal] = useState(false)
+  const [resetPassword, setResetPassword] = useState('')
+  const [resetting, setResetting] = useState(false)
 
   const data = useLoad(() => rows<{ key: string; value: unknown }>(supabase.from('settings').select('key,value')), [])
 
@@ -38,44 +42,50 @@ export default function ConfiguracionPage() {
       )
       setWa(number)
       toast('Configuración guardada')
-    } catch (e) {
-      toast(errMsg(e), 'err')
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : (e as { message?: string })?.message || String(e)
+      toast(msg, 'err')
     } finally {
       setBusy(false)
     }
   }
 
-  const [clearing, setClearing] = useState(false)
-
-  async function clearHistory() {
-    if (!window.confirm('¿Seguro que deseas eliminar todos los pedidos y ventas? El contador se reiniciará para que el próximo pedido sea el #1.')) {
-      return
+  async function handleResetHistory() {
+    if (!resetPassword.trim()) {
+      return toast('Debes ingresar la contraseña de seguridad', 'err')
     }
-    setClearing(true)
+    if (resetPassword !== 'James161423') {
+      return toast('Contraseña incorrecta. Acción denegada.', 'err')
+    }
+
+    setResetting(true)
     try {
-      const { error } = await supabase.rpc('clear_sales_history')
+      const { error } = await supabase.rpc('reset_sales_and_history', {
+        admin_key: resetPassword,
+      })
+
       if (error) {
-        await supabase.from('order_items').delete().neq('id', '00000000-0000-0000-0000-000000000000')
-        await supabase.from('order_status_history').delete().neq('id', 0)
-        await supabase.from('orders').delete().neq('id', '00000000-0000-0000-0000-000000000000')
-        toast('Pedidos eliminados.')
-      } else {
-        toast('Historial eliminado. El próximo pedido será el #1.')
+        throw new Error(error.message || 'Error al ejecutar en la base de datos')
       }
-    } catch (e) {
-      toast(errMsg(e), 'err')
+
+      toast('Historial de ventas, pedidos y movimientos eliminado con éxito')
+      setShowResetModal(false)
+      setResetPassword('')
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : (e as { message?: string })?.message || 'Error al eliminar historial'
+      toast(msg, 'err')
     } finally {
-      setClearing(false)
+      setResetting(false)
     }
   }
 
   return (
     <>
-      <PageTitle title="Configuración" sub="Estos datos se usan en todo el catálogo público" />
+      <PageTitle title="Configuración" sub="Ajustes generales de la tienda y mantenimiento del sistema" />
       {data.loading && !data.data ? (
         <Loading error={data.error} />
       ) : (
-        <div className="space-y-6 max-w-xl">
+        <div className="max-w-xl space-y-8">
           <div className="card space-y-5 p-6">
             <Field label="Nombre del negocio">
               <input className="field" value={name} onChange={(e) => setName(e.target.value)} />
@@ -91,10 +101,10 @@ export default function ConfiguracionPage() {
             </button>
           </div>
 
-          <div className="card space-y-4 border border-red-500/20 bg-red-50/20 p-6">
-            <div className="flex items-center gap-2 text-sm font-semibold text-red-900">
-              <AlertTriangle size={18} className="text-red-600" />
-              <span>Zona de peligro</span>
+          <div className="card border border-red-200/90 bg-red-50/20 p-6 space-y-4">
+            <div className="flex items-center gap-2.5 text-red-700">
+              <AlertTriangle className="h-5 w-5 shrink-0" />
+              <h2 className="font-display text-lg font-semibold text-red-950">Zona de peligro</h2>
             </div>
             <p className="text-xs leading-relaxed text-black/65">
               Esta acción borra permanentemente todos los pedidos, las ventas de mostrador (POS), el historial de cambios de estados y los registros de movimientos de inventario. Tu catálogo de productos, existencias actuales y clientes se mantendrán intactos.
@@ -102,12 +112,83 @@ export default function ConfiguracionPage() {
             <div>
               <button
                 type="button"
-                disabled={clearing}
-                onClick={clearHistory}
-                className="inline-flex items-center gap-2 rounded-xl border border-red-300 bg-white px-4 py-2.5 text-xs font-semibold text-red-700 shadow-sm transition hover:bg-red-50 hover:text-red-800 active:scale-95 disabled:opacity-50"
+                onClick={() => {
+                  setResetPassword('')
+                  setShowResetModal(true)
+                }}
+                className="inline-flex items-center gap-2 rounded-xl border border-red-300 bg-white px-4 py-2.5 text-xs font-semibold text-red-700 shadow-sm transition hover:bg-red-50 active:scale-95"
               >
-                <Trash2 size={14} />
-                {clearing ? 'Borrando historial…' : 'Borrar historial de ventas y pedidos'}
+                <Trash2 className="h-4 w-4" />
+                Borrar historial de ventas y pedidos
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showResetModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl space-y-5 animate-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between">
+              <div className="flex items-center gap-3">
+                <div className="grid h-10 w-10 place-items-center rounded-2xl bg-red-100 text-red-700">
+                  <Lock className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="font-display text-lg font-bold text-black">Confirmar eliminación</h3>
+                  <p className="text-xs text-black/50">Esta acción no se puede deshacer</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowResetModal(false)}
+                className="rounded-full p-1.5 text-black/40 hover:bg-black/5 hover:text-black"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <p className="text-xs leading-relaxed text-black/65">
+              Para confirmar el borrado total de ventas, pedidos y movimientos de inventario, ingresa la contraseña de autorización:
+            </p>
+
+            <Field label="Contraseña de autorización">
+              <input
+                type="password"
+                className="field"
+                placeholder="Ingresa la contraseña..."
+                autoFocus
+                value={resetPassword}
+                onChange={(e) => setResetPassword(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleResetHistory()
+                }}
+              />
+            </Field>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowResetModal(false)}
+                disabled={resetting}
+                className="rounded-xl px-4 py-2.5 text-xs font-semibold text-black/60 hover:bg-black/5"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleResetHistory}
+                disabled={resetting || !resetPassword}
+                className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-semibold text-white shadow-md transition hover:bg-red-700 disabled:opacity-50 active:scale-95"
+              >
+                {resetting ? (
+                  'Eliminando…'
+                ) : (
+                  <>
+                    <Trash2 className="h-4 w-4" />
+                    Confirmar y borrar todo
+                  </>
+                )}
               </button>
             </div>
           </div>
