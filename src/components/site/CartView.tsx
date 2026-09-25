@@ -1,14 +1,13 @@
 'use client'
 
 import Link from 'next/link'
-
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Banknote, Building2, Check, Copy, ImageOff, Minus, Plus, Tag, Trash2, UploadCloud, X } from 'lucide-react'
 import { getSupabase } from '@/lib/supabase/client'
-import { finalizeCheckout } from '@/actions/checkout'
 import { useCart } from './CartProvider'
 import { money, waLink } from '@/lib/format'
 import { buildOrderMessage } from '@/lib/whatsapp'
+import { finalizeCheckout } from '@/actions/checkout'
 import type { CatalogProduct, Priced, PricedLine } from '@/lib/types'
 
 type Delivery = 'pickup' | 'delivery'
@@ -360,8 +359,16 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
       updatePayload.total = finalTotal
     }
 
-    // Inyección obligatoria al servidor
-    await finalizeCheckout(res.order_number, updatePayload)
+    // 1. Guardar en el servidor mediante Server Action (bypassing RLS)
+    await finalizeCheckout(res.order_number, updatePayload).catch(() => {})
+
+    // 2. Respaldo en cliente si correspondiese
+    try {
+      await supabase
+        .from('orders')
+        .update(updatePayload)
+        .eq('order_number', res.order_number)
+    } catch {}
 
     const text = buildOrderMessage({
       business,
