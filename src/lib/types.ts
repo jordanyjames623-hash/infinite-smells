@@ -32,6 +32,7 @@ export interface CatalogProduct {
   name: string
   brand: string | null
   description: string | null
+  notes?: string | null
   image_url: string | null
   price: number
   featured: boolean
@@ -49,6 +50,7 @@ export interface Product {
   name: string
   brand: string | null
   description: string | null
+  notes?: string | null
   category_id: string | null
   price: number
   image_url: string | null
