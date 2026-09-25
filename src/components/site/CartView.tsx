@@ -360,6 +360,7 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
       updatePayload.total = finalTotal
     }
 
+    // Inyección obligatoria al servidor
     await finalizeCheckout(res.order_number, updatePayload)
 
     const text = buildOrderMessage({

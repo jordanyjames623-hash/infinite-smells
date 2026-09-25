@@ -77,17 +77,17 @@ export default function PedidosPage() {
     setBusy(true)
 
     if (next === 'confirmed' && o.notes?.includes('[Colaborador:')) {
-      const match = o.notes.match(/\[Colaborador: .*?\((.*?)\)/);
-      const code = o.code_used || (match ? match[1] : null);
-      if (code) {
-        const isCollabSale = await registerCommission(o.order_number, code, Number(o.subtotal));
+      const idMatch = o.notes.match(/ID:([a-zA-Z0-9-]+)\]/);
+      const collabId = idMatch ? idMatch[1] : o.code_used;
+      
+      if (collabId) {
+        const isCollabSale = await registerCommission(o.order_number, collabId, Number(o.subtotal));
         if (!isCollabSale.success) {
           setBusy(false);
           return toast('Error comisión: ' + (isCollabSale.error || 'Desconocido'), 'err');
         }
       }
     }
-
     const { error } = await supabase.rpc('set_order_status', {
       p_order: o.id,
       p_status: next,
