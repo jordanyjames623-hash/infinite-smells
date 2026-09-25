@@ -76,14 +76,20 @@ export default function PedidosPage() {
   async function change(o: Order, next: OrderStatus) {
     setBusy(true)
     
-    if (next === 'confirmed' && o.code_used && o.notes?.includes('[Colaborador:')) {
-      const isCollabSale = await registerCommission(o.order_number, o.code_used, Number(o.subtotal));
-      if (!isCollabSale.success) {
-        setBusy(false);
-        return toast('Error al registrar la comisión del colaborador', 'err');
+    
+
+    
+    if (next === 'confirmed' && o.notes?.includes('[Colaborador:')) {
+      const match = o.notes.match(/\[Colaborador: .*?\((.*?)\)/);
+      const code = o.code_used || (match ? match[1] : null);
+      if (code) {
+        const isCollabSale = await registerCommission(o.order_number, code, Number(o.subtotal));
+        if (!isCollabSale.success) {
+          setBusy(false);
+          return toast('Error comisión: ' + isCollabSale.error, 'err');
+        }
       }
     }
-
     const { error } = await supabase.rpc('set_order_status', {
       p_order: o.id,
       p_status: next,
