@@ -362,8 +362,6 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
 
     await finalizeCheckout(res.order_number, updatePayload)
 
-    
-
     const text = buildOrderMessage({
       business,
       orderNumber: res.order_number,
