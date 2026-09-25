@@ -35,6 +35,8 @@ export interface CatalogProduct {
   notes?: string | null
   image_url: string | null
   price: number
+  original_price?: number | null
+  discount_percent?: number | null
   featured: boolean
   category_id: string | null
   category_slug: string | null
@@ -53,6 +55,8 @@ export interface Product {
   notes?: string | null
   category_id: string | null
   price: number
+  original_price?: number | null
+  discount_percent?: number | null
   image_url: string | null
   active: boolean
   featured: boolean
