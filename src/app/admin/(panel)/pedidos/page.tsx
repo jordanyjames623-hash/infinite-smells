@@ -7,7 +7,6 @@ import { Badge, Loading, Modal, PageTitle, statusTone, th, td } from '@/componen
 import { errMsg, rows, useLoad } from '@/components/admin/hooks'
 import { fmtDate, money, waLink } from '@/lib/format'
 import { NEXT_STATUS, STATUS_LABEL, STATUS_ORDER, type Order, type OrderStatus } from '@/lib/types'
-import { registerCommission } from '@/actions/checkout'
 
 interface Hist {
   id: number
@@ -34,7 +33,6 @@ export default function PedidosPage() {
     [open?.id],
   )
 
-  // Sincronización en vivo: cualquier cambio en pedidos desde otro dispositivo recarga la lista
   useEffect(() => {
     const ch = supabase
       .channel('orders-live')
@@ -43,16 +41,13 @@ export default function PedidosPage() {
     return () => {
       supabase.removeChannel(ch)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Mantener el detalle abierto al día
   useEffect(() => {
     if (open && data.data) {
       const fresh = data.data.find((o) => o.id === open.id)
       if (fresh && fresh.status !== open.status) setOpen(fresh)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.data])
 
   const list = useMemo(() => {
@@ -76,21 +71,30 @@ export default function PedidosPage() {
   async function change(o: Order, next: OrderStatus) {
     setBusy(true)
 
+    // Si se confirma un pedido con colaborador, registrar comisión y sanar descuento
     if (next === 'confirmed') {
-      const res = await registerCommission(o.order_number);
-      if (!res.success) {
-        setBusy(false);
-        return toast('Error comisión: ' + res.error, 'err');
+      const { data: collabRes, error: collabErr } = await supabase.rpc('confirm_collaborator_order', {
+        p_order_id: o.id,
+      })
+      if (collabErr) {
+        setBusy(false)
+        return toast('Error al procesar comisión: ' + collabErr.message, 'err')
+      }
+      if (collabRes && !collabRes.ok) {
+        setBusy(false)
+        return toast('Aviso colaborador: ' + collabRes.error, 'err')
       }
     }
 
+    // Descontar inventario y cambiar estado
     const { error } = await supabase.rpc('set_order_status', {
       p_order: o.id,
       p_status: next,
       p_fulfill_store: next === 'confirmed' && fulfill && fulfill !== o.store_id ? fulfill : null,
     })
     setBusy(false)
-    if (error) return toast(error.message || 'Error al procesar', 'err')
+    if (error) return toast(errMsg(error), 'err')
+
     toast(`Pedido #${o.order_number}: ${STATUS_LABEL[next]}`)
     data.reload()
     hist.reload()
@@ -189,7 +193,7 @@ export default function PedidosPage() {
               {NEXT_STATUS[open.status]
                 .filter((n) => n !== 'cancelled' || open.status === 'pending' || isManager)
                 .map((n) => {
-                  const isCollab = open.notes?.includes('[Colaborador:') || false
+                  const isCollab = open.notes?.includes('[Colaborador:') || !!open.code_used
                   let label = `Marcar ${STATUS_LABEL[n].toLowerCase()}`
                   if (n === 'cancelled') label = 'Cancelar pedido'
                   else if (n === 'confirmed' && isCollab) label = 'Confirmar venta de colaborador'
@@ -234,7 +238,7 @@ export default function PedidosPage() {
               {open.notes && <p className="rounded-xl bg-white/70 p-3 text-black/60 text-xs">{open.notes}</p>}
 
               {(() => {
-                const receiptUrl = open.receipt_url || open.notes?.match(/Comprobante:\s*(https?:\/\/[^\s\]·]+)/i)?.[1]
+                const receiptUrl = open.receipt_url || open.notes?.match(/Comprobante:\s*(https?:\/\/[^\s\]·]+)/i)?.
                 if (!receiptUrl) return null
                 return (
                   <div className="mt-3 rounded-2xl border border-army-800/15 bg-sand-50/80 p-3 space-y-2">
