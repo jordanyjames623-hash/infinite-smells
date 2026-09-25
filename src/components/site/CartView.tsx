@@ -359,16 +359,20 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
       updatePayload.total = finalTotal
     }
 
-    // 1. Guardar en el servidor mediante Server Action (bypassing RLS)
-    await finalizeCheckout(res.order_number, updatePayload).catch(() => {})
+    // 1. Guardar de inmediato en la base de datos vía RPC con SECURITY DEFINER (bypassing RLS)
+    await supabase.rpc('finalize_catalog_order', {
+      p_order_number: res.order_number,
+      p_collab_code: appliedCollab?.code || null,
+      p_discount_amount: appliedCollab ? collabDiscountAmount : (Number(res.discount_amount) || 0),
+      p_total: finalTotal,
+      p_payment_method: paymentMethodLabel,
+      p_payment_reference: paymentReference.trim() || null,
+      p_receipt_url: uploadedReceiptUrl || null,
+      p_notes: fullNotes,
+    })
 
-    // 2. Respaldo en cliente si correspondiese
-    try {
-      await supabase
-        .from('orders')
-        .update(updatePayload)
-        .eq('order_number', res.order_number)
-    } catch {}
+    // 2. Respaldo en servidor si estuviera disponible
+    await finalizeCheckout(res.order_number, updatePayload).catch(() => {})
 
     const text = buildOrderMessage({
       business,
