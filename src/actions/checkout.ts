@@ -43,3 +43,14 @@ export async function registerCommission(orderNumber: number, collaboratorCode: 
     return { success: false, error: error.message }
   }
 }
+
+
+export async function finalizeCheckout(orderNumber: number, payload: any) {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!supabaseUrl || !supabaseServiceKey) return { success: false }
+
+  const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey)
+  const { error } = await supabaseAdmin.from('orders').update(payload).eq('order_number', orderNumber)
+  return { success: !error }
+}

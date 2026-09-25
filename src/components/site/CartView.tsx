@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Banknote, Building2, Check, Copy, ImageOff, Minus, Plus, Tag, Trash2, UploadCloud, X } from 'lucide-react'
 import { getSupabase } from '@/lib/supabase/client'
+import { finalizeCheckout } from '@/actions/checkout'
 import { useCart } from './CartProvider'
 import { money, waLink } from '@/lib/format'
 import { buildOrderMessage } from '@/lib/whatsapp'
@@ -359,10 +360,7 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
       updatePayload.total = finalTotal
     }
 
-    await supabase
-      .from('orders')
-      .update(updatePayload)
-      .eq('order_number', res.order_number)
+    await finalizeCheckout(res.order_number, updatePayload)
 
     
 
