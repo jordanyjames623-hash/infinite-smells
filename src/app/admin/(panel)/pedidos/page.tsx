@@ -7,6 +7,7 @@ import { Badge, Loading, Modal, PageTitle, statusTone, th, td } from '@/componen
 import { errMsg, rows, useLoad } from '@/components/admin/hooks'
 import { fmtDate, money, waLink } from '@/lib/format'
 import { NEXT_STATUS, STATUS_LABEL, STATUS_ORDER, type Order, type OrderStatus } from '@/lib/types'
+import { registerCommission } from '@/actions/checkout'
 
 interface Hist {
   id: number
@@ -74,13 +75,22 @@ export default function PedidosPage() {
 
   async function change(o: Order, next: OrderStatus) {
     setBusy(true)
+    
+    if (next === 'confirmed' && o.code_used && o.notes?.includes('[Colaborador:')) {
+      const isCollabSale = await registerCommission(o.order_number, o.code_used, Number(o.subtotal));
+      if (!isCollabSale.success) {
+        setBusy(false);
+        return toast('Error al registrar la comisión del colaborador', 'err');
+      }
+    }
+
     const { error } = await supabase.rpc('set_order_status', {
       p_order: o.id,
       p_status: next,
       p_fulfill_store: next === 'confirmed' && fulfill && fulfill !== o.store_id ? fulfill : null,
     })
     setBusy(false)
-    if (error) return toast(errMsg(error), 'err')
+    if (error) return toast(error.message || 'Error al procesar', 'err')
     toast(`Pedido #${o.order_number}: ${STATUS_LABEL[next]}`)
     data.reload()
     hist.reload()
