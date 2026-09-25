@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ImageOff, Minus, Plus, Tag, Trash2, X } from 'lucide-react'
+import { Banknote, Building2, Check, Copy, ImageOff, Minus, Plus, Tag, Trash2, UploadCloud, X } from 'lucide-react'
 import { getSupabase } from '@/lib/supabase/client'
 import { useCart } from './CartProvider'
 import { money, waLink } from '@/lib/format'
@@ -10,6 +10,44 @@ import { buildOrderMessage } from '@/lib/whatsapp'
 import type { CatalogProduct, Priced, PricedLine } from '@/lib/types'
 
 type Delivery = 'pickup' | 'delivery'
+type PaymentMethod = 'transfer' | 'cash'
+type BankId = 'banreservas' | 'bhd' | 'popular'
+
+interface BankAccount {
+  id: BankId
+  bank: string
+  type: string
+  account: string
+  holder: string
+  cedula: string
+}
+
+const BANK_ACCOUNTS: BankAccount[] = [
+  {
+    id: 'banreservas',
+    bank: 'Banreservas',
+    type: 'Cta. Ahorros',
+    account: '9607214953',
+    holder: 'Jordany Castaños',
+    cedula: '402-0658195-7',
+  },
+  {
+    id: 'bhd',
+    bank: 'Banco BHD',
+    type: 'Cta. Ahorros',
+    account: '35905750021',
+    holder: 'Jordany Castaños',
+    cedula: '402-0658195-7',
+  },
+  {
+    id: 'popular',
+    bank: 'Banco Popular',
+    type: 'Cta. Ahorros',
+    account: '846275493',
+    holder: 'Jordany Castaños Genao',
+    cedula: '402-0658195-7',
+  },
+]
 
 interface Done {
   number: number
@@ -44,6 +82,12 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
   const [verifyingCollab, setVerifyingCollab] = useState(false)
 
   const [delivery, setDelivery] = useState<Delivery>('pickup')
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('transfer')
+  const [selectedBank, setSelectedBank] = useState<BankId>('banreservas')
+  const [paymentReference, setPaymentReference] = useState('')
+  const [receiptFile, setReceiptFile] = useState<File | null>(null)
+  const [receiptPreview, setReceiptPreview] = useState<string | null>(null)
+  const [copiedBank, setCopiedBank] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
@@ -150,7 +194,7 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
     setAppliedCode('')
   }
 
-  // Validación directa contra la tabla de colaboradores
+  // Validación directa del código de colaborador
   async function applyCollabCode() {
     const c = collabCodeInput.trim().toUpperCase()
     if (!c) return
@@ -190,6 +234,38 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
     setCollabMsg('')
   }
 
+  function copyToClipboard(text: string, id: string) {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(text)
+      setCopiedBank(id)
+      setTimeout(() => setCopiedBank(null), 2500)
+    }
+  }
+
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      setErr('Por favor selecciona una imagen válida (JPG, PNG o WEBP).')
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setErr('La imagen del comprobante no debe superar los 5MB.')
+      return
+    }
+    setErr('')
+    setReceiptFile(file)
+    setReceiptPreview(URL.createObjectURL(file))
+  }
+
+  function removeReceipt() {
+    setReceiptFile(null)
+    if (receiptPreview) {
+      URL.revokeObjectURL(receiptPreview)
+      setReceiptPreview(null)
+    }
+  }
+
   const collabDiscountAmount = useMemo(() => {
     if (!appliedCollab || !priced) return 0
     const pct = Number(appliedCollab.discount_percent || 0)
@@ -208,12 +284,48 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
     if (phone.trim().length < 7) return setErr('Escribe un teléfono válido.')
     if (delivery === 'delivery' && address.trim().length < 5) return setErr('Escribe la dirección de entrega.')
 
+    setSending(true)
+
+    // Subida opcional del comprobante bancario a Supabase Storage (Bucket 'receipts')
+    let uploadedReceiptUrl: string | null = null
+    if (paymentMethod === 'transfer' && receiptFile) {
+      try {
+        const ext = receiptFile.name.split('.').pop() || 'jpg'
+        const cleanName = `${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`
+        const { data: upData, error: upErr } = await supabase.storage
+          .from('receipts')
+          .upload(cleanName, receiptFile, {
+            cacheControl: '3600',
+            upsert: false,
+          })
+
+        if (!upErr && upData) {
+          const { data: pubData } = supabase.storage
+            .from('receipts')
+            .getPublicUrl(upData.path)
+          uploadedReceiptUrl = pubData.publicUrl
+        } else if (upErr) {
+          console.warn('Aviso: no se pudo guardar en storage:', upErr.message)
+        }
+      } catch (uploadError) {
+        console.warn('Error subiendo comprobante:', uploadError)
+      }
+    }
+
+    const currentBankObj = BANK_ACCOUNTS.find((b) => b.id === selectedBank) || BANK_ACCOUNTS[0]
+    const paymentMethodLabel = paymentMethod === 'transfer'
+      ? `Transferencia (${currentBankObj.bank})`
+      : (delivery === 'delivery' ? 'Efectivo contra entrega' : 'Efectivo al retirar en tienda')
+
     const collabNote = appliedCollab
       ? `[Colaborador: ${appliedCollab.name} (${appliedCollab.code}) ID:${appliedCollab.id}]`
       : ''
-    const fullNotes = [notes.trim(), collabNote].filter(Boolean).join(' · ')
+    const paymentNote = paymentMethod === 'transfer'
+      ? `[Pago: ${paymentMethodLabel}${paymentReference.trim() ? ` · Ref: ${paymentReference.trim()}` : ''}${uploadedReceiptUrl ? ` · Comprobante: ${uploadedReceiptUrl}` : ''}]`
+      : `[Pago: ${paymentMethodLabel}]`
 
-    setSending(true)
+    const fullNotes = [notes.trim(), collabNote, paymentNote].filter(Boolean).join(' · ')
+
     const { data, error } = await supabase.rpc('place_catalog_order', {
       p_items: lines.map((l) => ({ product_id: l.id, quantity: l.qty })),
       p_code: code || null,
@@ -232,17 +344,24 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
       return
     }
 
-    if (appliedCollab) {
-      await supabase
-        .from('orders')
-        .update({
-          code_used: appliedCollab.code,
-          notes: fullNotes,
-          discount_amount: (Number(res.discount_amount) || 0) + collabDiscountAmount,
-          total: finalTotal,
-        })
-        .eq('order_number', res.order_number)
+    // Actualización de orden con método de pago, referencia, comprobante y colaborador
+    const updatePayload: Record<string, any> = {
+      payment_method: paymentMethodLabel,
+      payment_reference: paymentReference.trim() || null,
+      receipt_url: uploadedReceiptUrl,
+      notes: fullNotes,
     }
+
+    if (appliedCollab) {
+      updatePayload.code_used = appliedCollab.code
+      updatePayload.discount_amount = (Number(res.discount_amount) || 0) + collabDiscountAmount
+      updatePayload.total = finalTotal
+    }
+
+    await supabase
+      .from('orders')
+      .update(updatePayload)
+      .eq('order_number', res.order_number)
 
     const text = buildOrderMessage({
       business,
@@ -259,20 +378,27 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
       phone: phone.trim(),
       address: address.trim(),
       delivery,
+      paymentMethod: paymentMethodLabel,
+      paymentReference: paymentReference.trim() || undefined,
+      hasReceipt: !!uploadedReceiptUrl,
       notes: fullNotes,
     })
     const number = (res.whatsapp_number || whatsapp || '').trim()
     const link = number ? waLink(number, text) : ''
-        // Notificación automática a Telegram en segundo plano
-    fetch("/api/notify-order", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
+
+    // Notificación automática a Telegram en segundo plano
+    fetch('/api/notify-order', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         orderNumber: res.order_number,
         customerName: name.trim(),
         customerPhone: phone.trim(),
         delivery,
         address: address.trim(),
+        paymentMethod: paymentMethodLabel,
+        paymentReference: paymentReference.trim() || null,
+        receiptUrl: uploadedReceiptUrl,
         lines: res.lines,
         subtotal: Number(res.subtotal),
         discountAmount: Number(res.discount_amount) + collabDiscountAmount,
@@ -464,6 +590,182 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
             <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-army-700">Notas (opcional)</span>
             <input className="field" value={notes} onChange={(e) => setNotes(e.target.value)} />
           </label>
+        </section>
+
+        {/* MÉTODO DE PAGO */}
+        <section className="glass-soft space-y-4 rounded-[28px] p-6 animate-fade-in">
+          <h2 className="font-display text-3xl font-semibold text-army-950">Método de pago</h2>
+
+          {/* Selector Principal: Transferencia vs Efectivo */}
+          <div>
+            <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-army-700">
+              ¿Cómo deseas pagar?
+            </span>
+            <div className="grid grid-cols-2 gap-2 rounded-full bg-black/5 p-1">
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('transfer')}
+                className={`flex items-center justify-center gap-2 rounded-full py-2.5 text-sm transition ${
+                  paymentMethod === 'transfer' ? 'bg-white font-medium text-army-900 shadow' : 'text-black/55'
+                }`}
+              >
+                <Building2 size={16} /> Transferencia
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('cash')}
+                className={`flex items-center justify-center gap-2 rounded-full py-2.5 text-sm transition ${
+                  paymentMethod === 'cash' ? 'bg-white font-medium text-army-900 shadow' : 'text-black/55'
+                }`}
+              >
+                <Banknote size={16} /> Efectivo
+              </button>
+            </div>
+          </div>
+
+          {/* Detalle si es Efectivo */}
+          {paymentMethod === 'cash' && (
+            <div className="rounded-2xl border border-army-800/10 bg-army-50/50 p-4 text-xs text-army-900 animate-fade-in">
+              <p className="font-medium">
+                {delivery === 'delivery'
+                  ? '💵 Pagas en efectivo al momento de recibir tu entrega.'
+                  : '💵 Pagas en efectivo al retirar tu pedido en la tienda.'}
+              </p>
+              <p className="mt-1 text-black/50">
+                Por favor procura tener el monto exacto o especificar en las notas si necesitas cambio.
+              </p>
+            </div>
+          )}
+
+          {/* Detalle si es Transferencia */}
+          {paymentMethod === 'transfer' && (
+            <div className="space-y-4 animate-fade-in">
+              <div>
+                <span className="mb-2 block text-xs font-medium uppercase tracking-wider text-army-700">
+                  Selecciona tu banco para ver los datos de la cuenta
+                </span>
+                <div className="grid grid-cols-3 gap-2">
+                  {BANK_ACCOUNTS.map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => setSelectedBank(b.id)}
+                      className={`rounded-xl border p-2.5 text-center text-xs transition ${
+                        selectedBank === b.id
+                          ? 'border-army-800 bg-army-100 font-semibold text-army-950 shadow-sm'
+                          : 'border-black/10 bg-white/60 text-black/60 hover:bg-white'
+                      }`}
+                    >
+                      {b.bank}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Tarjeta de Datos Bancarios */}
+              {(() => {
+                const b = BANK_ACCOUNTS.find((item) => item.id === selectedBank) || BANK_ACCOUNTS[0]
+                return (
+                  <div className="rounded-2xl border border-army-800/15 bg-white/80 p-4 space-y-3">
+                    <div className="flex items-center justify-between border-b border-black/5 pb-2">
+                      <div>
+                        <p className="text-xs font-semibold text-army-900">{b.bank}</p>
+                        <p className="text-[11px] text-black/50">{b.type}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(b.account, b.id)}
+                        className="flex items-center gap-1.5 rounded-lg bg-army-50 px-2.5 py-1.5 text-xs font-medium text-army-800 transition hover:bg-army-100 active:scale-95"
+                        title="Copiar número de cuenta"
+                      >
+                        {copiedBank === b.id ? (
+                          <>
+                            <Check size={14} className="text-emerald-700" />
+                            <span className="text-emerald-800 font-medium">¡Copiado!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={14} />
+                            <span>Copiar cuenta</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <span className="block text-[11px] text-black/45">Número de cuenta:</span>
+                        <span className="font-mono text-sm font-bold tracking-wide text-army-950">{b.account}</span>
+                      </div>
+                      <div>
+                        <span className="block text-[11px] text-black/45">Titular:</span>
+                        <span className="font-medium text-army-950">{b.holder}</span>
+                      </div>
+                      <div>
+                        <span className="block text-[11px] text-black/45">Cédula:</span>
+                        <span className="font-mono text-army-900">{b.cedula}</span>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })()}
+
+              {/* Referencia de Pago (Opcional) */}
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-army-700">
+                  Número de Referencia / Comprobante (opcional)
+                </span>
+                <input
+                  className="field !py-2.5 font-mono text-sm uppercase"
+                  placeholder="Ej: 1492049"
+                  value={paymentReference}
+                  onChange={(e) => setPaymentReference(e.target.value)}
+                />
+              </label>
+
+              {/* Subida de Foto de Comprobante */}
+              <div className="space-y-2">
+                <span className="block text-xs font-medium uppercase tracking-wider text-army-700">
+                  Foto o Captura del comprobante (opcional)
+                </span>
+                {receiptPreview ? (
+                  <div className="relative flex items-center gap-3 rounded-2xl border border-army-800/20 bg-army-50/70 p-3">
+                    <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-black/10 bg-white">
+                      <img src={receiptPreview} alt="Comprobante" className="h-full w-full object-cover" />
+                    </div>
+                    <div className="min-w-0 flex-1 text-xs">
+                      <p className="truncate font-medium text-army-950">{receiptFile?.name}</p>
+                      <p className="text-[11px] text-black/45">
+                        {receiptFile ? `${(receiptFile.size / 1024).toFixed(1)} KB` : ''} · Comprobante cargado
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={removeReceipt}
+                      className="grid h-8 w-8 place-items-center rounded-full text-black/40 hover:bg-red-50 hover:text-red-700 transition"
+                      title="Quitar imagen"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                ) : (
+                  <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-army-800/20 bg-white/40 p-4 transition hover:border-army-800/40 hover:bg-white/70">
+                    <UploadCloud size={24} className="text-army-700 mb-1" />
+                    <span className="text-xs font-medium text-army-950">Adjuntar comprobante de transferencia</span>
+                    <span className="text-[11px] text-black/40">JPG, PNG o WEBP (máx. 5MB)</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={handleFileChange}
+                    />
+                  </label>
+                )}
+                <p className="text-[11px] text-black/45">
+                  Puedes adjuntarlo aquí directamente o enviarlo por WhatsApp al abrirse la conversación.
+                </p>
+              </div>
+            </div>
+          )}
         </section>
       </div>
 

@@ -26,7 +26,6 @@ export interface Category {
 }
 
 export interface CatalogProduct {
-  notes?: string | null;
   id: string
   sku: string
   slug: string
@@ -35,8 +34,6 @@ export interface CatalogProduct {
   description: string | null
   image_url: string | null
   price: number
-  original_price?: number | null
-  discount_percent?: number | null
   featured: boolean
   category_id: string | null
   category_slug: string | null
@@ -46,7 +43,6 @@ export interface CatalogProduct {
 }
 
 export interface Product {
-  notes?: string | null;
   id: string
   sku: string
   slug: string
@@ -55,8 +51,6 @@ export interface Product {
   description: string | null
   category_id: string | null
   price: number
-  original_price?: number | null
-  discount_percent?: number | null
   image_url: string | null
   active: boolean
   featured: boolean
@@ -105,6 +99,8 @@ export interface Order {
   address: string | null
   notes: string | null
   payment_method: string | null
+  payment_reference?: string | null
+  receipt_url?: string | null
   subtotal: number
   discount_percent: number
   discount_fixed: number

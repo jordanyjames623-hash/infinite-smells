@@ -16,6 +16,9 @@ interface OrderMessageInput {
   phone: string
   address: string
   delivery: 'pickup' | 'delivery'
+  paymentMethod?: string
+  paymentReference?: string
+  hasReceipt?: boolean
   notes?: string
 }
 
@@ -45,6 +48,11 @@ export function buildOrderMessage(o: OrderMessageInput): string {
   out.push(`Teléfono: ${o.phone}`)
   out.push(`Dirección: ${o.delivery === 'delivery' ? o.address : '—'}`)
   out.push(`Forma de entrega: ${o.delivery === 'delivery' ? 'Envío a domicilio' : 'Retiro en tienda'}`)
+  if (o.paymentMethod) {
+    out.push(`Método de pago: ${o.paymentMethod}`)
+    if (o.paymentReference) out.push(`Referencia / Comprobante: ${o.paymentReference}`)
+    if (o.hasReceipt) out.push(`Comprobante adjunto: Imagen cargada en la web ✓`)
+  }
   if (o.notes?.trim()) out.push(`Notas: ${o.notes.trim()}`)
   return out.join('\n')
 }

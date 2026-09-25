@@ -26,6 +26,9 @@ export async function POST(req: Request) {
       shipping,
       total,
       notes,
+      paymentMethod,
+      paymentReference,
+      receiptUrl,
     } = body
 
     const linesList = lines || []
@@ -39,6 +42,9 @@ export async function POST(req: Request) {
       `👤 <b>Cliente:</b> ${customerName || 'Cliente Web'}`,
       `📞 <b>Teléfono:</b> ${customerPhone || 'No especificado'}`,
       `🛵 <b>Entrega:</b> ${delivery === 'delivery' ? `Envío a domicilio (${address || 'Sin dirección'})` : 'Retiro en tienda'}`,
+      paymentMethod ? `💳 <b>Pago:</b> ${paymentMethod}` : '',
+      paymentReference ? `🔢 <b>Ref. Pago:</b> <code>${paymentReference}</code>` : '',
+      receiptUrl ? `🧾 <b>Comprobante:</b> <a href="${receiptUrl}">Ver Comprobante Adjunto</a>` : '',
       collab ? `🏷️ <b>Colaborador:</b> ${collab.name} (<code>${collab.code}</code>) — Desc: ${collab.discount_percent}%` : '',
       notes ? `📝 <b>Notas:</b> ${notes}` : '',
       '',
