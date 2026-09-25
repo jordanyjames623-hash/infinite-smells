@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Banknote, Building2, Check, Copy, ImageOff, Minus, Plus, Tag, Trash2, UploadCloud, X } from 'lucide-react'
+import { Banknote, Building2, Check, Copy, ImageOff, MessageCircle, Minus, Plus, Tag, Trash2, UploadCloud, X } from 'lucide-react'
 import { getSupabase } from '@/lib/supabase/client'
 import { useCart } from './CartProvider'
 import { money, waLink } from '@/lib/format'
@@ -284,6 +284,9 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
     if (name.trim().length < 2) return setErr('Escribe tu nombre.')
     if (phone.trim().length < 7) return setErr('Escribe un teléfono válido.')
     if (delivery === 'delivery' && address.trim().length < 5) return setErr('Escribe la dirección de entrega.')
+    if (paymentMethod === 'transfer' && !receiptFile) {
+      return setErr('Para pagar por transferencia es obligatorio adjuntar la foto o captura del comprobante.')
+    }
 
     setSending(true)
 
@@ -424,36 +427,43 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
 
     clear()
     setDone({ number: res.order_number, link, text })
-    if (link) window.location.assign(link)
   }
 
   if (done) {
     return (
       <div className="glass-soft mx-auto max-w-xl animate-sheet-in rounded-[32px] p-8 text-center sm:p-12">
-        <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-army-800 text-sand-50">
-          <Check size={26} />
+        <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-army-800 text-sand-50 shadow-md">
+          <Check size={30} />
         </div>
-        <h1 className="mt-6 font-display text-4xl font-semibold text-army-950">Pedido #{done.number} registrado</h1>
+        <h1 className="mt-6 font-display text-4xl font-semibold text-army-950">¡Pedido #{done.number} generado con éxito!</h1>
+        <p className="mt-3 text-sm text-black/65 max-w-md mx-auto">
+          Tu pedido ha quedado registrado en nuestro sistema. Para coordinar la entrega y finalizar los detalles, pulsa el botón a continuación para continuar en WhatsApp.
+        </p>
+
         {done.link ? (
-          <>
-            <p className="mt-3 text-sm text-black/60">
-              Se abrirá WhatsApp con tu pedido listo para enviar. Si no se abrió, toca el botón.
-            </p>
-            <a href={done.link} target="_blank" rel="noopener noreferrer" className="btn-primary mt-7">
-              Abrir WhatsApp
+          <div className="mt-8 flex flex-col items-center gap-3">
+            <a
+              href={done.link}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2.5 rounded-full bg-[#25D366] hover:bg-[#20ba5a] text-white font-semibold px-8 py-4 text-base shadow-lift transition duration-300 active:scale-95 w-full sm:w-auto"
+            >
+              <MessageCircle size={20} /> Continuar en WhatsApp
             </a>
-          </>
-        ) : (
-          <>
-            <p className="mt-3 text-sm text-black/60">
-              Guardamos tu pedido. Copia este mensaje y envíalo a Infinite Smells para confirmarlo.
+            <p className="text-xs text-black/45">
+              Se abrirá WhatsApp con el resumen de tu pedido listo para enviar.
             </p>
-            <textarea readOnly value={done.text} rows={10} className="field mt-5 text-left" />
-          </>
+          </div>
+        ) : (
+          <div className="mt-6">
+            <p className="text-xs text-black/60 mb-2">Copia este mensaje y envíalo a Infinite Smells:</p>
+            <textarea readOnly value={done.text} rows={8} className="field text-left" />
+          </div>
         )}
-        <div className="mt-4">
-          <Link href="/catalogo" className="text-sm text-army-700 underline-offset-4 hover:underline">
-            Seguir comprando
+
+        <div className="mt-8 border-t border-black/10 pt-5">
+          <Link href="/catalogo" className="text-sm font-medium text-army-700 underline-offset-4 hover:underline">
+            ← Seguir comprando en el catálogo
           </Link>
         </div>
       </div>
@@ -733,36 +743,36 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
                 />
               </label>
 
-              {/* Subida de Foto de Comprobante */}
+              {/* Subida de Foto de Comprobante (Obligatoria) */}
               <div className="space-y-2">
-                <span className="block text-xs font-medium uppercase tracking-wider text-army-700">
-                  Foto o Captura del comprobante (opcional)
+                <span className="block text-xs font-semibold uppercase tracking-wider text-army-900">
+                  Foto o Captura del comprobante <span className="text-red-600 font-bold">* Obligatorio</span>
                 </span>
                 {receiptPreview ? (
-                  <div className="relative flex items-center gap-3 rounded-2xl border border-army-800/20 bg-army-50/70 p-3">
+                  <div className="relative flex items-center gap-3 rounded-2xl border border-emerald-600/30 bg-emerald-50/70 p-3">
                     <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-black/10 bg-white">
                       <img src={receiptPreview} alt="Comprobante" className="h-full w-full object-cover" />
                     </div>
                     <div className="min-w-0 flex-1 text-xs">
-                      <p className="truncate font-medium text-army-950">{receiptFile?.name}</p>
-                      <p className="text-[11px] text-black/45">
-                        {receiptFile ? `${(receiptFile.size / 1024).toFixed(1)} KB` : ''} · Comprobante cargado
+                      <p className="truncate font-semibold text-emerald-950">{receiptFile?.name}</p>
+                      <p className="text-[11px] text-emerald-800">
+                        {receiptFile ? `${(receiptFile.size / 1024).toFixed(1)} KB` : ''} · Comprobante cargado correctamente ✓
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={removeReceipt}
                       className="grid h-8 w-8 place-items-center rounded-full text-black/40 hover:bg-red-50 hover:text-red-700 transition"
-                      title="Quitar imagen"
+                      title="Cambiar imagen"
                     >
                       <Trash2 size={16} />
                     </button>
                   </div>
                 ) : (
-                  <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-army-800/20 bg-white/40 p-4 transition hover:border-army-800/40 hover:bg-white/70">
-                    <UploadCloud size={24} className="text-army-700 mb-1" />
-                    <span className="text-xs font-medium text-army-950">Adjuntar comprobante de transferencia</span>
-                    <span className="text-[11px] text-black/40">JPG, PNG o WEBP (máx. 5MB)</span>
+                  <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-red-400/50 bg-white/60 p-5 transition hover:border-army-800 hover:bg-white">
+                    <UploadCloud size={26} className="text-army-800 mb-1.5" />
+                    <span className="text-xs font-bold text-army-950">Adjuntar comprobante de transferencia (Requerido)</span>
+                    <span className="text-[11px] text-black/50 mt-0.5">JPG, PNG o WEBP (máx. 5MB)</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -771,8 +781,10 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
                     />
                   </label>
                 )}
-                <p className="text-[11px] text-black/45">
-                  Puedes adjuntarlo aquí directamente o enviarlo por WhatsApp al abrirse la conversación.
+                <p className="text-[11px] text-black/50">
+                  {receiptFile
+                    ? 'Comprobante listo. Se enviará junto con los datos de tu pedido.'
+                    : 'Es obligatorio adjuntar la captura de tu transferencia bancaria para poder completar el pedido.'}
                 </p>
               </div>
             </div>
@@ -908,11 +920,16 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
           </p>
         )}
 
-        <button type="button" onClick={send} disabled={sending || pricing || !priced || hasIssues} className="btn-primary w-full !py-4">
-          {sending ? 'Guardando pedido…' : 'Finalizar pedido por WhatsApp'}
+        <button
+          type="button"
+          onClick={send}
+          disabled={sending || pricing || !priced || hasIssues || (paymentMethod === 'transfer' && !receiptFile)}
+          className="btn-primary w-full !py-4"
+        >
+          {sending ? 'Generando pedido…' : 'Generar pedido'}
         </button>
         <p className="text-center text-xs text-black/40">
-          Guardamos tu pedido y se abre WhatsApp con el mensaje listo para enviar.
+          Guardamos tu pedido y te damos la opción de continuar en WhatsApp.
         </p>
       </aside>
     </div>
