@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 
 export async function finalizeCheckout(orderNumber: number, payload: any) {
   const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+  Object.keys(payload).forEach(k => payload[k] === undefined && delete payload[k])
   const { error } = await admin.from('orders').update(payload).eq('order_number', orderNumber)
   return { success: !error, error: error?.message }
 }
@@ -11,7 +12,6 @@ export async function registerCommission(orderNumber: number, collabCodeOrId: st
   const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
   try {
     let collab;
-    // Si el texto tiene un guion, es el UUID infalible. Si no, busca por código.
     if (collabCodeOrId.includes('-')) {
       const { data } = await admin.from('collaborators').select('id, commission_percent').eq('id', collabCodeOrId).single()
       collab = data;
@@ -20,7 +20,7 @@ export async function registerCommission(orderNumber: number, collabCodeOrId: st
       collab = data;
     }
 
-    if (!collab) return { success: false, error: 'Colaborador no encontrado en la base de datos' }
+    if (!collab) return { success: false, error: 'Colaborador no encontrado' }
 
     const { data: order } = await admin.from('orders').select('id').eq('order_number', orderNumber).single()
     if (!order) return { success: false, error: 'Orden no encontrada' }
