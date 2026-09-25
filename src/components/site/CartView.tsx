@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { registerCommission } from '@/actions/checkout'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Banknote, Building2, Check, Copy, ImageOff, Minus, Plus, Tag, Trash2, UploadCloud, X } from 'lucide-react'
 import { getSupabase } from '@/lib/supabase/client'
@@ -362,6 +363,10 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
       .from('orders')
       .update(updatePayload)
       .eq('order_number', res.order_number)
+
+    if (appliedCollab) {
+      await registerCommission(res.order_number, appliedCollab.code, Number(res.subtotal))
+    }
 
     const text = buildOrderMessage({
       business,

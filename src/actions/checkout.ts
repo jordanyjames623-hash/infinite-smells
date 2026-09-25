@@ -2,73 +2,44 @@
 
 import { createClient } from '@supabase/supabase-js'
 
-export async function processCollaboratorSale(cartItems: any[], collaboratorCode: string, customerInfo: any) {
-  // 1. Usar Service Role Key para operaciones seguras del lado del servidor
+export async function registerCommission(orderNumber: number, collaboratorCode: string, subtotal: number) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
   const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
 
-  if (!supabaseUrl || !supabaseServiceKey) {
-    throw new Error('Faltan variables de entorno de Supabase')
-  }
+  if (!supabaseUrl || !supabaseServiceKey) return { success: false, error: 'Faltan credenciales' }
 
   const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey)
 
   try {
-    // 2. Validar si el código del colaborador existe y está activo
-    const { data: collaborator, error: collabError } = await supabaseAdmin
+    const { data: collab, error: collabError } = await supabaseAdmin
       .from('collaborators')
       .select('id, commission_percent')
       .eq('code', collaboratorCode)
       .eq('active', true)
       .single()
 
-    if (collabError || !collaborator) {
-      throw new Error('Código de colaborador inválido o inactivo')
-    }
+    if (collabError || !collab) throw new Error('Colaborador inválido')
 
-    // 3. Calcular subtotal de manera segura en el servidor
-    let subtotal = 0;
-    
-    // Aquí obtendrías los precios reales de tu base de datos para evitar alteraciones del frontend.
-    // Por simplicidad en este paso, asumimos que cartItems tiene el precio temporalmente.
-    // LO IDEAL: consultar la tabla 'products' por ID para cada item y sumar el precio real.
-    for (const item of cartItems) {
-        subtotal += Number(item.price) * Number(item.quantity); 
-    }
-
-    // Calcular comisión basada en el porcentaje real del colaborador en base de datos
-    const commissionAmount = subtotal * (collaborator.commission_percent / 100)
-
-    // 4. Insertar la orden
     const { data: order, error: orderError } = await supabaseAdmin
-      .from('orders') // Asegúrate de que esta tabla se llame así en tu BD
-      .insert({
-        customer_name: customerInfo.name,
-        customer_email: customerInfo.email,
-        subtotal: subtotal,
-        status: 'pending' // Estado inicial
-      })
-      .select()
+      .from('orders')
+      .select('id')
+      .eq('order_number', orderNumber)
       .single()
 
-    if (orderError) throw new Error('Error al crear la orden: ' + orderError.message)
+    if (orderError || !order) throw new Error('Orden no encontrada')
 
-    // 5. Registrar la comisión a favor del colaborador automáticamente
     const { error: commissionError } = await supabaseAdmin
-      .from('collaborator_sales') // Asegúrate de que esta tabla se llame así en tu BD
+      .from('collaborator_sales')
       .insert({
-        collaborator_id: collaborator.id,
-        order_id: order?.id,
+        collaborator_id: collab.id,
+        order_id: order.id,
         total_amount: subtotal,
-        total_commission: commissionAmount,
+        total_commission: subtotal * (collab.commission_percent / 100),
       })
-      
-    if (commissionError) throw new Error('Error al registrar la comisión: ' + commissionError.message)
 
-    return { success: true, message: 'Venta registrada con éxito', orderId: order?.id }
-
+    if (commissionError) throw commissionError
+    return { success: true }
   } catch (error: any) {
-    console.error('Error en processCollaboratorSale:', error)
     return { success: false, error: error.message }
   }
 }
