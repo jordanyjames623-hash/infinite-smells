@@ -1,19 +1,16 @@
 'use client'
 
-import {
-  useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   Boxes,
   ClipboardList,
-  Flame,
   LayoutDashboard,
   LogOut,
   Menu,
   Package,
   Percent,
-  Receipt,
   Settings,
   ShoppingCart,
   Store as StoreIcon,
@@ -21,7 +18,6 @@ import {
   UserCog,
   Users,
   X,
-  UserCheck,
 } from 'lucide-react'
 import { getSupabase } from '@/lib/supabase/client'
 import { LogoMark } from '@/components/site/Logo'
@@ -32,14 +28,11 @@ const RANK: Record<Role, number> = { employee: 0, manager: 1, admin: 2 }
 
 const NAV = [
   { href: '/admin', label: 'Dashboard', icon: LayoutDashboard, min: 'employee' },
-  { href: '/admin/venta', label: 'Nueva venta', icon: ShoppingCart, min: 'employee' },
+  { href: '/admin/venta', label: 'Crear venta', icon: ShoppingCart, min: 'employee' },
   { href: '/admin/pedidos', label: 'Pedidos', icon: ClipboardList, min: 'employee' },
-  { href: '/admin/creditos', label: 'Créditos', icon: Receipt, min: 'employee' },
   { href: '/admin/productos', label: 'Productos', icon: Package, min: 'employee' },
-  { href: '/admin/ofertas', label: 'Ofertas', icon: Flame, min: 'manager' },
   { href: '/admin/inventario', label: 'Inventario', icon: Boxes, min: 'employee' },
   { href: '/admin/clientes', label: 'Clientes', icon: Users, min: 'employee' },
-  { href: '/admin/colaboradores', label: 'Colaboradores', icon: UserCheck, min: 'employee' },
   { href: '/admin/descuentos', label: 'Descuentos', icon: Percent, min: 'manager' },
   { href: '/admin/categorias', label: 'Categorías', icon: Tags, min: 'manager' },
   { href: '/admin/puntos-de-venta', label: 'Puntos de venta', icon: StoreIcon, min: 'admin' },
@@ -140,7 +133,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     return (
       <div className="grid min-h-screen place-items-center bg-sand-100 p-6">
         <div className="card max-w-md p-8 text-center">
-          <LogoMark className="mx-auto h-8 w-14 text-army-800" />
+          <LogoMark className="mx-auto h-12 w-12" />
           <h1 className="mt-5 font-display text-3xl font-semibold">Cuenta pendiente de aprobación</h1>
           <p className="mt-3 text-sm text-black/55">
             {email ? `Iniciaste sesión como ${email}. ` : ''}Un administrador de Infinite Smells debe activar tu acceso antes de

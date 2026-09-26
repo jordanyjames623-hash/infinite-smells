@@ -1,13 +1,12 @@
 'use client'
 
-import { Minus, Plus, Search, Trash2, Printer, CheckCircle } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Check, MessageCircle, Minus, Plus, Search, Trash2, Zap } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
-import { Badge, Field, Loading, PageTitle, Modal } from '@/components/admin/ui'
+import { Badge, Field, Loading, Modal, PageTitle } from '@/components/admin/ui'
 import { errMsg, rows, useLoad } from '@/components/admin/hooks'
-import { money } from '@/lib/format';
-import { printReceipt, type ReceiptPayload } from '@/lib/receipt';
-import { BRAND } from '@/lib/config';
+import { money, waLink } from '@/lib/format'
+import { createFlashSaleOrder } from '@/actions/sales'
 import type { Priced } from '@/lib/types'
 
 interface Item {
@@ -17,6 +16,16 @@ interface Item {
   brand: string | null
   price: number
   stock: number
+}
+
+interface FlashSuccess {
+  id: string
+  order_number: number
+  total: number
+  customer_name: string
+  customer_phone: string | null
+  profit: number
+  product_name: string
 }
 
 export default function VentaPage() {
@@ -29,9 +38,23 @@ export default function VentaPage() {
   const [notes, setNotes] = useState('')
   const [priced, setPriced] = useState<Priced | null>(null)
   const [err, setErr] = useState('')
-  const [busy, setBusy] = useState(false);
-  const [receiptData, setReceiptData] = useState<ReceiptPayload | null>(null);
+  const [busy, setBusy] = useState(false)
   const seq = useRef(0)
+
+  // Modalidad: 'pos' (inventario normal) o 'flash' (venta rápida sin inventario)
+  const [mode, setMode] = useState<'pos' | 'flash'>('pos')
+
+  // Estados para Venta Flash
+  const [selectedFlashProduct, setSelectedFlashProduct] = useState<Item | null>(null)
+  const [flashCustomName, setFlashCustomName] = useState('')
+  const [flashInvestment, setFlashInvestment] = useState('')
+  const [flashSale, setFlashSale] = useState('')
+  const [flashCustomerId, setFlashCustomerId] = useState('')
+  const [flashCustomerName, setFlashCustomerName] = useState('')
+  const [flashCustomerPhone, setFlashCustomerPhone] = useState('')
+  const [flashPay, setFlashPay] = useState('efectivo')
+  const [flashNotes, setFlashNotes] = useState('')
+  const [flashSuccess, setFlashSuccess] = useState<FlashSuccess | null>(null)
 
   const items = useLoad(async () => {
     if (!storeId) return [] as Item[]
@@ -48,7 +71,7 @@ export default function VentaPage() {
   const cartLines = Object.entries(cart).filter(([id]) => byId.has(id))
   const cartKey = JSON.stringify(cart)
 
-  // Vista previa del total: la calcula el servidor (el descuento nunca se calcula aquí)
+  // Vista previa del total POS: la calcula el servidor
   useEffect(() => {
     if (cartLines.length === 0) {
       setPriced(null)
@@ -82,6 +105,7 @@ export default function VentaPage() {
     return !t || i.name.toLowerCase().includes(t) || i.sku.toLowerCase().includes(t) || (i.brand ?? '').toLowerCase().includes(t)
   })
 
+  // Funciones POS
   function add(i: Item) {
     setCart((c) => {
       const n = (c[i.id] ?? 0) + 1
@@ -117,57 +141,7 @@ export default function VentaPage() {
     if (error) return toast(errMsg(error), 'err')
     const res = data as Priced & { order_number?: number }
     if (!res.ok) return setErr('Código de cliente no válido o inactivo.')
-    // Preparar datos para imprimir recibo de forma ultra segura
-    try {
-      const now = new Date();
-      const custList = Array.isArray(customers) ? customers : (Array.isArray(customers?.data) ? customers.data : []);
-      const selCustomer = custList.find((c: any) => c && c.id === customerId);
-      
-      const invoiceItems = (cartLines || []).map(([id, qty]) => {
-        const prod = byId ? byId.get(id) : null;
-        const unitPrice = Number(prod?.price) || 0;
-        return {
-          name: prod?.name || "Perfume",
-          sku: prod?.sku || "",
-          qty: Number(qty) || 1,
-          price: unitPrice,
-          total: unitPrice * (Number(qty) || 1)
-        };
-      });
-
-      const receiptPayload: ReceiptPayload = {
-        businessName: typeof BRAND === "string" ? BRAND : "Infinite Smells",
-        orderNumber: res?.order_number || Math.floor(1000 + Math.random() * 9000),
-        date: now.toLocaleDateString("es-DO", { year: "numeric", month: "2-digit", day: "2-digit" }),
-        time: now.toLocaleTimeString("es-DO", { hour: "2-digit", minute: "2-digit", hour12: true }),
-        customerName: selCustomer?.name ? selCustomer.name : (code ? `Cliente (${code})` : "Consumidor Final"),
-        customerCode: code || undefined,
-        paymentMethod: pay || "efectivo",
-        items: invoiceItems,
-        subtotal: Number(priced?.subtotal) || Number(res?.total) || 0,
-        discount: Number(priced?.discount_amount) || 0,
-        shipping: Number(priced?.shipping) || 0,
-        total: Number(res?.total) || 0
-      };
-
-      setReceiptData(receiptPayload);
-    } catch (e) {
-      console.error("Error al preparar recibo:", e);
-      // Fallback de emergencia para que el modal SIEMPRE abra
-      setReceiptData({
-        businessName: typeof BRAND === "string" ? BRAND : "Infinite Smells",
-        orderNumber: res?.order_number || 1,
-        date: new Date().toLocaleDateString("es-DO"),
-        time: new Date().toLocaleTimeString("es-DO", { hour: "2-digit", minute: "2-digit" }),
-        customerName: "Consumidor Final",
-        paymentMethod: pay || "efectivo",
-        items: [],
-        subtotal: Number(res?.total) || 0,
-        total: Number(res?.total) || 0
-      });
-    }
-
-    toast(`Venta #${res.order_number} registrada · ${money(res.total)}`);
+    toast(`Venta #${res.order_number} registrada · ${money(res.total)}`)
     setCart({})
     setCode('')
     setNotes('')
@@ -175,161 +149,505 @@ export default function VentaPage() {
     items.reload()
   }
 
+  // Cálculos Venta Flash en tiempo real
+  const flashSaleNum = Number(flashSale) || 0
+  const flashInvestNum = Number(flashInvestment) || 0
+  const flashProfitNum = flashSaleNum - flashInvestNum
+  const flashMargin = flashSaleNum > 0 ? ((flashProfitNum / flashSaleNum) * 100).toFixed(1) : '0'
+
+  function handleProductClick(i: Item) {
+    if (mode === 'flash') {
+      setSelectedFlashProduct(i)
+      if (!flashSale || flashSale === '0') {
+        setFlashSale(String(i.price))
+      }
+      toast(`Producto vinculado a venta flash: ${i.name}`)
+    } else {
+      add(i)
+    }
+  }
+
+  async function chargeFlash() {
+    if (!storeId) return toast('Selecciona un punto de venta', 'err')
+    const prodName = selectedFlashProduct?.name || flashCustomName.trim()
+    if (!prodName) return toast('Selecciona un producto o escribe el concepto', 'err')
+    if (flashSaleNum <= 0) return toast('El monto de venta debe ser mayor a 0', 'err')
+
+    setBusy(true)
+    try {
+      const selectedCustomerObj = (customers.data ?? []).find((c) => c.id === flashCustomerId)
+      const res = await createFlashSaleOrder({
+        storeId,
+        productId: selectedFlashProduct?.id || null,
+        productName: prodName,
+        sku: selectedFlashProduct?.sku || null,
+        quantity: 1,
+        investmentAmount: flashInvestNum,
+        saleAmount: flashSaleNum,
+        customerId: flashCustomerId || null,
+        customerName: flashCustomerName.trim() || selectedCustomerObj?.name || 'Cliente Venta Rápida',
+        customerPhone: flashCustomerPhone.trim() || null,
+        paymentMethod: flashPay,
+        notes: flashNotes.trim() || null,
+      })
+
+      if (!res.success || !res.order) {
+        setBusy(false)
+        return toast(res.error || 'Error al procesar venta flash', 'err')
+      }
+
+      toast(`¡Venta Flash #${res.order.order_number} registrada! Ganancia: ${money(flashProfitNum)}`)
+      setFlashSuccess({
+        id: res.order.id,
+        order_number: res.order.order_number,
+        total: res.order.total,
+        customer_name: res.order.customer_name,
+        customer_phone: res.order.customer_phone,
+        profit: flashProfitNum,
+        product_name: prodName,
+      })
+
+      // Limpiar formulario flash
+      setSelectedFlashProduct(null)
+      setFlashCustomName('')
+      setFlashInvestment('')
+      setFlashSale('')
+      setFlashCustomerId('')
+      setFlashCustomerName('')
+      setFlashCustomerPhone('')
+      setFlashNotes('')
+    } catch (e: any) {
+      toast(errMsg(e), 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const storeName = myStores.find((s) => s.id === storeId)?.name
 
   return (
     <>
-      <PageTitle title="Nueva venta" sub={storeName ? `Punto de venta: ${storeName}` : 'Selecciona un punto de venta arriba'} />
+      <PageTitle
+        title="Crear venta"
+        sub={storeName ? `Punto de venta: ${storeName}` : 'Selecciona un punto de venta arriba'}
+      />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_380px] lg:items-start">
+        {/* COLUMNA IZQUIERDA: PRODUCTOS */}
         <div>
+          {mode === 'flash' && (
+            <div className="mb-4 flex items-center justify-between rounded-2xl border border-amber-500/30 bg-amber-50/80 p-3.5 text-xs text-amber-950 animate-sheet-in">
+              <div className="flex items-center gap-2">
+                <Zap size={16} className="text-amber-600 fill-amber-500 shrink-0" />
+                <span>
+                  <strong>Modo Venta Flash activo:</strong> Toca cualquier fragancia para vincularla a la venta rápida (incluso con stock 0).
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMode('pos')}
+                className="ml-3 shrink-0 rounded-lg bg-amber-200/80 px-2.5 py-1 font-semibold text-amber-950 hover:bg-amber-300 transition"
+              >
+                Volver al POS
+              </button>
+            </div>
+          )}
+
           <div className="relative mb-4">
             <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-black/35" />
-            <input className="field !pl-10" placeholder="Buscar producto, marca o SKU…" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input
+              className="field !pl-10"
+              placeholder={mode === 'flash' ? 'Buscar fragancia para vincular a Venta Flash…' : 'Buscar producto, marca o SKU…'}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
           </div>
+
           {items.loading && !items.data ? (
             <Loading error={items.error} />
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {shown.map((i) => (
-                <button
-                  key={i.id}
-                  type="button"
-                  disabled={i.stock <= 0}
-                  onClick={() => add(i)}
-                  className="card p-4 text-left transition hover:-translate-y-0.5 hover:shadow-lift active:scale-[0.98] disabled:opacity-45"
-                >
-                  <p className="font-medium leading-snug">{i.name}</p>
-                  <p className="text-xs text-black/45">{i.brand ?? i.sku}</p>
-                  <div className="mt-3 flex items-center justify-between">
-                    <span className="font-display text-xl font-semibold text-army-800">{money(i.price)}</span>
-                    <Badge tone={i.stock === 0 ? 'red' : i.stock <= 3 ? 'amber' : 'green'}>{i.stock}</Badge>
-                  </div>
-                </button>
-              ))}
+              {shown.map((i) => {
+                const isFlashSelected = mode === 'flash' && selectedFlashProduct?.id === i.id
+                return (
+                  <button
+                    key={i.id}
+                    type="button"
+                    disabled={mode === 'pos' && i.stock <= 0}
+                    onClick={() => handleProductClick(i)}
+                    className={`card p-4 text-left transition hover:-translate-y-0.5 hover:shadow-lift active:scale-[0.98] ${
+                      mode === 'pos' && i.stock <= 0 ? 'disabled:opacity-45' : ''
+                    } ${isFlashSelected ? 'ring-2 ring-emerald-600 bg-emerald-50/40 shadow-md' : ''}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-medium leading-snug">{i.name}</p>
+                      {isFlashSelected && (
+                        <span className="shrink-0 rounded-full bg-emerald-700 px-2 py-0.5 text-[10px] font-semibold text-white">
+                          Vinculado
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-black/45">{i.brand ?? i.sku}</p>
+                    <div className="mt-3 flex items-center justify-between">
+                      <span className="font-display text-xl font-semibold text-army-800">{money(i.price)}</span>
+                      <Badge tone={i.stock === 0 ? 'red' : i.stock <= 3 ? 'amber' : 'green'}>{i.stock}</Badge>
+                    </div>
+                  </button>
+                )
+              })}
               {shown.length === 0 && <p className="col-span-full py-10 text-center text-sm text-black/40">No hay productos</p>}
             </div>
           )}
         </div>
 
+        {/* COLUMNA DERECHA: ASIDE DE VENTA */}
         <aside className="card space-y-4 p-5 lg:sticky lg:top-24">
-          <h2 className="font-display text-2xl font-semibold">Venta actual</h2>
-          {cartLines.length === 0 ? (
-            <p className="py-6 text-center text-sm text-black/40">Toca un producto para agregarlo</p>
-          ) : (
-            <ul className="space-y-2">
-              {cartLines.map(([id, n]) => {
-                const it = byId.get(id) as Item
-                return (
-                  <li key={id} className="flex items-center gap-2 text-sm">
-                    <span className="min-w-0 flex-1 truncate">{it.name}</span>
-                    <div className="inline-flex items-center rounded-full bg-black/5 p-0.5">
-                      <button type="button" onClick={() => dec(id)} aria-label="Quitar uno" className="grid h-7 w-7 place-items-center rounded-full hover:bg-white">
-                        {n === 1 ? <Trash2 size={13} /> : <Minus size={13} />}
-                      </button>
-                      <span className="w-6 text-center tabular-nums">{n}</span>
-                      <button type="button" onClick={() => add(it)} aria-label="Agregar uno" className="grid h-7 w-7 place-items-center rounded-full hover:bg-white">
-                        <Plus size={13} />
-                      </button>
-                    </div>
-                    <span className="w-20 text-right tabular-nums">{money(it.price * n)}</span>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-
-          <Field label="Código de cliente (opcional)">
-            <input className="field uppercase" value={code} onChange={(e) => setCode(e.target.value.trim().toUpperCase())} placeholder="Ej. IS001" autoComplete="off" />
-          </Field>
-          <Field label="Cliente (opcional)">
-            <select className="field" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
-              <option value="">Cliente general</option>
-              {(customers.data ?? []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Forma de pago">
-            <select className="field" value={pay} onChange={(e) => setPay(e.target.value)}>
-              <option value="efectivo">Efectivo</option>
-              <option value="transferencia">Transferencia</option>
-              <option value="tarjeta">Tarjeta</option>
-              <option value="credito">Crédito</option>
-            </select>
-          </Field>
-          <Field label="Nota (opcional)">
-            <input className="field" value={notes} onChange={(e) => setNotes(e.target.value)} />
-          </Field>
-
-          {priced && (
-            <dl className="space-y-1.5 border-t border-black/10 pt-3 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-black/50">Subtotal</dt>
-                <dd className="tabular-nums">{money(priced.subtotal)}</dd>
-              </div>
-              {priced.discount_amount > 0 && (
-                <div className="flex justify-between text-army-700">
-                  <dt>Descuento{priced.discount_percent > 0 ? ` (${priced.discount_percent}%)` : ''}</dt>
-                  <dd className="tabular-nums">−{money(priced.discount_amount)}</dd>
-                </div>
+          {mode === 'pos' ? (
+            /* ================= MODO POS NORMAL ================= */
+            <>
+              <h2 className="font-display text-2xl font-semibold">Venta actual</h2>
+              {cartLines.length === 0 ? (
+                <p className="py-6 text-center text-sm text-black/40">Toca un producto para agregarlo</p>
+              ) : (
+                <ul className="space-y-2">
+                  {cartLines.map(([id, n]) => {
+                    const it = byId.get(id) as Item
+                    return (
+                      <li key={id} className="flex items-center gap-2 text-sm">
+                        <span className="min-w-0 flex-1 truncate">{it.name}</span>
+                        <div className="inline-flex items-center rounded-full bg-black/5 p-0.5">
+                          <button type="button" onClick={() => dec(id)} aria-label="Quitar uno" className="grid h-7 w-7 place-items-center rounded-full hover:bg-white">
+                            {n === 1 ? <Trash2 size={13} /> : <Minus size={13} />}
+                          </button>
+                          <span className="w-6 text-center tabular-nums">{n}</span>
+                          <button type="button" onClick={() => add(it)} aria-label="Agregar uno" className="grid h-7 w-7 place-items-center rounded-full hover:bg-white">
+                            <Plus size={13} />
+                          </button>
+                        </div>
+                        <span className="w-20 text-right tabular-nums">{money(it.price * n)}</span>
+                      </li>
+                    )
+                  })}
+                </ul>
               )}
-              <div className="flex items-baseline justify-between pt-1">
-                <dt className="font-medium">Total</dt>
-                <dd className="font-display text-3xl font-semibold tabular-nums">{money(priced.total)}</dd>
-              </div>
-            </dl>
-          )}
-          {err && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800">{err}</p>}
 
-          <button type="button" className="btn-primary w-full !py-3.5" disabled={busy || cartLines.length === 0 || !!err} onClick={charge}>
-            {busy ? 'Registrando…' : 'Cobrar y registrar venta'}
-          </button>
+              <Field label="Código de cliente (opcional)">
+                <input className="field uppercase" value={code} onChange={(e) => setCode(e.target.value.trim().toUpperCase())} placeholder="Ej. IS001" autoComplete="off" />
+              </Field>
+              <Field label="Cliente (opcional)">
+                <select className="field" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+                  <option value="">Cliente general</option>
+                  {(customers.data ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Forma de pago">
+                <select className="field" value={pay} onChange={(e) => setPay(e.target.value)}>
+                  <option value="efectivo">Efectivo</option>
+                  <option value="transferencia">Transferencia</option>
+                  <option value="tarjeta">Tarjeta</option>
+                  <option value="credito">Crédito</option>
+                </select>
+              </Field>
+              <Field label="Nota (opcional)">
+                <input className="field" value={notes} onChange={(e) => setNotes(e.target.value)} />
+              </Field>
+
+              {priced && (
+                <dl className="space-y-1.5 border-t border-black/10 pt-3 text-sm">
+                  <div className="flex justify-between">
+                    <dt className="text-black/50">Subtotal</dt>
+                    <dd className="tabular-nums">{money(priced.subtotal)}</dd>
+                  </div>
+                  {priced.discount_amount > 0 && (
+                    <div className="flex justify-between text-army-700">
+                      <dt>Descuento{priced.discount_percent > 0 ? ` (${priced.discount_percent}%)` : ''}</dt>
+                      <dd className="tabular-nums">−{money(priced.discount_amount)}</dd>
+                    </div>
+                  )}
+                  <div className="flex items-baseline justify-between pt-1">
+                    <dt className="font-medium">Total</dt>
+                    <dd className="font-display text-3xl font-semibold tabular-nums">{money(priced.total)}</dd>
+                  </div>
+                </dl>
+              )}
+              {err && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800">{err}</p>}
+
+              <button type="button" className="btn-primary w-full !py-3.5" disabled={busy || cartLines.length === 0 || !!err} onClick={charge}>
+                {busy ? 'Registrando…' : 'Cobrar y registrar venta'}
+              </button>
+
+              {/* BOTÓN MODO VENTA FLASH (DEBAJO DE COBRAR Y REGISTRAR VENTA) */}
+              <div className="pt-2 border-t border-black/5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('flash')
+                    setErr('')
+                  }}
+                  className="w-full flex items-center justify-center gap-2 rounded-2xl border border-dashed border-amber-500/60 bg-amber-50/70 p-3 text-xs font-semibold text-amber-950 transition hover:bg-amber-100 hover:border-amber-600 active:scale-[0.98]"
+                >
+                  <Zap size={15} className="text-amber-600 fill-amber-500" />
+                  <span>⚡ Modo Venta Flash (Sin inventario)</span>
+                </button>
+                <p className="text-[11px] text-center text-black/40 mt-1">
+                  Registra una venta rápida eligiendo un producto sin descontar stock físico.
+                </p>
+              </div>
+            </>
+          ) : (
+            /* ================= MODO VENTA FLASH ================= */
+            <div className="space-y-4 animate-sheet-in">
+              <div className="flex items-center justify-between border-b border-black/10 pb-3">
+                <div>
+                  <h2 className="font-display text-2xl font-semibold flex items-center gap-2 text-army-950">
+                    <Zap size={20} className="text-amber-600 fill-amber-500" /> Venta Flash
+                  </h2>
+                  <p className="text-xs text-black/50">Venta rápida directa · Sin tocar inventario</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMode('pos')}
+                  className="text-xs font-semibold text-army-700 hover:text-army-950 hover:underline"
+                >
+                  ← Volver al POS
+                </button>
+              </div>
+
+              {/* Tarjeta Producto Vinculado */}
+              <div className="rounded-2xl border border-army-800/15 bg-white/80 p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-army-700">
+                    Producto vinculado (Facturación)
+                  </span>
+                  {selectedFlashProduct && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFlashProduct(null)}
+                      className="text-[11px] text-red-600 hover:underline"
+                    >
+                      Desvincular
+                    </button>
+                  )}
+                </div>
+                {selectedFlashProduct ? (
+                  <div className="rounded-xl bg-army-50/80 p-2.5 text-xs">
+                    <p className="font-semibold text-sm text-army-950">{selectedFlashProduct.name}</p>
+                    <p className="text-black/50 text-[11px]">
+                      {selectedFlashProduct.brand ?? selectedFlashProduct.sku} · Precio de lista: {money(selectedFlashProduct.price)}
+                    </p>
+                  </div>
+                ) : (
+                  <div>
+                    <p className="text-xs text-amber-900 font-medium mb-1.5">
+                      👈 Toca un producto del catálogo a la izquierda o escribe el nombre:
+                    </p>
+                    <input
+                      className="field !py-2 text-xs"
+                      placeholder="Nombre del perfume o concepto..."
+                      value={flashCustomName}
+                      onChange={(e) => setFlashCustomName(e.target.value)}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Montos Financieros */}
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Monto Invertido (Costo)">
+                  <input
+                    className="field font-mono font-semibold"
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder="Ej. 1800"
+                    value={flashInvestment}
+                    onChange={(e) => setFlashInvestment(e.target.value)}
+                  />
+                </Field>
+                <Field label="Monto de Venta">
+                  <input
+                    className="field font-mono font-semibold text-army-950"
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder="Ej. 2500"
+                    value={flashSale}
+                    onChange={(e) => setFlashSale(e.target.value)}
+                  />
+                </Field>
+              </div>
+
+              {/* Tarjeta de Ganancia Neta Calculada */}
+              <div className="rounded-2xl border border-emerald-600/30 bg-emerald-50/80 p-4 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
+                    <span className="inline-block h-2 w-2 rounded-full bg-emerald-600 animate-pulse" />
+                    Ganancia Neta
+                  </span>
+                  <span className="text-xs font-semibold text-emerald-800 bg-emerald-100/90 px-2 py-0.5 rounded-full">
+                    {flashMargin}% margen
+                  </span>
+                </div>
+                <p className="font-display text-3xl font-bold text-emerald-950 tabular-nums">
+                  {money(flashProfitNum)}
+                </p>
+                {flashInvestNum > flashSaleNum && flashSaleNum > 0 && (
+                  <p className="text-xs text-red-700 font-medium pt-1">
+                    ⚠️ El monto invertido supera el monto de venta (pérdida de {money(Math.abs(flashProfitNum))}).
+                  </p>
+                )}
+              </div>
+
+              {/* Datos del Cliente y Factura */}
+              <Field label="Cliente (opcional)">
+                <div className="space-y-1.5">
+                  <select
+                    className="field !py-2 text-sm"
+                    value={flashCustomerId}
+                    onChange={(e) => {
+                      setFlashCustomerId(e.target.value)
+                      const c = (customers.data ?? []).find((x) => x.id === e.target.value)
+                      if (c) setFlashCustomerName(c.name)
+                    }}
+                  >
+                    <option value="">Cliente general / Nuevo</option>
+                    {(customers.data ?? []).map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  {!flashCustomerId && (
+                    <input
+                      className="field !py-2 text-xs"
+                      placeholder="Nombre del cliente para la factura..."
+                      value={flashCustomerName}
+                      onChange={(e) => setFlashCustomerName(e.target.value)}
+                    />
+                  )}
+                </div>
+              </Field>
+
+              <Field label="Teléfono (opcional para WhatsApp)">
+                <input
+                  className="field !py-2 text-sm font-mono"
+                  placeholder="809 555 1234"
+                  value={flashCustomerPhone}
+                  onChange={(e) => setFlashCustomerPhone(e.target.value)}
+                />
+              </Field>
+
+              <Field label="Forma de pago">
+                <select
+                  className="field !py-2 text-sm"
+                  value={flashPay}
+                  onChange={(e) => setFlashPay(e.target.value)}
+                >
+                  <option value="efectivo">Efectivo</option>
+                  <option value="transferencia">Transferencia</option>
+                  <option value="tarjeta">Tarjeta</option>
+                  <option value="credito">Crédito</option>
+                </select>
+              </Field>
+
+              <Field label="Nota interna (opcional)">
+                <input
+                  className="field !py-2 text-xs"
+                  placeholder="Ej. Mercancía externa bajo encargo"
+                  value={flashNotes}
+                  onChange={(e) => setFlashNotes(e.target.value)}
+                />
+              </Field>
+
+              <button
+                type="button"
+                className="btn-primary w-full !py-3.5 !bg-emerald-800 hover:!bg-emerald-900"
+                disabled={busy || flashSaleNum <= 0 || (!selectedFlashProduct && !flashCustomName.trim())}
+                onClick={chargeFlash}
+              >
+                {busy ? 'Registrando venta…' : '⚡ Registrar Venta Flash'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMode('pos')}
+                className="w-full text-center text-xs text-black/50 hover:text-black py-1"
+              >
+                ← Cancelar y volver a venta normal
+              </button>
+            </div>
+          )}
         </aside>
       </div>
-      {receiptData && (
+
+      {/* MODAL DE CONFIRMACIÓN DE VENTA FLASH */}
+      {flashSuccess && (
         <Modal
-          title="Venta completada con éxito"
-          onClose={() => setReceiptData(null)}
+          title={`¡Venta Flash #${flashSuccess.order_number} registrada!`}
+          onClose={() => setFlashSuccess(null)}
           footer={
-            <div className="flex items-center justify-end gap-2 w-full">
+            <>
+              {flashSuccess.customer_phone && (
+                <a
+                  className="btn-primary btn-sm !bg-[#25D366] hover:!bg-[#20ba5a] text-white mr-auto"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  href={waLink(
+                    flashSuccess.customer_phone,
+                    `Hola ${flashSuccess.customer_name}, te confirmamos tu compra en Infinite Smells: Pedido #${flashSuccess.order_number} por un total de ${money(
+                      flashSuccess.total,
+                    )} (${flashSuccess.product_name}). ¡Muchas gracias por tu preferencia!`,
+                  )}
+                >
+                  <MessageCircle size={15} /> Enviar recibo a WhatsApp
+                </a>
+              )}
               <button
                 type="button"
                 className="btn-ghost btn-sm"
-                onClick={() => setReceiptData(null)}
+                onClick={() => setFlashSuccess(null)}
               >
-                Cerrar sin imprimir
+                Cerrar
               </button>
-              <button
-                type="button"
-                className="btn-primary btn-sm inline-flex items-center gap-2"
-                onClick={() => {
-                  printReceipt(receiptData);
-                  setReceiptData(null);
-                }}
-              >
-                <Printer size={15} /> Imprimir factura
-              </button>
-            </div>
+            </>
           }
         >
-          <div className="space-y-3 py-1">
-            <div className="flex items-center gap-3 rounded-xl bg-emerald-50 p-3 text-emerald-900 border border-emerald-200/60">
-              <CheckCircle size={22} className="shrink-0 text-emerald-600" />
+          <div className="space-y-4 text-center sm:text-left">
+            <div className="flex items-center gap-3">
+              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-800">
+                <Check size={24} />
+              </div>
               <div>
-                <p className="text-sm font-semibold">Venta #{receiptData.orderNumber} registrada</p>
-                <p className="text-xs text-emerald-800/80">Total cobrado: RD${receiptData.total.toLocaleString("es-DO", { minimumFractionDigits: 2 })}</p>
+                <p className="font-semibold text-army-950">Venta registrada con éxito</p>
+                <p className="text-xs text-black/50">Esta venta no afectó las existencias del inventario físico.</p>
               </div>
             </div>
-            <p className="text-sm text-black/60">
-              ¿Deseas imprimir el comprobante para el cliente ahora? Si tienes una impresora de tickets conectada, saldrá automáticamente.
-            </p>
+
+            <div className="rounded-2xl border border-black/10 bg-white/70 p-4 text-xs space-y-2">
+              <div className="flex justify-between">
+                <span className="text-black/50">Producto:</span>
+                <span className="font-medium text-army-950">{flashSuccess.product_name}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-black/50">Cliente:</span>
+                <span className="font-medium text-army-950">{flashSuccess.customer_name}</span>
+              </div>
+              <div className="flex justify-between border-t border-black/5 pt-2">
+                <span className="text-black/50">Total Facturado:</span>
+                <span className="font-bold text-sm text-army-950">{money(flashSuccess.total)}</span>
+              </div>
+              <div className="flex justify-between text-emerald-800">
+                <span className="font-semibold">Ganancia Neta:</span>
+                <span className="font-bold text-sm">{money(flashSuccess.profit)}</span>
+              </div>
+            </div>
           </div>
         </Modal>
       )}
-
     </>
   )
 }
