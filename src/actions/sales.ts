@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@supabase/supabase-js'
+import { createSupabaseServer } from '@/lib/supabase/server'
 
 function getAdminClient() {
   const adminUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://fmfcepxbpkrbpyivguni.supabase.co'
@@ -12,7 +13,6 @@ function getAdminClient() {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
     fallbackKey
 
-  // Sanitizar exhaustivamente: eliminar espacios, comillas o saltos de línea accidentales
   let adminKey = String(rawKey).replace(/['"\s]/g, '').trim()
   if (!adminKey) adminKey = fallbackKey
 
@@ -38,7 +38,30 @@ export interface FlashSaleInput {
 
 export async function createFlashSaleOrder(params: FlashSaleInput) {
   try {
+    // 1. Verificación de seguridad de sesión en el servidor (solo personal activo)
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado: Debes iniciar sesión como personal' }
+    }
+
     const admin = getAdminClient()
+
+    // 2. Verificar que la cuenta esté activa y tenga rol autorizado
+    const { data: profile } = await admin
+      .from('profiles')
+      .select('id, role, active')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    if (!profile || !profile.active) {
+      return { success: false, error: 'Acceso denegado: Tu cuenta no tiene permisos para crear ventas' }
+    }
+
+    // 3. Validaciones de negocio
     const qty = Math.max(1, Number(params.quantity) || 1)
     const total = Number(params.saleAmount)
     const investment = Number(params.investmentAmount) || 0
@@ -55,7 +78,7 @@ export async function createFlashSaleOrder(params: FlashSaleInput) {
     const humanTag = `[VENTA_FLASH] Inversión: RD$${investment.toLocaleString('es-DO')} | Venta: RD$${total.toLocaleString('es-DO')} | Ganancia: RD$${profit.toLocaleString('es-DO')}`
     const fullNotes = [params.notes?.trim(), machineTag, humanTag].filter(Boolean).join(' · ')
 
-    // 1. Insertar orden formal sin tocar inventario (stock_committed: false)
+    // 4. Insertar orden formal sin alterar inventario (stock_committed: false)
     const { data: order, error: orderErr } = await admin
       .from('orders')
       .insert({
@@ -66,7 +89,7 @@ export async function createFlashSaleOrder(params: FlashSaleInput) {
         customer_phone: params.customerPhone?.trim() || null,
         delivery_method: 'pickup',
         status: 'delivered',
-        stock_committed: false, // Regla clave: no altera inventario físico
+        stock_committed: false,
         payment_method: params.paymentMethod || 'efectivo',
         subtotal: total,
         discount_percent: 0,
@@ -75,6 +98,7 @@ export async function createFlashSaleOrder(params: FlashSaleInput) {
         shipping: 0,
         total: total,
         notes: fullNotes,
+        created_by: user.id, // Auditoría y trazabilidad
       })
       .select('id, order_number, total, customer_name, customer_phone')
       .single()
@@ -84,7 +108,7 @@ export async function createFlashSaleOrder(params: FlashSaleInput) {
       return { success: false, error: orderErr?.message || 'Error al guardar la venta flash' }
     }
 
-    // 2. Insertar línea en order_items con los detalles del producto para la factura
+    // 5. Insertar línea en order_items con los detalles del producto para la factura
     const unitPrice = total / qty
     const { error: itemErr } = await admin.from('order_items').insert({
       order_id: order.id,
@@ -99,7 +123,6 @@ export async function createFlashSaleOrder(params: FlashSaleInput) {
       console.warn('Aviso: no se pudo insertar order_item flash:', itemErr.message)
     }
 
-    // 3. Registrar en historial si aplica
     try {
       await admin.from('order_status_history').insert({
         order_id: order.id,

@@ -246,8 +246,12 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
-    if (!file.type.startsWith('image/')) {
-      setErr('Por favor selecciona una imagen válida (JPG, PNG o WEBP).')
+    const allowedMime = ['image/jpeg', 'image/png', 'image/webp']
+    const ext = file.name.split('.').pop()?.toLowerCase() || ''
+    const allowedExt = ['jpg', 'jpeg', 'png', 'webp']
+
+    if (!allowedMime.includes(file.type) || !allowedExt.includes(ext)) {
+      setErr('Por favor selecciona una imagen válida en formato JPG, PNG o WEBP.')
       return
     }
     if (file.size > 5 * 1024 * 1024) {

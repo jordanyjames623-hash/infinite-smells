@@ -20,23 +20,83 @@ function getAdminClient() {
   })
 }
 
-// Actualiza de inmediato el pedido en el servidor al momento de hacer el checkout en /carrito
+// Actualiza de forma segura el pedido tras el checkout web (protegido contra Mass Assignment e IDOR)
 export async function finalizeCheckout(orderNumber: number, payload: Record<string, any>) {
   try {
-    const admin = getAdminClient()
-    const { error } = await admin
-      .from('orders')
-      .update(payload)
-      .eq('order_number', Number(orderNumber))
-
-    if (error) {
-      console.error('Error al actualizar orden en finalizeCheckout:', error)
-      return { success: false, error: error.message }
+    const num = Number(orderNumber)
+    if (isNaN(num) || num <= 0) {
+      return { success: false, error: 'Número de orden inválido' }
     }
+
+    const admin = getAdminClient()
+
+    // 1. Verificar existencia y estado del pedido (solo modificable si está pendiente)
+    const { data: order, error: fetchErr } = await admin
+      .from('orders')
+      .select('id, order_number, status, subtotal, shipping')
+      .eq('order_number', num)
+      .maybeSingle()
+
+    if (fetchErr || !order) {
+      return { success: false, error: 'Pedido no encontrado' }
+    }
+
+    if (order.status !== 'pending') {
+      return { success: false, error: 'El pedido ya fue procesado y no puede ser alterado' }
+    }
+
+    // 2. Lista blanca estricta de campos permitidos (prevención de Mass Assignment)
+    const safeUpdate: Record<string, any> = {}
+
+    if (typeof payload.payment_method === 'string') {
+      safeUpdate.payment_method = payload.payment_method.slice(0, 100)
+    }
+    if (payload.payment_reference === null || typeof payload.payment_reference === 'string') {
+      safeUpdate.payment_reference = payload.payment_reference ? String(payload.payment_reference).slice(0, 100) : null
+    }
+    if (payload.receipt_url === null || (typeof payload.receipt_url === 'string' && payload.receipt_url.startsWith('https://'))) {
+      safeUpdate.receipt_url = payload.receipt_url
+    }
+    if (payload.notes === null || typeof payload.notes === 'string') {
+      safeUpdate.notes = payload.notes ? String(payload.notes).slice(0, 1000) : null
+    }
+
+    // Si viene código de colaborador, validar en servidor antes de recalcular cualquier monto
+    if (typeof payload.code_used === 'string' && payload.code_used.trim()) {
+      const code = payload.code_used.trim().toUpperCase()
+      const { data: collab } = await admin
+        .from('collaborators')
+        .select('code, discount_percent, active')
+        .ilike('code', code)
+        .eq('active', true)
+        .maybeSingle()
+
+      if (collab && collab.discount_percent > 0) {
+        const subtotal = Number(order.subtotal || 0)
+        const discountAmount = Math.round((subtotal * Number(collab.discount_percent)) / 100)
+        const finalTotal = Math.max(0, subtotal - discountAmount + Number(order.shipping || 0))
+
+        safeUpdate.code_used = collab.code
+        safeUpdate.discount_amount = discountAmount
+        safeUpdate.total = finalTotal
+      }
+    }
+
+    const { error: updateErr } = await admin
+      .from('orders')
+      .update(safeUpdate)
+      .eq('order_number', num)
+      .eq('status', 'pending')
+
+    if (updateErr) {
+      console.error('Error al actualizar orden en finalizeCheckout:', updateErr)
+      return { success: false, error: 'No se pudo actualizar el pedido' }
+    }
+
     return { success: true }
   } catch (err: any) {
     console.error('Excepción en finalizeCheckout:', err)
-    return { success: false, error: err?.message || 'Error desconocido' }
+    return { success: false, error: 'Error procesando checkout' }
   }
 }
 
@@ -45,7 +105,6 @@ export async function registerCommission(orderIdentifier: number | string) {
   try {
     const admin = getAdminClient()
 
-    // 1. Buscar la orden por order_number o por id (UUID)
     let query = admin.from('orders').select('*')
     const parsedNum = Number(orderIdentifier)
     if (!isNaN(parsedNum) && parsedNum > 0) {
@@ -60,10 +119,10 @@ export async function registerCommission(orderIdentifier: number | string) {
       return { success: false, error: `Error DB al buscar orden: ${orderErr.message}` }
     }
     if (!order) {
-      return { success: false, error: `Orden #${orderIdentifier} no encontrada en la base de datos` }
+      return { success: false, error: `Orden #${orderIdentifier} no encontrada` }
     }
 
-    // 2. Prevenir pagos de comisión duplicados
+    // Prevenir comisiones duplicadas
     const { data: existing } = await admin
       .from('collaborator_sales')
       .select('id')
@@ -74,13 +133,11 @@ export async function registerCommission(orderIdentifier: number | string) {
       return { success: true, message: 'Comisión ya registrada previamente' }
     }
 
-    // 3. Extraer el colaborador: primero de code_used, luego de las notas
     let code = (order.code_used || '').trim()
     let collabId: string | null = null
 
     if (!code && order.notes) {
-      // Regex flexible para: [Colaborador: maria (MARIA-1J) ID:65567228-f1fe-44d8-8ed1-2228e53a7c2d]
-      const match = order.notes.match(/Colaborador:\s*([^(\]]+)?\s*\(([^)]+)\)(?:\s*ID:([a-f0-9-]+))?/i)
+      const match = order.notes.match(/Colaborador:\s*([^(\]]+)?\s*\((\d+)\)(?:\s*ID:([a-f0-9-]+))?/i)
       if (match) {
         code = match[2]?.trim() || ''
         collabId = match[3]?.trim() || null
@@ -90,12 +147,10 @@ export async function registerCommission(orderIdentifier: number | string) {
       }
     }
 
-    // Si el pedido no proviene de ningún colaborador, simplemente continuar
     if (!code && !collabId) {
       return { success: true, message: 'Pedido regular sin colaborador' }
     }
 
-    // 4. Validar el colaborador en la base de datos
     let collab = null
     if (collabId) {
       const { data } = await admin.from('collaborators').select('*').eq('id', collabId).maybeSingle()
@@ -110,7 +165,6 @@ export async function registerCommission(orderIdentifier: number | string) {
       return { success: false, error: `Colaborador no encontrado con código: ${code}` }
     }
 
-    // 5. Cálculos exactos
     const subtotal = Number(order.subtotal || 0)
     const discountPct = Number(collab.discount_percent || 0)
     const commissionPct = Number(collab.commission_percent || 0)
@@ -123,7 +177,6 @@ export async function registerCommission(orderIdentifier: number | string) {
         : Math.max(0, subtotal - discountAmount + Number(order.shipping || 0))
     const commissionAmount = Math.round((subtotal * commissionPct) / 100)
 
-    // 6. Asegurar que la orden guarde el descuento y el código
     await admin
       .from('orders')
       .update({
@@ -133,7 +186,6 @@ export async function registerCommission(orderIdentifier: number | string) {
       })
       .eq('id', order.id)
 
-    // 7. Insertar el registro en collaborator_sales
     const { error: insertErr } = await admin.from('collaborator_sales').insert({
       collaborator_id: collab.id,
       order_id: order.id,
@@ -142,12 +194,12 @@ export async function registerCommission(orderIdentifier: number | string) {
     })
 
     if (insertErr) {
-      return { success: false, error: `Error al insertar en collaborator_sales: ${insertErr.message}` }
+      return { success: false, error: `Error registrando comisión: ${insertErr.message}` }
     }
 
     return { success: true }
   } catch (err: any) {
     console.error('Error en registerCommission:', err)
-    return { success: false, error: err?.message || 'Error desconocido al registrar comisión' }
+    return { success: false, error: 'Error inesperado al registrar comisión' }
   }
 }
