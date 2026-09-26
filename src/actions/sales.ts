@@ -44,8 +44,9 @@ export async function createFlashSaleOrder(params: FlashSaleInput) {
       return { success: false, error: 'Selecciona un punto de venta válido' }
     }
 
-    const flashNote = `[VENTA_FLASH] Inversión: RD$${investment.toLocaleString('es-DO')} | Venta: RD$${total.toLocaleString('es-DO')} | Ganancia: RD$${profit.toLocaleString('es-DO')}`
-    const fullNotes = [params.notes?.trim(), flashNote].filter(Boolean).join(' · ')
+    const machineTag = `[VENTA_FLASH:inv=${investment}:sale=${total}:profit=${profit}]`
+    const humanTag = `[VENTA_FLASH] Inversión: RD$${investment.toLocaleString('es-DO')} | Venta: RD$${total.toLocaleString('es-DO')} | Ganancia: RD$${profit.toLocaleString('es-DO')}`
+    const fullNotes = [params.notes?.trim(), machineTag, humanTag].filter(Boolean).join(' · ')
 
     // 1. Insertar orden formal sin tocar inventario (stock_committed: false)
     const { data: order, error: orderErr } = await admin
