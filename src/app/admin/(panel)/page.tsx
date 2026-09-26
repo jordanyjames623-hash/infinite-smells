@@ -266,4 +266,86 @@ export default function DashboardPage() {
             <div className="card p-5">
               <h3 className="font-display text-2xl font-semibold">Por punto de venta</h3>
               <ul className="mt-3 space-y-2 text-sm">
-                {s.by_store.length === 0 && <li className="text-black/40">Sin datos</li>}\n                {s.by_store.map((x) => (\n                  <li key={x.store_id} className=\"flex justify-between\">\n                    <span>{storeName(x.store_id)}</span>\n                    <span className=\"tabular-nums text-black/60\">\n                      {x.orders} · {money(x.sales)}\n                    </span>\n                  </li>\n                ))}\n              </ul>\n            </div>\n            <div className=\"card p-5\">\n              <h3 className=\"font-display text-2xl font-semibold\">Por empleado</h3>\n              <ul className=\"mt-3 space-y-2 text-sm\">\n                {s.by_user.length === 0 && <li className=\"text-black/40\">Sin ventas en punto de venta</li>}\n                {s.by_user.map((x) => (\n                  <li key={x.user_id} className=\"flex justify-between\">\n                    <span className=\"truncate pr-3\">{personName(x.user_id)}</span>\n                    <span className=\"shrink-0 tabular-nums text-black/60\">\n                      {x.orders} · {money(x.sales)}\n                    </span>\n                  </li>\n                ))}\n              </ul>\n            </div>\n          </div>\n        </>\n      ) : (\n        <Loading error={summary.error} />\n      )}\n\n      <div className=\"mt-8 flex items-center justify-between\">\n        <h3 className=\"font-display text-2xl font-semibold\">Pedidos recientes</h3>\n        <Link href=\"/admin/pedidos\" className=\"text-sm text-army-700 hover:underline\">\n          Ver todos →\n        </Link>\n      </div>\n      <div className=\"card mt-3 overflow-x-auto\">\n        <table className=\"w-full text-sm\">\n          <thead>\n            <tr className=\"border-b border-black/5\">\n              <th className={th}>#</th>\n              <th className={th}>Cliente</th>\n              <th className={th}>Origen</th>\n              <th className={th}>Fecha</th>\n              <th className={th}>Estado</th>\n              <th className={`${th} text-right`}>Total</th>\n            </tr>\n          </thead>\n          <tbody>\n            {(recent.data ?? []).map((o) => (\n              <tr key={o.id} className=\"border-b border-black/5 last:border-0\">\n                <td className={td}>#{o.order_number}</td>\n                <td className={td}>{o.customer_name}</td>\n                <td className={td}>\n                  {o.notes?.includes('[VENTA_FLASH') ? (\n                    <span className=\"inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900\">\n                      <Zap size={11} className=\"fill-amber-600 text-amber-600\" /> Venta Flash\n                    </span>\n                  ) : (\n                    o.source === 'catalog' ? 'Catálogo' : 'Punto de venta'\n                  )}\n                </td>\n                <td className={`${td} text-black/50`}>{fmtDate(o.created_at)}</td>\n                <td className={td}>\n                  <Badge tone={statusTone(o.status)}>{STATUS_LABEL[o.status]}</Badge>\n                </td>\n                <td className={`${td} text-right tabular-nums`}>{money(o.total)}</td>\n              </tr>\n            ))}\n            {(recent.data ?? []).length === 0 && (\n              <tr>\n                <td colSpan={6} className=\"px-4 py-10 text-center text-black/40\">\n                  Todavía no hay pedidos\n                </td>\n              </tr>\n            )}\n          </tbody>\n        </table>\n      </div>\n    </>\n  )\n}\n
+                {s.by_store.length === 0 && <li className="text-black/40">Sin datos</li>}
+                {s.by_store.map((x) => (
+                  <li key={x.store_id} className="flex justify-between">
+                    <span>{storeName(x.store_id)}</span>
+                    <span className="tabular-nums text-black/60">
+                      {x.orders} · {money(x.sales)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="card p-5">
+              <h3 className="font-display text-2xl font-semibold">Por empleado</h3>
+              <ul className="mt-3 space-y-2 text-sm">
+                {s.by_user.length === 0 && <li className="text-black/40">Sin ventas en punto de venta</li>}
+                {s.by_user.map((x) => (
+                  <li key={x.user_id} className="flex justify-between">
+                    <span className="truncate pr-3">{personName(x.user_id)}</span>
+                    <span className="shrink-0 tabular-nums text-black/60">
+                      {x.orders} · {money(x.sales)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </>
+      ) : (
+        <Loading error={summary.error} />
+      )}
+
+      <div className="mt-8 flex items-center justify-between">
+        <h3 className="font-display text-2xl font-semibold">Pedidos recientes</h3>
+        <Link href="/admin/pedidos" className="text-sm text-army-700 hover:underline">
+          Ver todos →
+        </Link>
+      </div>
+      <div className="card mt-3 overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-black/5">
+              <th className={th}>#</th>
+              <th className={th}>Cliente</th>
+              <th className={th}>Origen</th>
+              <th className={th}>Fecha</th>
+              <th className={th}>Estado</th>
+              <th className={`${th} text-right`}>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(recent.data ?? []).map((o) => (
+              <tr key={o.id} className="border-b border-black/5 last:border-0">
+                <td className={td}>#{o.order_number}</td>
+                <td className={td}>{o.customer_name}</td>
+                <td className={td}>
+                  {o.notes?.includes('[VENTA_FLASH') ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
+                      <Zap size={11} className="fill-amber-600 text-amber-600" /> Venta Flash
+                    </span>
+                  ) : (
+                    o.source === 'catalog' ? 'Catálogo' : 'Punto de venta'
+                  )}
+                </td>
+                <td className={`${td} text-black/50`}>{fmtDate(o.created_at)}</td>
+                <td className={td}>
+                  <Badge tone={statusTone(o.status)}>{STATUS_LABEL[o.status]}</Badge>
+                </td>
+                <td className={`${td} text-right tabular-nums`}>{money(o.total)}</td>
+              </tr>
+            ))}
+            {(recent.data ?? []).length === 0 && (
+              <tr>
+                <td colSpan={6} className="px-4 py-10 text-center text-black/40">
+                  Todavía no hay pedidos
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </>
+  )
+}
