@@ -238,14 +238,14 @@ export default function DashboardPage() {
             <Stat label="Productos activos" value={s.active_products} />
 
             {/* 8. GANANCIA VENTA FLASH (OCUPANDO EL ESPACIO VACÍO) */}
-            <div className="card p-5 border border-emerald-600/30 bg-emerald-50/40">
-              <p className="text-xs uppercase tracking-wider text-emerald-900 font-semibold flex items-center gap-1.5">
-                <Zap size={14} className="text-amber-600 fill-amber-500" /> Ganancia Venta Flash
+            <div className="relative isolate overflow-hidden rounded-3xl border border-emerald-500/30 bg-emerald-950/20 p-6 backdrop-blur-2xl shadow-lift">
+              <p className="text-[11px] uppercase tracking-widest text-emerald-300 font-semibold flex items-center gap-1.5">
+                <Zap size={14} className="text-amber-400 fill-amber-400" /> Ganancia Venta Flash
               </p>
-              <p className="mt-2 font-display text-4xl font-semibold text-emerald-950 tabular-nums">
+              <p className="mt-3 font-display text-3xl font-semibold tracking-tight text-emerald-100 sm:text-4xl tabular-nums">
                 {money(flashData.data?.totalProfit ?? 0)}
               </p>
-              <p className="mt-1 text-xs text-emerald-800">
+              <p className="mt-1.5 text-xs text-emerald-300/60 font-medium">
                 {flashData.data?.count ?? 0} ventas rápidas (ganancia neta)
               </p>
             </div>

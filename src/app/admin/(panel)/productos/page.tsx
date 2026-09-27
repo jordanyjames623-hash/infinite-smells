@@ -206,7 +206,7 @@ export default function ProductosPage() {
                   <tr
                     key={p.id}
                     onClick={() => open(p)}
-                    className={`border-b border-black/5 last:border-0 ${isManager ? 'cursor-pointer hover:bg-white/70' : ''}`}
+                    className={`border-b border-white/[0.05] last:border-0 ${isManager ? 'cursor-pointer hover:bg-white/[0.02] transition' : ''}`}
                   >
                     <td className={td}>
                       <div className="flex items-center gap-3">

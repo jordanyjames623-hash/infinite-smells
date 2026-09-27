@@ -85,7 +85,7 @@ export default function CategoriasPage() {
             </thead>
             <tbody>
               {(data.data ?? []).map((c) => (
-                <tr key={c.id} onClick={() => open(c)} className="cursor-pointer border-b border-black/5 last:border-0 hover:bg-white/70">
+                <tr key={c.id} onClick={() => open(c)} className="cursor-pointer border-b border-white/[0.05] last:border-0 hover:bg-white/[0.02] transition">
                   <td className={`${td} tabular-nums`}>{c.sort_order}</td>
                   <td className={`${td} font-medium`}>{c.name}</td>
                   <td className={`${td} font-mono text-xs text-black/50`}>{c.slug}</td>

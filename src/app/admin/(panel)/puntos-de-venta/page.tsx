@@ -68,7 +68,7 @@ export default function PuntosDeVentaPage() {
           </thead>
           <tbody>
             {stores.map((s) => (
-              <tr key={s.id} onClick={() => open(s)} className="cursor-pointer border-b border-black/5 last:border-0 hover:bg-white/70">
+              <tr key={s.id} onClick={() => open(s)} className="cursor-pointer border-b border-white/[0.05] last:border-0 hover:bg-white/[0.02] transition">
                 <td className={`${td} font-medium`}>{s.name}</td>
                 <td className={`${td} font-mono text-xs text-black/50`}>{s.slug}</td>
                 <td className={td}>{s.is_online ? <Badge tone="blue">Online (catálogo)</Badge> : <Badge>Físico</Badge>}</td>

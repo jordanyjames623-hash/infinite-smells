@@ -149,7 +149,7 @@ export default function PedidosPage() {
             </thead>
             <tbody>
               {list.map((o) => (
-                <tr key={o.id} onClick={() => openOrder(o)} className="cursor-pointer border-b border-black/5 last:border-0 hover:bg-white/70">
+                <tr key={o.id} onClick={() => openOrder(o)} className="cursor-pointer border-b border-white/[0.05] last:border-0 hover:bg-white/[0.02] transition">
                   <td className={`${td} font-medium`}>#{o.order_number}</td>
                   <td className={td}>
                     {o.customer_name}

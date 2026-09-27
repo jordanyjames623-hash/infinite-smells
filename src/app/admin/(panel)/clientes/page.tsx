@@ -1,10 +1,9 @@
-
 'use client'
 
 import { useState } from 'react'
 import { Plus, Search, Wand2 } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
-import { Badge, Field, Loading, Modal, PageTitle, statusTone, th, td } from '@/components/admin/ui'
+import { Badge, Field, LiquidCard, Loading, Modal, PageTitle, statusTone, th, td } from '@/components/admin/ui'
 import { errMsg, one, rows, run, useLoad } from '@/components/admin/hooks'
 import { fmtDate, money } from '@/lib/format'
 import { STATUS_LABEL, type Customer, type CustomerCode, type OrderStatus } from '@/lib/types'
@@ -161,73 +160,90 @@ export default function ClientesPage() {
   const ro = !isManager
 
   return (
-    <>
+    <div className="space-y-8">
       <PageTitle
-        title="Clientes"
-        sub="Los clientes no tienen cuenta: se identifican con su código único"
+        title="Clientes & CRM"
+        sub="Los clientes no tienen cuenta: se identifican con su código único de comprador"
         actions={
           isManager && (
-            <button type="button" className="btn-primary btn-sm" onClick={() => open()}>
-              <Plus size={15} /> Nuevo cliente
+            <button type="button" className="btn-primary flex items-center gap-2" onClick={() => open()}>
+              <Plus size={16} /> Nuevo cliente
             </button>
           )
         }
       />
 
-      <div className="relative mb-4 max-w-md">
-        <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-black/35" />
-        <input className="field !pl-10" placeholder="Buscar nombre, teléfono o código…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="relative max-w-md">
+        <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sand-200/40" />
+        <input
+          className="w-full rounded-xl border border-white/10 bg-white/[0.03] pl-9 pr-3 py-2 text-xs text-sand-100 placeholder:text-sand-200/30 outline-none focus:border-white/20"
+          placeholder="Buscar nombre, teléfono o código…"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
       </div>
 
       {data.loading && !data.data ? (
         <Loading error={data.error} />
       ) : (
-        <div className="card overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-black/5">
-                <th className={th}>Cliente</th>
-                <th className={th}>Código</th>
-                <th className={th}>Descuento</th>
-                <th className={`${th} text-right`}>Pedidos</th>
-                <th className={`${th} text-right`}>Total comprado</th>
-                <th className={`${th} text-right`}>Desc. usados</th>
-                <th className={th}>Estado</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((c) => {
-                const s = stat(c.id)
-                const k = (c.customer_codes ?? []).find((x) => x.active) ?? (c.customer_codes ?? [])[0]
-                return (
-                  <tr key={c.id} onClick={() => open(c)} className="cursor-pointer border-b border-black/5 last:border-0 hover:bg-white/70">
-                    <td className={td}>
-                      <p className="font-medium">{c.name}</p>
-                      <p className="text-xs text-black/45">{c.phone ?? 'Sin teléfono'}</p>
-                    </td>
-                    <td className={`${td} font-mono text-xs`}>{k?.code ?? '—'}</td>
-                    <td className={td}>
-                      {k ? `${Number(k.discount_percent)}%${Number(k.discount_fixed) > 0 ? ` + ${money(k.discount_fixed)}` : ''}` : '—'}
-                    </td>
-                    <td className={`${td} text-right tabular-nums`}>{s?.orders_count ?? 0}</td>
-                    <td className={`${td} text-right tabular-nums`}>{money(s?.total_spent ?? 0)}</td>
-                    <td className={`${td} text-right tabular-nums`}>{money(s?.discounts_used ?? 0)}</td>
-                    <td className={td}>
-                      <Badge tone={c.active ? 'green' : 'gray'}>{c.active ? 'Activo' : 'Inactivo'}</Badge>
+        <LiquidCard>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm text-sand-100">
+              <thead>
+                <tr className="border-b border-white/[0.08]">
+                  <th className={th}>CLIENTE</th>
+                  <th className={th}>CÓDIGO</th>
+                  <th className={th}>DESCUENTO</th>
+                  <th className={`${th} text-right`}>PEDIDOS</th>
+                  <th className={`${th} text-right`}>TOTAL COMPRADO</th>
+                  <th className={`${th} text-right`}>DESC. USADOS</th>
+                  <th className={th}>ESTADO</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.04]">
+                {list.map((c) => {
+                  const s = stat(c.id)
+                  const k = (c.customer_codes ?? []).find((x) => x.active) ?? (c.customer_codes ?? [])[0]
+                  return (
+                    <tr
+                      key={c.id}
+                      onClick={() => open(c)}
+                      className="cursor-pointer hover:bg-white/[0.02] transition"
+                    >
+                      <td className={td}>
+                        <p className="font-semibold text-sand-50">{c.name}</p>
+                        <p className="text-xs text-sand-200/50">{c.phone ?? 'Sin teléfono'}</p>
+                      </td>
+                      <td className={`${td} font-mono text-xs text-sand-200/70`}>{k?.code ?? '—'}</td>
+                      <td className={td}>
+                        {k ? `${Number(k.discount_percent)}%${Number(k.discount_fixed) > 0 ? ` + ${money(k.discount_fixed)}` : ''}` : '—'}
+                      </td>
+                      <td className={`${td} text-right tabular-nums font-mono text-sand-200/70`}>
+                        {s?.orders_count ?? 0}
+                      </td>
+                      <td className={`${td} text-right tabular-nums font-mono font-medium text-sand-50`}>
+                        {money(s?.total_spent ?? 0)}
+                      </td>
+                      <td className={`${td} text-right tabular-nums font-mono text-sand-200/60`}>
+                        {money(s?.discounts_used ?? 0)}
+                      </td>
+                      <td className={td}>
+                        <Badge tone={c.active ? 'green' : 'gray'}>{c.active ? 'Activo' : 'Inactivo'}</Badge>
+                      </td>
+                    </tr>
+                  )
+                })}
+                {list.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-12 text-center text-sand-200/40">
+                      No hay clientes registrados con este criterio.
                     </td>
                   </tr>
-                )
-              })}
-              {list.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-black/40">
-                    No hay clientes
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </LiquidCard>
       )}
 
       {edit && (
@@ -236,97 +252,183 @@ export default function ClientesPage() {
           onClose={() => setEdit(null)}
           wide
           footer={
-            <>
-              <button type="button" className="btn-ghost btn-sm" onClick={() => setEdit(null)}>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="rounded-full border border-white/10 px-4 py-2 text-xs font-semibold text-sand-200 hover:bg-white/10"
+                onClick={() => setEdit(null)}
+              >
                 {ro ? 'Cerrar' : 'Cancelar'}
               </button>
               {!ro && (
-                <button type="button" className="btn-primary btn-sm" disabled={busy} onClick={save}>
-                  {busy ? 'Guardando…' : 'Guardar'}
+                <button
+                  type="button"
+                  className="rounded-full bg-army-700 px-5 py-2 text-xs font-semibold text-sand-50 shadow-md hover:bg-army-600"
+                  disabled={busy}
+                  onClick={save}
+                >
+                  {busy ? 'Guardando…' : 'Guardar Cliente'}
                 </button>
               )}
-            </>
+            </div>
           }
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Nombre">
-              <input className="field" disabled={ro} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+            <Field label="Nombre del Cliente *">
+              <input
+                className="field !border-white/10 !bg-white/5 !text-sand-50"
+                disabled={ro}
+                value={edit.name}
+                onChange={(e) => setEdit({ ...edit, name: e.target.value })}
+                placeholder="Ej: Laura Martínez"
+              />
             </Field>
-            <Field label="Teléfono">
-              <input className="field" disabled={ro} inputMode="tel" value={edit.phone} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} />
+            <Field label="Teléfono de Contacto">
+              <input
+                className="field !border-white/10 !bg-white/5 !text-sand-50"
+                disabled={ro}
+                inputMode="tel"
+                value={edit.phone}
+                onChange={(e) => setEdit({ ...edit, phone: e.target.value })}
+                placeholder="809-555-0000"
+              />
             </Field>
-            <Field label="Notas" className="sm:col-span-2">
-              <input className="field" disabled={ro} value={edit.notes} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} />
+            <Field label="Notas Internas" className="sm:col-span-2">
+              <input
+                className="field !border-white/10 !bg-white/5 !text-sand-50"
+                disabled={ro}
+                value={edit.notes}
+                onChange={(e) => setEdit({ ...edit, notes: e.target.value })}
+                placeholder="Preferencias aromáticas, cumpleaños..."
+              />
             </Field>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" className="h-4 w-4 accent-army-700" disabled={ro} checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} />
-              Cliente activo
+            <label className="flex items-center gap-2 text-xs text-sand-200/80 cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                className="h-4 w-4 rounded accent-army-600"
+                disabled={ro}
+                checked={edit.active}
+                onChange={(e) => setEdit({ ...edit, active: e.target.checked })}
+              />
+              <span>Cliente activo</span>
             </label>
           </div>
 
           {isManager && (
-            <div className="mt-6">
-              <div className="mb-2 flex items-center justify-between">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-army-700">Códigos y descuentos</p>
+            <div className="mt-6 border-t border-white/[0.08] pt-6">
+              <div className="mb-3 flex items-center justify-between">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-sand-200/50">
+                  Códigos de Descuento Asignados
+                </p>
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    className="btn-ghost btn-sm"
-                    onClick={() => setEdit({ ...edit, codes: [...edit.codes, { code: '', percent: '10', fixed: '0', active: true, expires: '' }] })}
+                    className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs text-sand-200 hover:bg-white/10 transition flex items-center gap-1"
+                    onClick={() =>
+                      setEdit({
+                        ...edit,
+                        codes: [...edit.codes, { code: '', percent: '10', fixed: '0', active: true, expires: '' }],
+                      })
+                    }
                   >
                     <Plus size={13} /> Código manual
                   </button>
-                  <button type="button" className="btn-primary btn-sm" onClick={() => generate()}>
+                  <button
+                    type="button"
+                    className="rounded-xl border border-army-500/30 bg-army-700/60 px-3 py-1.5 text-xs text-sand-50 hover:bg-army-700 transition flex items-center gap-1 shadow-sm"
+                    onClick={() => generate()}
+                  >
                     <Wand2 size={13} /> Generar código
                   </button>
                 </div>
               </div>
-              {edit.codes.length === 0 && <p className="rounded-2xl bg-white/70 p-4 text-sm text-black/45">Este cliente aún no tiene código.</p>}
-              <div className="space-y-2">
+              {edit.codes.length === 0 && (
+                <p className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 text-xs text-sand-200/40">
+                  Este cliente aún no tiene un código de descuento asignado.
+                </p>
+              )}
+              <div className="space-y-3">
                 {edit.codes.map((c, i) => (
-                  <div key={c.id ?? `new-${i}`} className="grid gap-2 rounded-2xl bg-white/70 p-3 sm:grid-cols-[1.3fr_.7fr_.9fr_1fr_auto] sm:items-end">
+                  <div
+                    key={c.id ?? `new-${i}`}
+                    className="grid gap-3 rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:grid-cols-[1.3fr_.7fr_.9fr_1fr_auto] sm:items-end"
+                  >
                     <Field label="Código">
-                      <div className="flex gap-1">
-                        <input className="field !py-2 font-mono uppercase" value={c.code} onChange={(e) => patchCode(i, { code: e.target.value })} />
-                        <button type="button" className="btn-ghost btn-sm !px-3" onClick={() => generate(i)} aria-label="Generar código nuevo">
+                      <div className="flex gap-1.5">
+                        <input
+                          className="field !border-white/10 !bg-white/5 !text-sand-50 !py-2 font-mono uppercase text-xs"
+                          value={c.code}
+                          onChange={(e) => patchCode(i, { code: e.target.value })}
+                        />
+                        <button
+                          type="button"
+                          className="rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-sand-200 hover:bg-white/10"
+                          onClick={() => generate(i)}
+                          aria-label="Generar código nuevo"
+                        >
                           <Wand2 size={13} />
                         </button>
                       </div>
                     </Field>
-                    <Field label="% desc.">
-                      <input className="field !py-2" type="number" min="0" max="100" step="0.5" value={c.percent} onChange={(e) => patchCode(i, { percent: e.target.value })} />
+                    <Field label="% Descuento">
+                      <input
+                        className="field !border-white/10 !bg-white/5 !text-sand-50 !py-2 text-xs"
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.5"
+                        value={c.percent}
+                        onChange={(e) => patchCode(i, { percent: e.target.value })}
+                      />
                     </Field>
                     <Field label="Fijo (RD$)">
-                      <input className="field !py-2" type="number" min="0" step="1" value={c.fixed} onChange={(e) => patchCode(i, { fixed: e.target.value })} />
+                      <input
+                        className="field !border-white/10 !bg-white/5 !text-sand-50 !py-2 text-xs"
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={c.fixed}
+                        onChange={(e) => patchCode(i, { fixed: e.target.value })}
+                      />
                     </Field>
                     <Field label="Vence (opcional)">
-                      <input className="field !py-2" type="date" value={c.expires} onChange={(e) => patchCode(i, { expires: e.target.value })} />
+                      <input
+                        className="field !border-white/10 !bg-white/5 !text-sand-50 !py-2 text-xs"
+                        type="date"
+                        value={c.expires}
+                        onChange={(e) => patchCode(i, { expires: e.target.value })}
+                      />
                     </Field>
-                    <label className="flex items-center gap-2 pb-3 text-sm">
-                      <input type="checkbox" className="h-4 w-4 accent-army-700" checked={c.active} onChange={(e) => patchCode(i, { active: e.target.checked })} />
-                      Activo
+                    <label className="flex items-center gap-2 pb-2.5 text-xs text-sand-200/80 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded accent-army-600"
+                        checked={c.active}
+                        onChange={(e) => patchCode(i, { active: e.target.checked })}
+                      />
+                      <span>Activo</span>
                     </label>
                   </div>
                 ))}
               </div>
-              <p className="mt-2 text-xs text-black/40">
-                Los códigos como IS001 son fáciles de adivinar; los generados (IS-7K4Q9X) son más seguros. El descuento siempre lo calcula el servidor.
-              </p>
             </div>
           )}
 
           {edit.id && (hist.data ?? []).length > 0 && (
-            <div className="mt-6">
-              <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-army-700">Últimos pedidos</p>
-              <ul className="space-y-1.5 text-sm">
+            <div className="mt-6 border-t border-white/[0.08] pt-6">
+              <p className="mb-3 text-[11px] font-bold uppercase tracking-wider text-sand-200/50">Últimos Pedidos</p>
+              <ul className="space-y-2 text-xs">
                 {(hist.data ?? []).map((o) => (
-                  <li key={o.id} className="flex items-center justify-between gap-3">
+                  <li
+                    key={o.id}
+                    className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-white/[0.02] p-2.5"
+                  >
                     <span>
-                      #{o.order_number} · <span className="text-black/50">{fmtDate(o.created_at)}</span>
+                      #{o.order_number} · <span className="text-sand-200/50">{fmtDate(o.created_at)}</span>
                     </span>
                     <span className="flex items-center gap-2">
                       <Badge tone={statusTone(o.status)}>{STATUS_LABEL[o.status]}</Badge>
-                      <span className="tabular-nums">{money(o.total)}</span>
+                      <span className="tabular-nums font-mono font-bold text-sand-50">{money(o.total)}</span>
                     </span>
                   </li>
                 ))}
@@ -335,6 +437,6 @@ export default function ClientesPage() {
           )}
         </Modal>
       )}
-    </>
+    </div>
   )
 }

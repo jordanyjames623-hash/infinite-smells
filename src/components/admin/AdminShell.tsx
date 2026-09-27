@@ -364,12 +364,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 href={href}
                 className={`flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-sm transition-all duration-200 ${
                   isActive(href)
-                    ? 'bg-army-800/80 font-medium text-sand-50 shadow-[0_2px_12px_rgba(0,0,0,0.35)] border border-white/10'
-                    : 'text-sand-200/65 hover:bg-white/[0.06] hover:text-sand-50'
+                    ? 'bg-white/[0.08] font-medium text-sand-50 shadow-sm border border-white/15 backdrop-blur-xl'
+                    : 'text-sand-200/65 hover:bg-white/[0.04] hover:text-sand-50'
                 }`}
               >
                 <div className="flex items-center gap-3">
-                  <Icon size={16} className={isActive(href) ? 'text-sand-200' : 'text-sand-200/50'} />
+                  <Icon size={16} className={isActive(href) ? 'text-emerald-400' : 'text-sand-200/50'} />
                   <span className="truncate">{label}</span>
                 </div>
                 {badge && (
@@ -387,7 +387,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   return (
     <AdminContext.Provider value={ctx}>
-      <div className="relative isolate min-h-screen bg-[#07130b] text-sand-50 lg:grid lg:grid-cols-[280px_1fr]">
+      <div className="admin-shell relative isolate min-h-screen bg-[#07130b] text-sand-50 lg:grid lg:grid-cols-[280px_1fr]">
         {/* Capas ambientales de profundidad Liquid Glass */}
         <div aria-hidden className="fixed inset-0 -z-10 pointer-events-none">
           <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-army-700/20 blur-[130px]" />
