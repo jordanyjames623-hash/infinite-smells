@@ -98,13 +98,13 @@ CREATE TABLE IF NOT EXISTS public.roles (
 );
 
 -- Roles del sistema para Infinite Smells
-INSERT INTO public.roles (id, company_id, name, description, is_system)
+INSERT INTO public.roles (company_id, name, description, is_system)
 VALUES 
-  ('r0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001', 'Dueño / Propietario', 'Control total de la empresa y configuración', true),
-  ('r0000000-0000-0000-0000-000000000002', 'c0000000-0000-0000-0000-000000000001', 'Administrador General', 'Gestión operativa, inventario y personal', true),
-  ('r0000000-0000-0000-0000-000000000003', 'c0000000-0000-0000-0000-000000000001', 'Gerente de Sucursal', 'Supervisión de caja, inventario y ventas de sucursal', true),
-  ('r0000000-0000-0000-0000-000000000004', 'c0000000-0000-0000-0000-000000000001', 'Cajero / Vendedor', 'Operación de mostrador POS y atención de clientes', true),
-  ('r0000000-0000-0000-0000-000000000005', 'c0000000-0000-0000-0000-000000000001', 'Vendedor Externo', 'Acceso a catálogo, link de ventas y comisiones', true)
+  ('c0000000-0000-0000-0000-000000000001', 'Dueño / Propietario', 'Control total de la empresa y configuración', true),
+  ('c0000000-0000-0000-0000-000000000001', 'Administrador General', 'Gestión operativa, inventario y personal', true),
+  ('c0000000-0000-0000-0000-000000000001', 'Gerente de Sucursal', 'Supervisión de caja, inventario y ventas de sucursal', true),
+  ('c0000000-0000-0000-0000-000000000001', 'Cajero / Vendedor', 'Operación de mostrador POS y atención de clientes', true),
+  ('c0000000-0000-0000-0000-000000000001', 'Vendedor Externo', 'Acceso a catálogo, link de ventas y comisiones', true)
 ON CONFLICT (company_id, name) DO NOTHING;
 
 -- 5. MATRIZ DE PERMISOS GRANULARES POR ROL
