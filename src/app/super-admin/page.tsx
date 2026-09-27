@@ -1,10 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+export const dynamic = 'force-dynamic'
+
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useAdmin } from '@/components/admin/AdminContext'
-import { Badge, Field, LiquidCard, Loading, Modal, PageTitle, Stat, td, th } from '@/components/admin/ui'
+import { getSupabase } from '@/lib/supabase/client'
+import { Badge, Field, LiquidCard, Loading, Modal, Stat } from '@/components/admin/ui'
 import { rows, run, useLoad } from '@/components/admin/hooks'
 import {
   ArrowLeft,
@@ -42,10 +44,41 @@ const AVAILABLE_MODULES = [
 ]
 
 export default function SuperAdminPage() {
-  const { supabase, isSuperAdmin, setCompanyId, toast } = useAdmin()
   const router = useRouter()
+  const supabase = getSupabase()
+
+  const [toastMsg, setToastMsg] = useState<{ msg: string; kind?: 'ok' | 'err' } | null>(null)
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false)
+  const [authLoading, setAuthLoading] = useState(true)
+
   const [search, setSearch] = useState('')
   const [selectedComp, setSelectedComp] = useState<Company | null>(null)
+
+  function toast(msg: string, kind?: 'ok' | 'err') {
+    setToastMsg({ msg, kind })
+    setTimeout(() => setToastMsg(null), 3500)
+  }
+
+  // Verificar sesión y rol de super admin
+  useEffect(() => {
+    supabase.auth.getUser().then(async ({ data: { user } }) => {
+      if (!user) {
+        setAuthLoading(false)
+        return
+      }
+
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('is_super_admin')
+        .eq('id', user.id)
+        .maybeSingle()
+
+      if (profile?.is_super_admin) {
+        setIsSuperAdmin(true)
+      }
+      setAuthLoading(false)
+    })
+  }, [supabase])
 
   // Modales
   const [modalNewCompany, setModalNewCompany] = useState(false)
@@ -174,7 +207,9 @@ export default function SuperAdminPage() {
   }
 
   function handleImpersonate(comp: Company) {
-    setCompanyId(comp.id)
+    try {
+      localStorage.setItem('infinite_active_company_id', comp.id)
+    } catch {}
     toast(`Has ingresado al entorno de ${comp.name}`)
     router.push('/admin')
   }
@@ -188,6 +223,19 @@ export default function SuperAdminPage() {
 
   return (
     <div className="min-h-screen bg-[#07130b] text-sand-50 p-6 sm:p-10 relative isolate">
+      {/* Notificación Toast */}
+      {toastMsg && (
+        <div
+          className={`fixed top-5 right-5 z-50 rounded-2xl border px-4 py-3 text-xs font-semibold shadow-2xl backdrop-blur-xl transition ${
+            toastMsg.kind === 'err'
+              ? 'border-rose-500/40 bg-rose-950/80 text-rose-200'
+              : 'border-emerald-500/40 bg-emerald-950/80 text-emerald-200'
+          }`}
+        >
+          {toastMsg.msg}
+        </div>
+      )}
+
       {/* Capas ambientales */}
       <div aria-hidden className="fixed inset-0 -z-10 pointer-events-none">
         <div className="absolute top-0 right-1/4 h-[30rem] w-[30rem] rounded-full bg-army-700/20 blur-[160px]" />
