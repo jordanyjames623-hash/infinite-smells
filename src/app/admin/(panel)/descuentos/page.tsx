@@ -106,27 +106,32 @@ export default function DescuentosPage() {
                 return (
                   <tr key={c.id} className="border-b border-black/5 last:border-0">
                     <td className={td}>
-                      {c.customers?.name ?? '—'} {c.customers && !c.customers.active && <Badge>Cliente inactivo</Badge>}
-                    </td>
-                    <td className={`${td} font-mono text-xs`}>{c.code}</td>
-                    <td className={td}>
-                      <input className="field !w-24 !py-1.5" type="number" min="0" max="100" step="0.5" value={d.percent} onChange={(e) => patch(c.id, { percent: e.target.value })} />
+                      <span className="font-semibold text-sand-50">{c.customers?.name ?? '—'}</span>{' '}
+                      {c.customers && !c.customers.active && <Badge tone="red">Inactivo</Badge>}
                     </td>
                     <td className={td}>
-                      <input className="field !w-28 !py-1.5" type="number" min="0" step="1" value={d.fixed} onChange={(e) => patch(c.id, { fixed: e.target.value })} />
+                      <span className="font-mono text-xs font-bold text-sand-50 bg-white/10 px-2.5 py-1 rounded-lg border border-white/10">
+                        {c.code}
+                      </span>
                     </td>
                     <td className={td}>
-                      <input className="field !w-40 !py-1.5" type="date" value={d.expires} onChange={(e) => patch(c.id, { expires: e.target.value })} />
+                      <input className="field !w-24 !py-1.5 font-mono text-center font-bold text-sand-50" type="number" min="0" max="100" step="0.5" value={d.percent} onChange={(e) => patch(c.id, { percent: e.target.value })} />
                     </td>
                     <td className={td}>
-                      <label className="flex items-center gap-2">
-                        <input type="checkbox" className="h-4 w-4 accent-army-700" checked={d.active} onChange={(e) => patch(c.id, { active: e.target.checked })} />
-                        {d.active ? 'Activo' : 'Inactivo'}
+                      <input className="field !w-28 !py-1.5 font-mono text-right font-bold text-sand-50" type="number" min="0" step="1" value={d.fixed} onChange={(e) => patch(c.id, { fixed: e.target.value })} />
+                    </td>
+                    <td className={td}>
+                      <input className="field !w-40 !py-1.5 font-mono text-xs text-sand-50" type="date" value={d.expires} onChange={(e) => patch(c.id, { expires: e.target.value })} />
+                    </td>
+                    <td className={td}>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" className="h-4 w-4 accent-emerald-500 rounded cursor-pointer" checked={d.active} onChange={(e) => patch(c.id, { active: e.target.checked })} />
+                        {d.active ? <span className="text-xs font-semibold text-emerald-300">Activo</span> : <span className="text-xs font-semibold text-rose-300">Inactivo</span>}
                       </label>
                     </td>
                     <td className={`${td} text-right`}>
                       <button type="button" className="btn-primary btn-sm" disabled={!changed(c) || saving === c.id} onClick={() => save(c)}>
-                        Guardar
+                        {saving === c.id ? 'Guardando…' : 'Guardar'}
                       </button>
                     </td>
                   </tr>

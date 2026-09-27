@@ -374,20 +374,20 @@ export default function VentaPage() {
                       }
                     }}
                     className={`card p-4 text-left transition hover:-translate-y-0.5 hover:shadow-lift active:scale-[0.98] ${
-                      mainTab === 'sale' && mode === 'pos' && i.stock <= 0 ? 'disabled:opacity-45' : ''
-                    } ${isFlashSelected ? 'ring-2 ring-emerald-600 bg-emerald-50/40 shadow-md' : ''}`}
+                      mainTab === 'sale' && mode === 'pos' && i.stock <= 0 ? 'disabled:opacity-50' : ''
+                    } ${isFlashSelected ? 'ring-2 ring-emerald-500 bg-emerald-950/40 shadow-md' : ''}`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <p className="font-medium leading-snug">{i.name}</p>
+                      <p className="font-semibold text-sand-50 leading-snug">{i.name}</p>
                       {isFlashSelected && (
-                        <span className="shrink-0 rounded-full bg-emerald-700 px-2 py-0.5 text-[10px] font-semibold text-white">
+                        <span className="shrink-0 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white">
                           Vinculado
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-black/45">{i.brand ?? i.sku}</p>
+                    <p className="text-xs text-sand-200/70 mt-0.5 font-medium">{i.brand ?? i.sku}</p>
                     <div className="mt-3 flex items-center justify-between">
-                      <span className="font-display text-xl font-semibold text-army-800">{money(i.price)}</span>
+                      <span className="font-display text-xl font-bold tracking-tight text-emerald-400 tabular-nums">{money(i.price)}</span>
                       <Badge tone={i.stock === 0 ? 'red' : i.stock <= 3 ? 'amber' : 'green'}>{i.stock}</Badge>
                     </div>
                   </button>
@@ -623,19 +623,19 @@ export default function VentaPage() {
               </button>
 
               {/* BOTÓN MODO VENTA FLASH (DEBAJO DE COBRAR Y REGISTRAR VENTA) */}
-              <div className="pt-2 border-t border-black/5">
+              <div className="pt-2 border-t border-white/10">
                 <button
                   type="button"
                   onClick={() => {
                     setMode('flash')
                     setErr('')
                   }}
-                  className="w-full flex items-center justify-center gap-2 rounded-2xl border border-dashed border-amber-500/60 bg-amber-50/70 p-3 text-xs font-semibold text-amber-950 transition hover:bg-amber-100 hover:border-amber-600 active:scale-[0.98]"
+                  className="w-full flex items-center justify-center gap-2 rounded-2xl border border-dashed border-amber-500/40 bg-amber-500/10 p-3 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/20 hover:border-amber-500/60 active:scale-[0.98]"
                 >
-                  <Zap size={15} className="text-amber-600 fill-amber-500" />
+                  <Zap size={15} className="text-amber-400 fill-amber-400" />
                   <span>⚡ Modo Venta Flash (Sin inventario)</span>
                 </button>
-                <p className="text-[11px] text-center text-black/40 mt-1">
+                <p className="text-[11px] text-center text-sand-200/65 mt-1">
                   Registra una venta rápida eligiendo un producto sin descontar stock físico.
                 </p>
               </div>

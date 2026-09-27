@@ -4,8 +4,8 @@ import type { ReactNode } from 'react'
 import { X, TrendingUp, TrendingDown } from 'lucide-react'
 import type { OrderStatus } from '@/lib/types'
 
-export const th = 'px-4 py-3.5 text-left text-[11px] font-semibold uppercase tracking-wider text-sand-200/50'
-export const td = 'px-4 py-3.5 align-middle text-sand-100'
+export const th = 'px-4 py-3.5 text-left text-[11px] font-semibold uppercase tracking-wider text-sand-200/80'
+export const td = 'px-4 py-3.5 align-middle text-sand-100 font-medium'
 
 export function PageTitle({
   title,
@@ -17,12 +17,12 @@ export function PageTitle({
   actions?: ReactNode
 }) {
   return (
-    <div className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.06] pb-6">
+    <div className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-6">
       <div>
         <h1 className="font-display text-3xl font-semibold tracking-tight text-sand-50 sm:text-4xl">
           {title}
         </h1>
-        {sub && <p className="mt-1.5 text-sm text-sand-200/60 font-sans">{sub}</p>}
+        {sub && <p className="mt-1.5 text-sm text-sand-200/80 font-sans">{sub}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
     </div>
@@ -81,7 +81,7 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="grid h-9 w-9 place-items-center rounded-full text-sand-200/60 hover:bg-white/10 hover:text-white transition"
+            className="grid h-9 w-9 place-items-center rounded-full text-sand-200/70 hover:bg-white/10 hover:text-white transition"
           >
             <X size={18} />
           </button>
@@ -110,21 +110,21 @@ export function Field({
 }) {
   return (
     <label className={`block ${className}`}>
-      <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-sand-200/70">
+      <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-sand-100/90">
         {label}
       </span>
       {children}
-      {hint && <span className="mt-1.5 block text-xs text-sand-200/40">{hint}</span>}
+      {hint && <span className="mt-1.5 block text-xs text-sand-200/70">{hint}</span>}
     </label>
   )
 }
 
 const tones = {
-  gray: 'bg-white/10 text-sand-200/80 border border-white/10',
-  green: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/25',
-  amber: 'bg-amber-500/15 text-amber-300 border border-amber-500/25',
-  red: 'bg-rose-500/15 text-rose-300 border border-rose-500/25',
-  blue: 'bg-sky-500/15 text-sky-300 border border-sky-500/25',
+  gray: 'bg-white/10 text-sand-100 border border-white/15',
+  green: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30',
+  amber: 'bg-amber-500/20 text-amber-300 border border-amber-500/30',
+  red: 'bg-rose-500/20 text-rose-300 border border-rose-500/30',
+  blue: 'bg-sky-500/20 text-sky-300 border border-sky-500/30',
 } as const
 
 export function Badge({ tone = 'gray', children }: { tone?: keyof typeof tones; children: ReactNode }) {
@@ -155,11 +155,11 @@ export function Stat({
         className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-army-500/10 blur-2xl"
       />
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] font-semibold uppercase tracking-widest text-sand-200/50">{label}</p>
+        <p className="text-[11px] font-semibold uppercase tracking-widest text-sand-200/75">{label}</p>
         {trend && (
           <span
             className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${
-              trend.isPositive ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'
+              trend.isPositive ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
             }`}
           >
             {trend.isPositive ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
@@ -170,7 +170,7 @@ export function Stat({
       <p className="mt-3 font-display text-3xl font-semibold tracking-tight text-sand-50 sm:text-4xl tabular-nums">
         {value}
       </p>
-      {sub && <p className="mt-1.5 text-xs text-sand-200/50">{sub}</p>}
+      {sub && <p className="mt-1.5 text-xs text-sand-200/70 font-medium">{sub}</p>}
     </div>
   )
 }
@@ -182,12 +182,12 @@ export function Loading({ error }: { error?: string | null }) {
         {error}
       </div>
     )
-  return <p className="py-12 text-center text-sm text-sand-200/40">Cargando datos del sistema…</p>
+  return <p className="py-12 text-center text-sm text-sand-200/70">Cargando datos del sistema…</p>
 }
 
 export function Empty({ text }: { text: string }) {
   return (
-    <div className="rounded-3xl border border-white/10 bg-army-950/30 p-12 text-center text-sm text-sand-200/50 backdrop-blur-xl">
+    <div className="rounded-3xl border border-white/10 bg-army-950/30 p-12 text-center text-sm text-sand-200/70 backdrop-blur-xl">
       {text}
     </div>
   )

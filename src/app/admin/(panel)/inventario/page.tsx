@@ -112,22 +112,20 @@ export default function InventarioPage() {
 
   return (
     <>
-      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="font-serif text-2xl font-bold tracking-tight text-army-950 sm:text-3xl">Inventario</h1>
-          <p className="mt-1 text-sm text-army-950/60">
-            {storeName ? `Existencias en ${storeName}` : "Selecciona un punto de venta"}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setShare(true)}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-army-900 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-army-950 transition active:scale-95"
-        >
-          <Share2 size={16} />
-          <span>Compartir catálogo</span>
-        </button>
-      </div>
+      <PageTitle
+        title="Inventario"
+        sub={storeName ? `Existencias en ${storeName}` : "Selecciona un punto de venta"}
+        actions={
+          <button
+            type="button"
+            onClick={() => setShare(true)}
+            className="btn-ghost btn-sm inline-flex items-center gap-2"
+          >
+            <Share2 size={15} />
+            <span>Compartir catálogo</span>
+          </button>
+        }
+      />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <Stat label="Unidades" value={units} />
@@ -192,17 +190,30 @@ export default function InventarioPage() {
 
       {isManager && (data.data?.moves.length ?? 0) > 0 && (
         <>
-          <h3 className="mb-3 mt-10 font-display text-2xl font-semibold">Movimientos recientes</h3>
+          <h3 className="mb-3 mt-10 font-display text-2xl font-semibold text-sand-50">Movimientos recientes</h3>
           <div className="card overflow-x-auto">
             <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-white/10">
+                  <th className={th}>Fecha</th>
+                  <th className={th}>Producto</th>
+                  <th className={th}>Tipo</th>
+                  <th className={th}>Nota</th>
+                  <th className={`${th} text-right`}>Cambio</th>
+                </tr>
+              </thead>
               <tbody>
                 {data.data?.moves.map((m) => (
-                  <tr key={m.id} className="border-b border-black/5 last:border-0">
-                    <td className={`${td} text-black/50`}>{fmtDate(m.created_at)}</td>
-                    <td className={td}>{m.product_id ? names.get(m.product_id) ?? '—' : '—'}</td>
-                    <td className={td}>{REASON[m.reason] ?? m.reason}</td>
-                    <td className={`${td} text-black/50`}>{m.note ?? ''}</td>
-                    <td className={`${td} text-right tabular-nums font-medium ${m.delta < 0 ? 'text-red-700' : 'text-army-700'}`}>
+                  <tr key={m.id} className="border-b border-white/5 last:border-0 hover:bg-white/[0.02]">
+                    <td className={`${td} text-sand-200/70 font-mono text-xs`}>{fmtDate(m.created_at)}</td>
+                    <td className={`${td} font-medium text-sand-50`}>{m.product_id ? names.get(m.product_id) ?? '—' : '—'}</td>
+                    <td className={td}>
+                      <Badge tone={m.reason === 'sale' ? 'amber' : m.reason === 'restock' ? 'green' : 'blue'}>
+                        {REASON[m.reason] ?? m.reason}
+                      </Badge>
+                    </td>
+                    <td className={`${td} text-sand-200/70`}>{m.note ?? '—'}</td>
+                    <td className={`${td} text-right tabular-nums font-bold ${m.delta < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
                       {m.delta > 0 ? `+${m.delta}` : m.delta}
                     </td>
                   </tr>

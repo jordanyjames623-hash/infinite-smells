@@ -293,10 +293,11 @@ footer .text-black\/50 {
   color: #f4efe3;
 }
 
+/* Tarjetas Liquid Glass */
 .admin-shell .card,
 [class*="bg-[#07130b]"] .card {
-  background-color: rgba(14, 26, 17, 0.55) !important;
-  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  background-color: rgba(14, 26, 17, 0.65) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
   color: #f4efe3 !important;
   backdrop-filter: blur(28px) !important;
   box-shadow: 0 16px 40px -4px rgba(0, 0, 0, 0.6) !important;
@@ -305,6 +306,7 @@ footer .text-black\/50 {
 .admin-shell .card h1,
 .admin-shell .card h2,
 .admin-shell .card h3,
+.admin-shell .font-display,
 [class*="bg-[#07130b]"] .card h1,
 [class*="bg-[#07130b]"] .card h2,
 [class*="bg-[#07130b]"] .card h3 {
@@ -313,64 +315,28 @@ footer .text-black\/50 {
 
 .admin-shell .card p,
 [class*="bg-[#07130b]"] .card p {
-  color: rgba(244, 239, 227, 0.7) !important;
+  color: rgba(244, 239, 227, 0.78) !important;
 }
 
-.admin-shell .field,
-[class*="bg-[#07130b]"] .field {
-  background-color: rgba(255, 255, 255, 0.04) !important;
-  border: 1px solid rgba(255, 255, 255, 0.12) !important;
-  color: #ffffff !important;
+/* Títulos, encabezados y textos oscuros heredados que quedaban invisibles */
+.admin-shell .text-army-950,
+.admin-shell .text-army-900,
+.admin-shell .text-army-800,
+.admin-shell .text-army-700,
+.admin-shell .text-ink {
+  color: #faf7f0 !important;
 }
 
-.admin-shell .field::placeholder,
-[class*="bg-[#07130b]"] .field::placeholder {
-  color: rgba(255, 255, 255, 0.3) !important;
+/* Precios destacados y números en tablas */
+.admin-shell .font-display.text-xl,
+.admin-shell .font-display.text-2xl,
+.admin-shell .font-display.text-3xl {
+  color: #fcfbf7 !important;
 }
 
-.admin-shell .field:focus,
-[class*="bg-[#07130b]"] .field:focus {
-  border-color: rgba(169, 181, 120, 0.5) !important;
-  background-color: rgba(255, 255, 255, 0.07) !important;
-}
-
-.admin-shell table,
-[class*="bg-[#07130b]"] table {
-  color: #f4efe3 !important;
-}
-
-.admin-shell th,
-[class*="bg-[#07130b]"] th {
-  color: rgba(244, 239, 227, 0.5) !important;
-  border-color: rgba(255, 255, 255, 0.08) !important;
-}
-
-.admin-shell td,
-[class*="bg-[#07130b]"] td {
-  border-color: rgba(255, 255, 255, 0.05) !important;
-}
-
-/* Neutralizar cualquier hover blanco residual en filas de tablas */
-.admin-shell tr:hover,
-[class*="bg-[#07130b]"] tr:hover {
-  background-color: rgba(255, 255, 255, 0.03) !important;
-}
-
-/* Neutralizar cajas blancas residuales en el panel */
-.admin-shell .bg-white:not([type="submit"]):not(button) {
-  background-color: rgba(255, 255, 255, 0.03) !important;
-  color: #f4efe3 !important;
-  border-color: rgba(255, 255, 255, 0.1) !important;
-}
-
-.admin-shell .bg-white\/70,
-.admin-shell .bg-white\/80,
-.admin-shell .bg-white\/60 {
-  background-color: rgba(255, 255, 255, 0.02) !important;
-  color: #f4efe3 !important;
-}
-
+/* Textos secundarios y metadatos legibles (antes apagados por text-black/45 etc) */
 .admin-shell .text-black,
+.admin-shell .text-black\/35,
 .admin-shell .text-black\/40,
 .admin-shell .text-black\/45,
 .admin-shell .text-black\/50,
@@ -378,20 +344,168 @@ footer .text-black\/50 {
 .admin-shell .text-black\/60,
 .admin-shell .text-black\/65,
 .admin-shell .text-black\/70,
+.admin-shell .text-black\/75,
+.admin-shell .text-black\/80,
+.admin-shell .text-black\/90,
+.admin-shell .text-stone-600,
 .admin-shell .text-stone-700,
 .admin-shell .text-stone-800,
 .admin-shell .text-stone-900 {
-  color: rgba(244, 239, 227, 0.65) !important;
+  color: rgba(244, 239, 227, 0.78) !important;
 }
 
+/* Bordes y divisores claros pero discretos */
 .admin-shell .border-black\/5,
 .admin-shell .border-black\/10,
 .admin-shell .border-stone-200,
 .admin-shell .border-stone-300 {
+  border-color: rgba(255, 255, 255, 0.09) !important;
+}
+
+/* Campos de entrada, búsquedas y selects */
+.admin-shell .field,
+[class*="bg-[#07130b]"] .field {
+  background-color: rgba(255, 255, 255, 0.05) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  color: #ffffff !important;
+}
+
+.admin-shell .field::placeholder,
+.admin-shell input::placeholder,
+[class*="bg-[#07130b]"] .field::placeholder {
+  color: rgba(244, 239, 227, 0.5) !important;
+}
+
+.admin-shell .field:focus,
+[class*="bg-[#07130b]"] .field:focus {
+  border-color: rgba(52, 211, 153, 0.6) !important;
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15) !important;
+}
+
+/* Tablas */
+.admin-shell table,
+[class*="bg-[#07130b]"] table {
+  color: #f4efe3 !important;
+}
+
+.admin-shell th,
+[class*="bg-[#07130b]"] th {
+  color: rgba(244, 239, 227, 0.78) !important;
   border-color: rgba(255, 255, 255, 0.08) !important;
 }
 
-.admin-shell .text-army-950,
-.admin-shell .text-army-900 {
-  color: #faf7f0 !important;
+.admin-shell td,
+[class*="bg-[#07130b]"] td {
+  border-color: rgba(255, 255, 255, 0.06) !important;
+  color: #f4efe3 !important;
 }
+
+/* Neutralizar cualquier hover blanco residual en filas de tablas */
+.admin-shell tr:hover,
+[class*="bg-[#07130b]"] tr:hover {
+  background-color: rgba(255, 255, 255, 0.035) !important;
+}
+
+/* BOTONES EN EL PANEL ADMINISTRATIVO */
+.admin-shell .btn-primary {
+  background-color: #1a4328 !important;
+  background-image: linear-gradient(135deg, rgba(52, 211, 153, 0.25) 0%, rgba(16, 185, 129, 0.05) 100%) !important;
+  border: 1px solid rgba(52, 211, 153, 0.45) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5) !important;
+}
+
+.admin-shell .btn-primary:hover:not(:disabled) {
+  background-color: #235936 !important;
+  border-color: rgba(52, 211, 153, 0.65) !important;
+  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
+}
+
+.admin-shell .btn-primary:disabled {
+  background-color: rgba(255, 255, 255, 0.04) !important;
+  background-image: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  color: rgba(244, 239, 227, 0.35) !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+
+.admin-shell .btn-ghost {
+  background-color: rgba(255, 255, 255, 0.05) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  color: #f4efe3 !important;
+}
+
+.admin-shell .btn-ghost:hover {
+  background-color: rgba(255, 255, 255, 0.12) !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.25) !important;
+}
+
+/* Colores de estado con alta legibilidad sobre fondo oscuro */
+.admin-shell .text-emerald-700,
+.admin-shell .text-emerald-800,
+.admin-shell .text-emerald-900 {
+  color: #6ee7b7 !important;
+}
+
+.admin-shell .text-red-700,
+.admin-shell .text-red-800,
+.admin-shell .text-red-900 {
+  color: #fca5a5 !important;
+}
+
+.admin-shell .text-amber-600,
+.admin-shell .text-amber-700,
+.admin-shell .text-amber-800,
+.admin-shell .text-amber-900 {
+  color: #fcd34d !important;
+}
+
+/* Neutralizar cajas blancas residuales en el panel */
+.admin-shell .bg-white:not([type="submit"]):not(button) {
+  background-color: rgba(255, 255, 255, 0.04) !important;
+  color: #f4efe3 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+.admin-shell .bg-white\/70,
+.admin-shell .bg-white\/80,
+.admin-shell .bg-white\/60,
+.admin-shell .bg-sand-50,
+.admin-shell .bg-sand-50\/60,
+.admin-shell .bg-sand-50\/70,
+.admin-shell .bg-sand-100 {
+  background-color: rgba(255, 255, 255, 0.04) !important;
+  color: #f4efe3 !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+/* Badges de colaborador y etiquetas */
+.admin-shell .bg-army-100 {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  color: #e9e0cb !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+}
+
+.admin-shell .bg-emerald-100 {
+  background-color: rgba(16, 185, 129, 0.15) !important;
+  color: #6ee7b7 !important;
+  border: 1px solid rgba(52, 211, 153, 0.3) !important;
+}
+
+.admin-shell .bg-amber-100 {
+  background-color: rgba(245, 158, 11, 0.15) !important;
+  color: #fcd34d !important;
+  border: 1px solid rgba(251, 191, 36, 0.3) !important;
+}
+
+.admin-shell .bg-red-100,
+.admin-shell .bg-rose-100 {
+  background-color: rgba(244, 63, 94, 0.15) !important;
+  color: #fca5a5 !important;
+  border: 1px solid rgba(251, 113, 133, 0.3) !important;
+}
+

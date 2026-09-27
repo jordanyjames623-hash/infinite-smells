@@ -118,21 +118,21 @@ export default function OfertasPage() {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
         <div className="card flex items-center gap-4 p-4">
-          <div className="rounded-xl bg-amber-50 p-3 text-amber-700">
+          <div className="rounded-xl bg-amber-500/20 border border-amber-500/30 p-3 text-amber-300">
             <Flame size={24} />
           </div>
           <div>
-            <div className="text-2xl font-bold font-display">{stats.onSale}</div>
-            <div className="text-xs text-black/50 font-medium">Perfumes en oferta activa</div>
+            <div className="text-2xl font-bold font-display text-sand-50">{stats.onSale}</div>
+            <div className="text-xs text-sand-200/75 font-medium">Perfumes en oferta activa</div>
           </div>
         </div>
         <div className="card flex items-center gap-4 p-4">
-          <div className="rounded-xl bg-black/5 p-3 text-black/70">
+          <div className="rounded-xl bg-white/10 border border-white/15 p-3 text-sand-200">
             <Tag size={24} />
           </div>
           <div>
-            <div className="text-2xl font-bold font-display">{stats.total}</div>
-            <div className="text-xs text-black/50 font-medium">Total de productos en tienda</div>
+            <div className="text-2xl font-bold font-display text-sand-50">{stats.total}</div>
+            <div className="text-xs text-sand-200/75 font-medium">Total de productos en tienda</div>
           </div>
         </div>
       </div>
@@ -190,18 +190,18 @@ export default function OfertasPage() {
                       </td>
                       <td className="py-3 px-4">
                         {hasDiscount ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-200">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
                             <Flame size={12} /> -{p.discount_percent}%
                           </span>
                         ) : (
-                          <span className="text-xs text-black/35">Sin oferta</span>
+                          <span className="text-xs text-sand-200/60 font-medium">Sin oferta</span>
                         )}
                       </td>
                       <td className="py-3 px-4 font-mono font-semibold">
                         {hasDiscount ? (
-                          <span className="text-emerald-700">{money(p.price)}</span>
+                          <span className="text-emerald-400">{money(p.price)}</span>
                         ) : (
-                          <span className="text-black/40">—</span>
+                          <span className="text-sand-200/60">—</span>
                         )}
                       </td>
                       <td className="py-3 px-4 text-right">

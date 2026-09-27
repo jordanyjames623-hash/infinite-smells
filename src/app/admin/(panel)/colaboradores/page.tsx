@@ -504,24 +504,24 @@ export default function ColaboradoresPage() {
                   onClick={() => setSelectedId(c.id)}
                   className={`card cursor-pointer p-4 transition-all duration-200 ${
                     isSelected
-                      ? 'border-army-800/40 bg-white ring-2 ring-army-800/10 shadow-md'
-                      : 'hover:bg-white/80 opacity-80 hover:opacity-100'
+                      ? 'border-emerald-500/40 bg-white/[0.08] ring-1 ring-emerald-500/30 shadow-lift'
+                      : 'hover:bg-white/[0.04] opacity-85 hover:opacity-100'
                   }`}
                 >
                   <div className="flex items-start justify-between">
                     <div>
-                      <p className="font-semibold text-army-950 text-sm">{c.name}</p>
+                      <p className="font-semibold text-sand-50 text-sm">{c.name}</p>
                       {c.code && (
-                        <span className="inline-flex items-center gap-1 rounded bg-army-100 px-1.5 py-0.5 text-[10px] font-mono font-bold text-army-900 mt-1">
+                        <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 border border-emerald-500/25 px-1.5 py-0.5 text-[10px] font-mono font-bold text-emerald-300 mt-1">
                           🏷️ {c.code}
                         </span>
                       )}
                     </div>
-                    <span className="rounded-full bg-army-100 px-2 py-0.5 text-[11px] font-semibold text-army-800">
+                    <span className="rounded-full bg-white/10 border border-white/10 px-2 py-0.5 text-[11px] font-semibold text-sand-200">
                       {count} disp.
                     </span>
                   </div>
-                  {c.phone && <p className="text-xs text-black/50 mt-1">{c.phone}</p>}
+                  {c.phone && <p className="text-xs text-sand-200/70 mt-1">{c.phone}</p>}
                 </div>
               )
             })}
@@ -596,30 +596,30 @@ export default function ColaboradoresPage() {
               </div>
 
               {/* BALANCE FINANCIERO DEL COLABORADOR */}
-              <div className="grid grid-cols-1 gap-3 rounded-2xl bg-sand-50/60 p-4 border border-black/5 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 rounded-2xl bg-white/[0.04] p-4 border border-white/10 sm:grid-cols-3">
                 <div>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-black/45">Comisión Acumulada</span>
-                  <p className="font-mono font-bold text-lg text-black/80">{money(collabEarnedCommission)}</p>
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-sand-200/75">Comisión Acumulada</span>
+                  <p className="font-mono font-bold text-lg text-sand-50">{money(collabEarnedCommission)}</p>
                 </div>
                 <div>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">Comisión Entregada</span>
-                  <p className="font-mono font-bold text-lg text-emerald-800">{money(collabPaidCommission)}</p>
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">Comisión Entregada</span>
+                  <p className="font-mono font-bold text-lg text-emerald-300">{money(collabPaidCommission)}</p>
                 </div>
                 <div>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-red-700">Comisión Pendiente</span>
-                  <p className="font-mono font-bold text-xl text-red-800">{money(collabPendingCommission)}</p>
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-400">Comisión Pendiente</span>
+                  <p className="font-mono font-bold text-xl text-rose-300">{money(collabPendingCommission)}</p>
                 </div>
               </div>
 
               {/* PESTAÑAS DE NAVEGACIÓN */}
-              <div className="flex border-b border-black/10 gap-6 text-sm">
+              <div className="flex border-b border-white/10 gap-6 text-sm">
                 <button
                   type="button"
                   onClick={() => setActiveTab('inventory')}
                   className={`pb-3 font-semibold transition ${
                     activeTab === 'inventory'
-                      ? 'border-b-2 border-army-900 text-army-950'
-                      : 'text-black/45 hover:text-black'
+                      ? 'border-b-2 border-emerald-400 text-sand-50'
+                      : 'text-sand-200/60 hover:text-sand-50'
                   }`}
                 >
                   Mercancía en mano ({activeItems.length})
@@ -629,8 +629,8 @@ export default function ColaboradoresPage() {
                   onClick={() => setActiveTab('history')}
                   className={`pb-3 font-semibold transition ${
                     activeTab === 'history'
-                      ? 'border-b-2 border-army-900 text-army-950'
-                      : 'text-black/45 hover:text-black'
+                      ? 'border-b-2 border-emerald-400 text-sand-50'
+                      : 'text-sand-200/60 hover:text-sand-50'
                   }`}
                 >
                   Historial de ventas ({activeSales.length})
@@ -640,8 +640,8 @@ export default function ColaboradoresPage() {
                   onClick={() => setActiveTab('commissions')}
                   className={`pb-3 font-semibold transition ${
                     activeTab === 'commissions'
-                      ? 'border-b-2 border-army-900 text-army-950'
-                      : 'text-black/45 hover:text-black'
+                      ? 'border-b-2 border-emerald-400 text-sand-50'
+                      : 'text-sand-200/60 hover:text-sand-50'
                   }`}
                 >
                   Historial de pagos ({activePayouts.length})
