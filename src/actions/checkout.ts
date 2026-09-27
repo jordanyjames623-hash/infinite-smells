@@ -1,28 +1,48 @@
 'use server'
 
-import { createClient } from '@supabase/supabase-js'
+import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 
-function getAdminClient() {
-  const adminUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://fmfcepxbpkrbpyivguni.supabase.co'
-  const fallbackKey =
-    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZtZmNlcHhicGtyYnB5aXZndW5pIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk4Njc1MDMsImV4cCI6MjEwNTQ0MzUwM30._OMupu-jXcACJT-D6YJBt00JHyhXglomLZwnGo4XrkU'
+// Verificación segura de código de colaborador en servidor (evita exponer la tabla a lecturas públicas)
+export async function verifyCollaboratorCode(code: string) {
+  try {
+    const cleanCode = (code || '').trim().toUpperCase().slice(0, 30)
+    if (!cleanCode) {
+      return { success: false, error: 'Código de colaboración vacío' }
+    }
 
-  let rawKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    fallbackKey
+    const admin = getAdminClient()
+    const { data: collab, error } = await admin
+      .from('collaborators')
+      .select('id, name, code, discount_percent, active')
+      .ilike('code', cleanCode)
+      .eq('active', true)
+      .maybeSingle()
 
-  let adminKey = String(rawKey).replace(/['"\s]/g, '').trim()
-  if (!adminKey) adminKey = fallbackKey
+    if (error || !collab) {
+      return { success: false, error: 'El código de colaboración no existe o no está activo.' }
+    }
 
-  return createClient(adminUrl, adminKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
+    return {
+      success: true,
+      collab: {
+        id: collab.id,
+        name: collab.name,
+        code: collab.code || cleanCode,
+        discount_percent: Number(collab.discount_percent || 0),
+      },
+    }
+  } catch {
+    return { success: false, error: 'Error al verificar el código.' }
+  }
 }
 
 // Actualiza de forma segura el pedido tras el checkout web (protegido contra Mass Assignment e IDOR)
-export async function finalizeCheckout(orderNumber: number, payload: Record<string, any>) {
+export async function finalizeCheckout(
+  orderNumber: number,
+  payload: Record<string, any>,
+  checkoutToken?: string,
+) {
   try {
     const num = Number(orderNumber)
     if (isNaN(num) || num <= 0) {
@@ -32,14 +52,19 @@ export async function finalizeCheckout(orderNumber: number, payload: Record<stri
     const admin = getAdminClient()
 
     // 1. Verificar existencia y estado del pedido (solo modificable si está pendiente)
-    const { data: order, error: fetchErr } = await admin
+    let query = admin
       .from('orders')
-      .select('id, order_number, status, subtotal, shipping')
+      .select('id, order_number, status, subtotal, shipping, checkout_token')
       .eq('order_number', num)
-      .maybeSingle()
+
+    if (checkoutToken && typeof checkoutToken === 'string') {
+      query = query.eq('checkout_token', checkoutToken.trim())
+    }
+
+    const { data: order, error: fetchErr } = await query.maybeSingle()
 
     if (fetchErr || !order) {
-      return { success: false, error: 'Pedido no encontrado' }
+      return { success: false, error: 'Pedido no encontrado o token de seguridad inválido' }
     }
 
     if (order.status !== 'pending') {
@@ -56,7 +81,7 @@ export async function finalizeCheckout(orderNumber: number, payload: Record<stri
       safeUpdate.payment_reference = payload.payment_reference ? String(payload.payment_reference).slice(0, 100) : null
     }
     if (payload.receipt_url === null || (typeof payload.receipt_url === 'string' && payload.receipt_url.startsWith('https://'))) {
-      safeUpdate.receipt_url = payload.receipt_url
+      safeUpdate.receipt_url = encodeURI(payload.receipt_url.replace(/["'<>]/g, '').trim())
     }
     if (payload.notes === null || typeof payload.notes === 'string') {
       safeUpdate.notes = payload.notes ? String(payload.notes).slice(0, 1000) : null
@@ -83,11 +108,17 @@ export async function finalizeCheckout(orderNumber: number, payload: Record<stri
       }
     }
 
-    const { error: updateErr } = await admin
+    let updateQuery = admin
       .from('orders')
       .update(safeUpdate)
-      .eq('order_number', num)
+      .eq('id', order.id)
       .eq('status', 'pending')
+
+    if (checkoutToken && typeof checkoutToken === 'string') {
+      updateQuery = updateQuery.eq('checkout_token', checkoutToken.trim())
+    }
+
+    const { error: updateErr } = await updateQuery
 
     if (updateErr) {
       console.error('Error al actualizar orden en finalizeCheckout:', updateErr)
@@ -115,6 +146,17 @@ export async function registerCommission(orderIdentifier: number | string) {
     }
 
     const admin = getAdminClient()
+
+    // Verificación de rol administrativo en profiles
+    const { data: profile } = await admin
+      .from('profiles')
+      .select('role, active')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    if (!profile || !profile.active || !['admin', 'manager'].includes(profile.role)) {
+      return { success: false, error: 'Permisos insuficientes para registrar comisiones' }
+    }
 
     let query = admin.from('orders').select('*')
     const parsedNum = Number(orderIdentifier)

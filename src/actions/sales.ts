@@ -1,25 +1,7 @@
 'use server'
 
-import { createClient } from '@supabase/supabase-js'
+import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
-
-function getAdminClient() {
-  const adminUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://fmfcepxbpkrbpyivguni.supabase.co'
-  const fallbackKey =
-    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZtZmNlcHhicGtyYnB5aXZndW5pIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk4Njc1MDMsImV4cCI6MjEwNTQ0MzUwM30._OMupu-jXcACJT-D6YJBt00JHyhXglomLZwnGo4XrkU'
-
-  let rawKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    fallbackKey
-
-  let adminKey = String(rawKey).replace(/['"\s]/g, '').trim()
-  if (!adminKey) adminKey = fallbackKey
-
-  return createClient(adminUrl, adminKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-}
 
 export interface FlashSaleInput {
   storeId: string
@@ -61,6 +43,29 @@ export async function createFlashSaleOrder(params: FlashSaleInput) {
       return { success: false, error: 'Acceso denegado: Tu cuenta no tiene permisos para crear ventas' }
     }
 
+    const isStaff = ['admin', 'manager', 'employee'].includes(profile.role)
+    if (!isStaff) {
+      return { success: false, error: 'Rol no autorizado para generar ventas' }
+    }
+
+    if (!params.storeId) {
+      return { success: false, error: 'Selecciona un punto de venta válido' }
+    }
+
+    // Si es empleado, verificar asignación formal al punto de venta
+    if (profile.role === 'employee') {
+      const { data: link } = await admin
+        .from('store_users')
+        .select('store_id')
+        .eq('user_id', user.id)
+        .eq('store_id', params.storeId)
+        .maybeSingle()
+
+      if (!link) {
+        return { success: false, error: 'No tienes asignado este punto de venta' }
+      }
+    }
+
     // 3. Validaciones de negocio
     const qty = Math.max(1, Number(params.quantity) || 1)
     const total = Number(params.saleAmount)
@@ -69,9 +74,6 @@ export async function createFlashSaleOrder(params: FlashSaleInput) {
 
     if (total <= 0) {
       return { success: false, error: 'El monto de venta debe ser mayor a 0' }
-    }
-    if (!params.storeId) {
-      return { success: false, error: 'Selecciona un punto de venta válido' }
     }
 
     const machineTag = `[VENTA_FLASH:inv=${investment}:sale=${total}:profit=${profit}]`

@@ -21,6 +21,16 @@ export interface ReceiptPayload {
   paymentMethod?: string
 }
 
+function escapeHtml(str: unknown): string {
+  if (str === null || str === undefined) return ''
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
 export function printReceipt(data: ReceiptPayload) {
   const printWindow = window.open('', '_blank', 'width=340,height=600')
   if (!printWindow) {
@@ -33,12 +43,12 @@ export function printReceipt(data: ReceiptPayload) {
       (item) => `
       <tr>
         <td style="padding: 2.5px 0; vertical-align: top;">
-          <div style="font-weight: 700; font-size: 11px; line-height: 1.15; word-break: break-word;">${item.name}</div>
-          ${item.sku ? `<div style="font-size: 9px; color: #444;">SKU: ${item.sku}</div>` : ''}
-          <div style="font-size: 10px; color: #333;">${item.qty} x RD$${item.price.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</div>
+          <div style="font-weight: 700; font-size: 11px; line-height: 1.15; word-break: break-word;">${escapeHtml(item.name)}</div>
+          ${item.sku ? `<div style="font-size: 9px; color: #444;">SKU: ${escapeHtml(item.sku)}</div>` : ''}
+          <div style="font-size: 10px; color: #333;">${Number(item.qty)} x RD$${Number(item.price).toLocaleString('es-DO', { minimumFractionDigits: 2 })}</div>
         </td>
         <td style="padding: 2.5px 0; text-align: right; vertical-align: top; font-weight: 700; font-size: 11px; white-space: nowrap;">
-          RD$${item.total.toLocaleString('es-DO', { minimumFractionDigits: 2 })}
+          RD$${Number(item.total).toLocaleString('es-DO', { minimumFractionDigits: 2 })}
         </td>
       </tr>
     `
@@ -48,14 +58,14 @@ export function printReceipt(data: ReceiptPayload) {
   const discountHtml = data.discount && data.discount > 0
     ? `<tr>
         <td style="padding: 1.5px 0; color: #333;">Descuento:</td>
-        <td style="padding: 1.5px 0; text-align: right; font-weight: 700; color: #000;">-RD$${data.discount.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</td>
+        <td style="padding: 1.5px 0; text-align: right; font-weight: 700; color: #000;">-RD$${Number(data.discount).toLocaleString('es-DO', { minimumFractionDigits: 2 })}</td>
        </tr>`
     : ''
 
   const shippingHtml = data.shipping && data.shipping > 0
     ? `<tr>
         <td style="padding: 1.5px 0; color: #333;">Envío:</td>
-        <td style="padding: 1.5px 0; text-align: right; font-weight: 700;">RD$${data.shipping.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</td>
+        <td style="padding: 1.5px 0; text-align: right; font-weight: 700;">RD$${Number(data.shipping).toLocaleString('es-DO', { minimumFractionDigits: 2 })}</td>
        </tr>`
     : ''
 
@@ -64,7 +74,7 @@ export function printReceipt(data: ReceiptPayload) {
     <html>
       <head>
         <meta charset="utf-8" />
-        <title>Factura #${data.orderNumber || ''} - ${data.businessName}</title>
+        <title>Factura #${escapeHtml(data.orderNumber || '')} - ${escapeHtml(data.businessName)}</title>
         <style>
           @page {
             /* 58mm estandar para mini impresoras termicas POS. Si la impresora es de 80mm se autoajusta */
@@ -125,10 +135,10 @@ export function printReceipt(data: ReceiptPayload) {
           <!-- CABECERA -->
           <div class="text-center">
             <div style="font-size: 14px; font-weight: 900; letter-spacing: 0.5px; text-transform: uppercase;">
-              ${data.businessName}
+              ${escapeHtml(data.businessName)}
             </div>
             ${data.orderNumber 
-              ? `<div style="font-size: 11px; margin-top: 2px; font-weight: 700;">FACTURA #${data.orderNumber}</div>` 
+              ? `<div style="font-size: 11px; margin-top: 2px; font-weight: 700;">FACTURA #${escapeHtml(data.orderNumber)}</div>` 
               : '<div style="font-size: 10px; margin-top: 2px; font-weight: 700;">COMPROBANTE DE VENTA</div>'}
           </div>
 
@@ -136,10 +146,10 @@ export function printReceipt(data: ReceiptPayload) {
 
           <!-- DATOS DE LA VENTA -->
           <div style="font-size: 10px;">
-            <div><span class="bold">Fecha:</span> ${data.date} <span class="bold" style="margin-left: 4px;">Hora:</span> ${data.time}</div>
-            <div><span class="bold">Cliente:</span> ${data.customerName || 'Consumidor Final'}</div>
-            ${data.customerCode ? `<div><span class="bold">Código/ID:</span> ${data.customerCode}</div>` : ''}
-            ${data.paymentMethod ? `<div><span class="bold">Pago:</span> ${data.paymentMethod.toUpperCase()}</div>` : ''}
+            <div><span class="bold">Fecha:</span> ${escapeHtml(data.date)} <span class="bold" style="margin-left: 4px;">Hora:</span> ${escapeHtml(data.time)}</div>
+            <div><span class="bold">Cliente:</span> ${escapeHtml(data.customerName || 'Consumidor Final')}</div>
+            ${data.customerCode ? `<div><span class="bold">Código/ID:</span> ${escapeHtml(data.customerCode)}</div>` : ''}
+            ${data.paymentMethod ? `<div><span class="bold">Pago:</span> ${escapeHtml(data.paymentMethod.toUpperCase())}</div>` : ''}
           </div>
 
           <div class="divider"></div>
@@ -165,7 +175,7 @@ export function printReceipt(data: ReceiptPayload) {
               <tr>
                 <td style="padding: 1.5px 0; color: #333;">Subtotal:</td>
                 <td style="padding: 1.5px 0; text-align: right; font-weight: 700;">
-                  RD$${data.subtotal.toLocaleString('es-DO', { minimumFractionDigits: 2 })}
+                  RD$${Number(data.subtotal).toLocaleString('es-DO', { minimumFractionDigits: 2 })}
                 </td>
               </tr>
               ${discountHtml}
@@ -173,7 +183,7 @@ export function printReceipt(data: ReceiptPayload) {
               <tr style="font-size: 12.5px;">
                 <td style="padding: 4px 0 2px 0; font-weight: 900;">TOTAL:</td>
                 <td style="padding: 4px 0 2px 0; text-align: right; font-weight: 900;">
-                  RD$${data.total.toLocaleString('es-DO', { minimumFractionDigits: 2 })}
+                  RD$${Number(data.total).toLocaleString('es-DO', { minimumFractionDigits: 2 })}
                 </td>
               </tr>
             </tbody>

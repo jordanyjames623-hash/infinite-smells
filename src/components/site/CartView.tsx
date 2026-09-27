@@ -7,7 +7,7 @@ import { getSupabase } from '@/lib/supabase/client'
 import { useCart } from './CartProvider'
 import { money, waLink } from '@/lib/format'
 import { buildOrderMessage } from '@/lib/whatsapp'
-import { finalizeCheckout } from '@/actions/checkout'
+import { finalizeCheckout, verifyCollaboratorCode } from '@/actions/checkout'
 import type { CatalogProduct, Priced, PricedLine } from '@/lib/types'
 
 type Delivery = 'pickup' | 'delivery'
@@ -194,29 +194,23 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
     setAppliedCode('')
   }
 
-  // Validación directa del código de colaborador
+  // Validación directa del código de colaborador vía Server Action (segura bajo RLS)
   async function applyCollabCode() {
     const c = collabCodeInput.trim().toUpperCase()
     if (!c) return
     setCollabMsg('')
     setVerifyingCollab(true)
     try {
-      const { data: collab, error } = await supabase
-        .from('collaborators')
-        .select('id, name, code, discount_percent, active')
-        .ilike('code', c)
-        .eq('active', true)
-        .maybeSingle()
-
-      if (error || !collab) {
-        setCollabMsg('El código de colaboración no existe o no está activo.')
+      const res = await verifyCollaboratorCode(c)
+      if (!res.success || !res.collab) {
+        setCollabMsg(res.error || 'El código de colaboración no existe o no está activo.')
         setAppliedCollab(null)
       } else {
         setAppliedCollab({
-          id: collab.id,
-          name: collab.name,
-          code: collab.code || c,
-          discount_percent: Number(collab.discount_percent || 0),
+          id: res.collab.id,
+          name: res.collab.name,
+          code: res.collab.code || c,
+          discount_percent: Number(res.collab.discount_percent || 0),
         })
         setCollabMsg('')
       }
@@ -344,7 +338,7 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
     setSending(false)
     if (error) return setErr(error.message)
 
-    const res = data as Priced & { order_number: number; whatsapp_number: string | null }
+    const res = data as Priced & { order_number: number; whatsapp_number: string | null; checkout_token?: string }
     if (!res.ok) {
       setErr('No se pudo procesar el pedido. Verifica los datos.')
       return
@@ -376,8 +370,8 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
       p_notes: fullNotes,
     })
 
-    // 2. Respaldo en servidor si estuviera disponible
-    await finalizeCheckout(res.order_number, updatePayload).catch(() => {})
+    // 2. Respaldo en servidor seguro con validación de checkout_token
+    await finalizeCheckout(res.order_number, updatePayload, res.checkout_token).catch(() => {})
 
     const text = buildOrderMessage({
       business,
@@ -408,6 +402,7 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         orderNumber: res.order_number,
+        checkoutToken: res.checkout_token,
         customerName: name.trim(),
         customerPhone: phone.trim(),
         delivery,

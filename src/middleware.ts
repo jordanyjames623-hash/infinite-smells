@@ -16,6 +16,11 @@ export async function middleware(request: NextRequest) {
   response.headers.set('X-Content-Type-Options', 'nosniff')
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  response.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload')
+  response.headers.set(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; connect-src 'self' https://*.supabase.co https://api.telegram.org; frame-ancestors 'none';"
+  )
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -38,12 +43,32 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser()
 
-  const path = request.nextUrl.pathname
-  if (!user && path.startsWith('/admin') && !path.startsWith('/admin/login')) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/admin/login'
-    url.search = ''
-    return NextResponse.redirect(url)
+  const path = request.nextUrl.pathname.toLowerCase()
+
+  // Control estricto de acceso al panel /admin
+  if (path.startsWith('/admin') && !path.startsWith('/admin/login')) {
+    if (!user) {
+      const url = request.nextUrl.clone()
+      url.pathname = '/admin/login'
+      url.search = ''
+      return NextResponse.redirect(url)
+    }
+
+    // Verificación de rol administrativo en la tabla profiles
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role, active')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    const isAuthorized = profile && profile.active && ['admin', 'manager', 'employee', 'staff'].includes(profile.role)
+
+    if (!isAuthorized) {
+      const url = request.nextUrl.clone()
+      url.pathname = '/admin/login'
+      url.search = '?error=unauthorized'
+      return NextResponse.redirect(url)
+    }
   }
 
   return response

@@ -1,23 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
-
-function getAdminClient() {
-  const adminUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://fmfcepxbpkrbpyivguni.supabase.co'
-  const fallbackKey =
-    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZtZmNlcHhicGtyYnB5aXZndW5pIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk4Njc1MDMsImV4cCI6MjEwNTQ0MzUwM30._OMupu-jXcACJT-D6YJBt00JHyhXglomLZwnGo4XrkU'
-
-  let rawKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    fallbackKey
-
-  let adminKey = String(rawKey).replace(/['"\s]/g, '').trim()
-  if (!adminKey) adminKey = fallbackKey
-
-  return createClient(adminUrl, adminKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-}
+import { getAdminClient } from '@/lib/supabase/admin'
 
 function escapeHtml(str: any): string {
   if (str === null || str === undefined) return ''
@@ -42,6 +24,7 @@ export async function POST(req: Request) {
 
     const body = await req.json().catch(() => ({}))
     const parsedOrderNum = Number(body.orderNumber)
+    const checkoutToken = typeof body.checkoutToken === 'string' ? body.checkoutToken.trim() : null
 
     if (isNaN(parsedOrderNum) || parsedOrderNum <= 0) {
       return NextResponse.json({ ok: false, error: 'Número de pedido inválido' }, { status: 400 })
@@ -50,11 +33,16 @@ export async function POST(req: Request) {
     // BLINDAJE DE SEGURIDAD: Verificar el pedido REAL en la base de datos
     // Ningún atacante puede enviar datos falsos o inflados; todo se lee del servidor.
     const admin = getAdminClient()
-    const { data: order, error: orderErr } = await admin
+    let query = admin
       .from('orders')
       .select('*, order_items(*)')
       .eq('order_number', parsedOrderNum)
-      .maybeSingle()
+
+    if (checkoutToken) {
+      query = query.eq('checkout_token', checkoutToken)
+    }
+
+    const { data: order, error: orderErr } = await query.maybeSingle()
 
     if (orderErr || !order) {
       return NextResponse.json({ ok: false, error: 'Pedido inexistente o no verificado' }, { status: 404 })
@@ -78,7 +66,7 @@ export async function POST(req: Request) {
     const rawReceipt = order.receipt_url || ''
     const safeReceiptUrl =
       typeof rawReceipt === 'string' && rawReceipt.startsWith('https://')
-        ? rawReceipt.replace(/["'<>]/g, '').trim()
+        ? encodeURI(rawReceipt.replace(/["'<>]/g, '').trim())
         : null
 
     const safeNotes = escapeHtml(order.notes?.replace(/\[TG_NOTIFIED\]/g, ''))
