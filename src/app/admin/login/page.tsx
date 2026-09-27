@@ -72,7 +72,7 @@ export default function LoginPage() {
       <div className="glass-dark w-full max-w-md animate-sheet-in rounded-[36px] p-8 text-sand-50 sm:p-10">
         <LogoMark className="h-8 w-14 text-sand-200" />
         <h1 className="mt-6 font-display text-4xl font-semibold">Acceso del personal</h1>
-        <p className="mt-2 text-sm text-sand-200/65">Solo para el equipo autorizado de Infinite Smells.</p>
+        <p className="mt-2 text-sm text-sand-200/65">Solo para el equipo autorizado de Infinite Platform.</p>
 
         <div className="mt-8 space-y-3">
           <button type="button" onClick={() => oauth('google')} className="btn w-full bg-white !py-3.5 text-ink hover:bg-sand-100">

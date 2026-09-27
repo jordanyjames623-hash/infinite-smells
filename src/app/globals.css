@@ -282,3 +282,73 @@ footer .text-black\/50 {
     0 40px 80px -15px rgba(16, 185, 129, 0.2) !important;
   border-color: rgba(255, 255, 255, 0.35) !important;
 }
+
+/* ==============================================================================
+   INFINITE PLATFORM — SISTEMA VISUAL LIQUID GLASS (ADMINISTRATIVO)
+   Palette: Dark Green + Deep Olive/Black + Cream + Liquid Glass
+   Preserva intacto el catálogo público y el login.
+   ============================================================================== */
+[class*="bg-[#07130b]"] {
+  color: #f4efe3;
+}
+
+[class*="bg-[#07130b]"] .card {
+  background-color: rgba(14, 26, 17, 0.55) !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  color: #f4efe3 !important;
+  backdrop-filter: blur(28px) !important;
+  box-shadow: 0 16px 40px -4px rgba(0, 0, 0, 0.6) !important;
+}
+
+[class*="bg-[#07130b]"] .card h1,
+[class*="bg-[#07130b]"] .card h2,
+[class*="bg-[#07130b]"] .card h3 {
+  color: #faf7f0 !important;
+}
+
+[class*="bg-[#07130b]"] .card p {
+  color: rgba(244, 239, 227, 0.7) !important;
+}
+
+[class*="bg-[#07130b]"] .field {
+  background-color: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  color: #ffffff !important;
+}
+
+[class*="bg-[#07130b]"] .field::placeholder {
+  color: rgba(255, 255, 255, 0.3) !important;
+}
+
+[class*="bg-[#07130b]"] .field:focus {
+  border-color: rgba(169, 181, 120, 0.5) !important;
+  background-color: rgba(255, 255, 255, 0.07) !important;
+}
+
+[class*="bg-[#07130b]"] table {
+  color: #f4efe3 !important;
+}
+
+[class*="bg-[#07130b]"] th {
+  color: rgba(244, 239, 227, 0.5) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+[class*="bg-[#07130b]"] td {
+  border-color: rgba(255, 255, 255, 0.05) !important;
+}
+
+[class*="bg-[#07130b]"] .text-black\/40,
+[class*="bg-[#07130b]"] .text-black\/45,
+[class*="bg-[#07130b]"] .text-black\/50,
+[class*="bg-[#07130b]"] .text-black\/55,
+[class*="bg-[#07130b]"] .text-black\/60,
+[class*="bg-[#07130b]"] .text-black\/65 {
+  color: rgba(244, 239, 227, 0.55) !important;
+}
+
+[class*="bg-[#07130b]"] .text-army-950,
+[class*="bg-[#07130b]"] .text-army-900 {
+  color: #faf7f0 !important;
+}
+

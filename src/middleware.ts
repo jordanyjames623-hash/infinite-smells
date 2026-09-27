@@ -20,7 +20,7 @@ function applySecurityHeaders(res: NextResponse): NextResponse {
   return res
 }
 
-// Middleware de seguridad y control de acceso
+// Middleware de seguridad, multi-tenant y control de acceso
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request })
 
@@ -47,7 +47,34 @@ export async function middleware(request: NextRequest) {
 
   const path = request.nextUrl.pathname.toLowerCase()
 
-  // Control estricto de acceso al panel /admin
+  // 1. Control estricto de acceso al Centro de Control SaaS (/super-admin)
+  if (path.startsWith('/super-admin')) {
+    if (!user) {
+      const url = request.nextUrl.clone()
+      url.pathname = '/admin/login'
+      url.search = '?redirect=/super-admin'
+      return applySecurityHeaders(NextResponse.redirect(url))
+    }
+
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role, active, is_super_admin')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    const isPlatformAdmin = Boolean(
+      profile && profile.active && (profile.is_super_admin || user.email === 'admin@infinitesmells.com'),
+    )
+
+    if (!isPlatformAdmin) {
+      const url = request.nextUrl.clone()
+      url.pathname = '/admin'
+      url.search = '?error=superadmin_unauthorized'
+      return applySecurityHeaders(NextResponse.redirect(url))
+    }
+  }
+
+  // 2. Control estricto de acceso al panel empresarial (/admin)
   if (path.startsWith('/admin') && !path.startsWith('/admin/login')) {
     if (!user) {
       const url = request.nextUrl.clone()
@@ -56,14 +83,17 @@ export async function middleware(request: NextRequest) {
       return applySecurityHeaders(NextResponse.redirect(url))
     }
 
-    // Verificación de rol administrativo en la tabla profiles
+    // Verificación de perfil y activación en la tabla profiles
     const { data: profile } = await supabase
       .from('profiles')
-      .select('role, active')
+      .select('role, active, is_super_admin')
       .eq('id', user.id)
       .maybeSingle()
 
-    const isAuthorized = profile && profile.active && ['admin', 'manager', 'employee', 'staff'].includes(profile.role)
+    const isAuthorized =
+      profile &&
+      profile.active &&
+      (['admin', 'manager', 'employee', 'staff'].includes(profile.role) || profile.is_super_admin)
 
     if (!isAuthorized) {
       const url = request.nextUrl.clone()

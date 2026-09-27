@@ -2,7 +2,7 @@
 
 import { createContext, useContext } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Profile, Role, Store } from '@/lib/types'
+import type { Company, Profile, Role, RolePermission, Store } from '@/lib/types'
 
 export interface AdminCtx {
   supabase: SupabaseClient
@@ -10,12 +10,25 @@ export interface AdminCtx {
   role: Role
   isManager: boolean
   isAdmin: boolean
+  isSuperAdmin: boolean
+  isOwner: boolean
+  company: Company | null
+  companies: Company[]
+  companyId: string
+  setCompanyId: (id: string) => void
   stores: Store[]
   myStores: Store[]
   storeId: string
   setStoreId: (id: string) => void
   reloadStores: () => void
+  reloadCompany: () => void
   toast: (msg: string, kind?: 'ok' | 'err') => void
+  can: (module: string, action?: 'view' | 'create' | 'edit' | 'delete' | 'approve' | 'export') => boolean
+  canViewCost: boolean
+  canViewProfit: boolean
+  canViewCash: boolean
+  canViewFinancials: boolean
+  permissions: Record<string, RolePermission>
 }
 
 export const AdminContext = createContext<AdminCtx | null>(null)

@@ -1,0 +1,202 @@
+'use client'
+
+import { useState } from 'react'
+import { useAdmin } from '@/components/admin/AdminContext'
+import { Badge, LiquidCard, Loading, Modal, PageTitle, Stat, td, th } from '@/components/admin/ui'
+import { rows, useLoad } from '@/components/admin/hooks'
+import { Activity, Eye, Filter, Lock, Search, ShieldCheck } from 'lucide-react'
+import type { AuditLog } from '@/lib/types'
+
+export default function AuditoriaPage() {
+  const { supabase, companyId } = useAdmin()
+  const [search, setSearch] = useState('')
+  const [selectedModule, setSelectedModule] = useState('')
+  const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null)
+
+  // Carga de logs de auditoría
+  const data = useLoad(async () => {
+    let q = supabase
+      .from('audit_logs')
+      .select('*')
+      .eq('company_id', companyId)
+      .order('created_at', { ascending: false })
+      .limit(100)
+
+    if (selectedModule) {
+      q = q.eq('module', selectedModule)
+    }
+
+    const logs = await rows<AuditLog>(q)
+    return logs
+  }, [companyId, selectedModule])
+
+  const logs = data.data ?? []
+
+  const filteredLogs = logs.filter(
+    (l) =>
+      l.action.toLowerCase().includes(search.toLowerCase()) ||
+      l.module.toLowerCase().includes(search.toLowerCase()) ||
+      l.user_id?.toLowerCase().includes(search.toLowerCase()),
+  )
+
+  const modules = Array.from(new Set(logs.map((l) => l.module)))
+
+  return (
+    <div className="space-y-8">
+      <PageTitle
+        title="Centro de Auditoría & Trazabilidad"
+        sub="Registro inmutable de acciones críticas, modificaciones de precios, permisos y eventos de seguridad"
+      />
+
+      {/* Tarjetas KPI */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Stat label="Eventos Auditados" value={logs.length} sub="últimos 100 registros en vivo" />
+        <Stat label="Módulos con Actividad" value={modules.length} sub="áreas operativas auditadas" />
+        <Stat label="Políticas de Integridad" value="Activas" sub="trazabilidad inmutable activada" />
+      </div>
+
+      {/* Filtros */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.02] p-3 backdrop-blur-xl">
+        <div className="flex items-center gap-3">
+          <Filter size={15} className="text-sand-200/50 ml-1" />
+          <select
+            value={selectedModule}
+            onChange={(e) => setSelectedModule(e.target.value)}
+            className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs text-sand-100 outline-none"
+          >
+            <option value="" className="bg-army-950 text-white">
+              Todos los módulos
+            </option>
+            {modules.map((m) => (
+              <option key={m} value={m} className="bg-army-950 text-white">
+                {m}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="relative w-full sm:w-72">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-sand-200/40" />
+          <input
+            type="text"
+            placeholder="Buscar por acción o usuario..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full rounded-xl border border-white/10 bg-white/[0.03] pl-9 pr-3 py-1.5 text-xs text-sand-100 placeholder:text-sand-200/30 outline-none focus:border-white/20"
+          />
+        </div>
+      </div>
+
+      {/* Tabla de Logs */}
+      {data.loading && !data.data ? (
+        <Loading error={data.error} />
+      ) : (
+        <LiquidCard>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm text-sand-100">
+              <thead>
+                <tr className="border-b border-white/[0.08]">
+                  <th className={th}>FECHA & HORA</th>
+                  <th className={th}>MÓDULO</th>
+                  <th className={th}>ACCIÓN REALIZADA</th>
+                  <th className={th}>IP ORIGEN</th>
+                  <th className={`${th} text-right`}>DETALLE</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.04]">
+                {filteredLogs.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-12 text-center text-sm text-sand-200/40">
+                      No hay registros de auditoría registrados en este período.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredLogs.map((log) => (
+                    <tr key={log.id} className="hover:bg-white/[0.02] transition">
+                      <td className={`${td} text-xs text-sand-200/60 font-mono`}>
+                        {new Date(log.created_at).toLocaleDateString('es-DO', {
+                          day: '2-digit',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          second: '2-digit',
+                        })}
+                      </td>
+                      <td className={td}>
+                        <Badge tone="blue">{log.module}</Badge>
+                      </td>
+                      <td className={`${td} font-medium text-sand-50`}>{log.action}</td>
+                      <td className={`${td} text-xs font-mono text-sand-200/50`}>{log.ip_address || '—'}</td>
+                      <td className={`${td} text-right`}>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedLog(log)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1 text-xs text-sand-200/70 hover:bg-white/10 hover:text-white transition"
+                        >
+                          <Eye size={12} /> Ver diff
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </LiquidCard>
+      )}
+
+      {/* Modal Detalle de Auditoría */}
+      {selectedLog && (
+        <Modal
+          title="Detalle del Evento de Auditoría"
+          onClose={() => setSelectedLog(null)}
+          wide
+          footer={
+            <button
+              type="button"
+              onClick={() => setSelectedLog(null)}
+              className="rounded-full bg-white/10 px-5 py-2 text-xs font-semibold text-sand-50 hover:bg-white/20"
+            >
+              Cerrar
+            </button>
+          }
+        >
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 gap-4 rounded-2xl border border-white/10 bg-white/[0.02] p-4">
+              <div>
+                <span className="text-sand-200/50 uppercase tracking-wider block font-semibold">Acción</span>
+                <p className="text-sm font-bold text-sand-50 mt-0.5">{selectedLog.action}</p>
+              </div>
+              <div>
+                <span className="text-sand-200/50 uppercase tracking-wider block font-semibold">Módulo</span>
+                <p className="text-sm font-bold text-sand-50 mt-0.5">{selectedLog.module}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Valores Anteriores */}
+              <div className="rounded-2xl border border-white/10 bg-black/40 p-4">
+                <span className="text-rose-300 font-semibold uppercase tracking-wider block mb-2">
+                  Estado Anterior (Old Values)
+                </span>
+                <pre className="overflow-x-auto font-mono text-[11px] text-sand-200/70 p-2 rounded bg-black/30">
+                  {selectedLog.old_values ? JSON.stringify(selectedLog.old_values, null, 2) : '— Ninguno —'}
+                </pre>
+              </div>
+
+              {/* Valores Nuevos */}
+              <div className="rounded-2xl border border-white/10 bg-black/40 p-4">
+                <span className="text-emerald-300 font-semibold uppercase tracking-wider block mb-2">
+                  Estado Nuevo (New Values)
+                </span>
+                <pre className="overflow-x-auto font-mono text-[11px] text-sand-200/70 p-2 rounded bg-black/30">
+                  {selectedLog.new_values ? JSON.stringify(selectedLog.new_values, null, 2) : '— Ninguno —'}
+                </pre>
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}

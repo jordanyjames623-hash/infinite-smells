@@ -1,16 +1,106 @@
 export type Role = 'admin' | 'manager' | 'employee'
 export type OrderStatus = 'pending' | 'confirmed' | 'preparing' | 'shipped' | 'delivered' | 'cancelled'
 
+export type SensitivePermission =
+  | 'VIEW_COST'
+  | 'VIEW_PROFIT'
+  | 'VIEW_FINANCIALS'
+  | 'VIEW_EXPENSES'
+  | 'VIEW_CASH'
+  | 'VIEW_COMMISSIONS'
+  | 'VIEW_EMPLOYEE_DATA'
+
+export interface Company {
+  id: string
+  slug: string
+  name: string
+  legal_name?: string | null
+  rnc?: string | null
+  email?: string | null
+  phone?: string | null
+  address?: string | null
+  logo_url?: string | null
+  currency: string
+  tax_percentage: number
+  plan_id?: string | null
+  status: 'active' | 'suspended' | 'inactive'
+  settings?: Record<string, unknown>
+  created_at: string
+  updated_at?: string
+}
+
+export interface SaaSPlan {
+  id: string
+  name: string
+  description?: string | null
+  price_monthly: number
+  max_users: number
+  max_stores: number
+  max_products: number
+  features: Record<string, boolean>
+  active: boolean
+}
+
+export interface CompanyFeature {
+  company_id: string
+  module_key: string
+  enabled: boolean
+  config?: Record<string, unknown>
+}
+
+export interface CustomRole {
+  id: string
+  company_id: string
+  name: string
+  description?: string | null
+  is_system: boolean
+  created_at: string
+  permissions?: RolePermission[]
+}
+
+export interface RolePermission {
+  id: string
+  role_id: string
+  module: string
+  can_view: boolean
+  can_create: boolean
+  can_edit: boolean
+  can_delete: boolean
+  can_approve: boolean
+  can_export: boolean
+  view_cost?: boolean
+  view_profit?: boolean
+  view_cash?: boolean
+  view_other_employees?: boolean
+  custom_rules?: Record<string, unknown>
+}
+
+export interface UserCompanyAccess {
+  id: string
+  user_id: string
+  company_id: string
+  role_id?: string | null
+  is_owner: boolean
+  is_super_admin: boolean
+  active: boolean
+  created_at: string
+  company?: Company
+  role?: CustomRole
+}
+
 export interface Profile {
   id: string
   email: string | null
   full_name: string | null
   role: Role
   active: boolean
+  default_company_id?: string | null
+  is_super_admin?: boolean
 }
 
 export interface Store {
   id: string
+  company_id?: string | null
   name: string
   slug: string
   is_online: boolean
@@ -19,6 +109,7 @@ export interface Store {
 
 export interface Category {
   id: string
+  company_id?: string | null
   name: string
   slug: string
   sort_order: number
@@ -27,6 +118,7 @@ export interface Category {
 
 export interface CatalogProduct {
   id: string
+  company_id?: string | null
   sku: string
   slug: string
   name: string
@@ -47,6 +139,7 @@ export interface CatalogProduct {
 
 export interface Product {
   id: string
+  company_id?: string | null
   sku: string
   slug: string
   name: string
@@ -64,6 +157,7 @@ export interface Product {
 
 export interface Customer {
   id: string
+  company_id?: string | null
   name: string
   phone: string | null
   notes: string | null
@@ -73,6 +167,7 @@ export interface Customer {
 
 export interface CustomerCode {
   id: string
+  company_id?: string | null
   customer_id: string
   code: string
   code_norm: string
@@ -80,6 +175,108 @@ export interface CustomerCode {
   discount_fixed: number
   active: boolean
   expires_at: string | null
+}
+
+export interface Supplier {
+  id: string
+  company_id: string
+  name: string
+  rnc?: string | null
+  contact_name?: string | null
+  phone?: string | null
+  email?: string | null
+  address?: string | null
+  notes?: string | null
+  active: boolean
+  created_at: string
+}
+
+export interface PurchaseOrder {
+  id: string
+  company_id: string
+  store_id: string
+  supplier_id?: string | null
+  order_number: number
+  status: 'draft' | 'ordered' | 'received' | 'cancelled'
+  subtotal: number
+  tax: number
+  total: number
+  notes?: string | null
+  created_by?: string | null
+  created_at: string
+  received_at?: string | null
+  items?: PurchaseOrderItem[]
+  supplier?: Supplier
+}
+
+export interface PurchaseOrderItem {
+  id: string
+  purchase_id: string
+  product_id: string
+  quantity_ordered: number
+  quantity_received: number
+  unit_cost: number
+  subtotal: number
+  product?: {
+    name: string
+    sku: string | null
+    brand: string | null
+  }
+}
+
+export interface Expense {
+  id: string
+  company_id: string
+  store_id: string
+  category: string
+  concept: string
+  amount: number
+  payment_method: string
+  beneficiary?: string | null
+  reference?: string | null
+  receipt_url?: string | null
+  notes?: string | null
+  created_by?: string | null
+  created_at: string
+}
+
+export interface CashShift {
+  id: string
+  company_id: string
+  store_id: string
+  user_id: string
+  initial_cash: number
+  expected_cash: number
+  actual_cash?: number | null
+  difference?: number | null
+  status: 'open' | 'closed'
+  opened_at: string
+  closed_at?: string | null
+  notes?: string | null
+  movements?: CashMovement[]
+}
+
+export interface CashMovement {
+  id: string
+  shift_id: string
+  type: 'in' | 'out'
+  amount: number
+  reason: string
+  created_at: string
+}
+
+export interface AuditLog {
+  id: string
+  company_id: string
+  user_id?: string | null
+  store_id?: string | null
+  action: string
+  module: string
+  entity_id?: string | null
+  ip_address?: string | null
+  old_values?: Record<string, unknown> | null
+  new_values?: Record<string, unknown> | null
+  created_at: string
 }
 
 export interface OrderItem {
@@ -94,6 +291,7 @@ export interface OrderItem {
 
 export interface Order {
   id: string
+  company_id?: string | null
   order_number: number
   source: 'catalog' | 'pos'
   store_id: string
