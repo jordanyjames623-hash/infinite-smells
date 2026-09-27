@@ -167,7 +167,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
       setCompanies(activeComps)
 
       // Determinar empresa activa
-      const savedComp = typeof window !== 'undefined' ? localStorage.getItem('ip_company') : null
+      const savedComp =
+        typeof window !== 'undefined'
+          ? localStorage.getItem('ip_company') || localStorage.getItem('infinite_active_company_id')
+          : null
       const selectedComp = activeComps.find((c) => c.id === savedComp) ?? activeComps[0]
       setCompany(selectedComp)
       setCompanyIdState(selectedComp.id)
@@ -220,6 +223,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       if (found) setCompany(found)
       try {
         localStorage.setItem('ip_company', id)
+        localStorage.setItem('infinite_active_company_id', id)
       } catch {
         // sin almacenamiento
       }
