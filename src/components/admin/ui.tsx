@@ -123,6 +123,8 @@ const tones = {
   gray: 'bg-white/10 text-sand-100 border border-white/15',
   green: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30',
   amber: 'bg-amber-500/20 text-amber-300 border border-amber-500/30',
+  orange: 'bg-orange-500/20 text-orange-300 border border-orange-500/30',
+  purple: 'bg-purple-500/20 text-purple-300 border border-purple-500/30',
   red: 'bg-rose-500/20 text-rose-300 border border-rose-500/30',
   blue: 'bg-sky-500/20 text-sky-300 border border-sky-500/30',
 } as const
@@ -193,5 +195,20 @@ export function Empty({ text }: { text: string }) {
   )
 }
 
-export const statusTone = (s: OrderStatus) =>
-  s === 'delivered' ? 'green' : s === 'cancelled' ? 'red' : s === 'pending' ? 'amber' : 'blue'
+export const statusTone = (s: OrderStatus): keyof typeof tones => {
+  switch (s) {
+    case 'delivered':
+      return 'green'
+    case 'cancelled':
+      return 'red'
+    case 'pending':
+      return 'amber'
+    case 'confirmed':
+      return 'orange'
+    case 'preparing':
+      return 'purple'
+    case 'shipped':
+    default:
+      return 'blue'
+  }
+}

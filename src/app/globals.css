@@ -509,3 +509,16 @@ footer .text-black\/50 {
   border: 1px solid rgba(251, 113, 133, 0.3) !important;
 }
 
+.admin-shell .bg-orange-100 {
+  background-color: rgba(249, 115, 22, 0.18) !important;
+  color: #fdba74 !important;
+  border: 1px solid rgba(251, 146, 60, 0.35) !important;
+}
+
+.admin-shell .bg-purple-100 {
+  background-color: rgba(168, 85, 247, 0.18) !important;
+  color: #d8b4fe !important;
+  border: 1px solid rgba(192, 132, 252, 0.35) !important;
+}
+
+
