@@ -163,6 +163,20 @@ export default function VentaPage() {
     const res = data as Priced & { order_number?: number }
     if (!res.ok) return setErr('Código de cliente no válido o inactivo.')
     toast(`Venta #${res.order_number} registrada · ${money(res.total)}`)
+
+    if (pay === 'credito' && res.order_number) {
+      const defaultDue = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+      supabase
+        .from('orders')
+        .update({
+          pending_amount: res.total,
+          credit_status: 'pending',
+          due_date: defaultDue,
+        })
+        .eq('order_number', res.order_number)
+        .then(() => {})
+    }
+
     setCart({})
     setCode('')
     setNotes('')

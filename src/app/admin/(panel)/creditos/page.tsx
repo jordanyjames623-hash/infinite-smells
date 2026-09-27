@@ -5,6 +5,7 @@ import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, LiquidCard, Loading, Modal, PageTitle, td, th } from '@/components/admin/ui'
 import { money } from '@/lib/format'
 import { Calendar, CreditCard, DollarSign, Search } from 'lucide-react'
+import { applyAbonoAction, updateDueDateAction } from '@/actions/credits'
 
 interface OrderCredit {
   id: string
@@ -21,7 +22,7 @@ interface OrderCredit {
 }
 
 export default function CreditosPage() {
-  const { supabase, toast } = useAdmin()
+  const { supabase, companyId, toast } = useAdmin()
   const [orders, setOrders] = useState<OrderCredit[]>([])
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState<'activos' | 'vencidos'>('activos')
@@ -40,19 +41,34 @@ export default function CreditosPage() {
   useEffect(() => {
     fetchCreditos()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [companyId])
 
   async function fetchCreditos() {
     setLoading(true)
-    const { data, error } = await supabase
+    let query = supabase
       .from('orders')
       .select('*')
       .in('payment_method', ['credit', 'credito'])
-      .gt('pending_amount', 0)
-      .order('due_date', { ascending: true })
+      .neq('status', 'cancelled')
+      .order('created_at', { ascending: false })
+
+    if (companyId) {
+      query = query.eq('company_id', companyId)
+    }
+
+    const { data, error } = await query
 
     if (!error && data) {
-      setOrders(data as OrderCredit[])
+      const activeCredits = (data as OrderCredit[]).filter((o) => {
+        // Ignorar si ya está saldado / pagado
+        if (o.credit_status === 'paid') return false
+        // Si tiene pending_amount explícito en 0 o menor, ignorar
+        if (o.pending_amount !== null && o.pending_amount !== undefined && Number(o.pending_amount) <= 0) {
+          return false
+        }
+        return true
+      })
+      setOrders(activeCredits)
     }
     setLoading(false)
   }
@@ -109,28 +125,23 @@ export default function CreditosPage() {
 
     setSubmittingAbono(true)
     const monto = Number(abonoMonto)
-    const saldoActual = selectedOrder.pending_amount ?? selectedOrder.total
-    const nuevoPendiente = Math.max(0, saldoActual - monto)
 
-    await supabase.from('order_payments').insert({
-      order_id: selectedOrder.id,
+    const res = await applyAbonoAction({
+      orderId: selectedOrder.id,
       amount: monto,
       notes: abonoNota || 'Abono a crédito',
     })
 
-    await supabase
-      .from('orders')
-      .update({
-        pending_amount: nuevoPendiente,
-        credit_status: nuevoPendiente === 0 ? 'paid' : 'pending',
-      })
-      .eq('id', selectedOrder.id)
+    setSubmittingAbono(false)
 
-    toast(`Abono de ${money(monto)} aplicado a la factura #${selectedOrder.order_number || selectedOrder.id.slice(0, 6)}`)
+    if (!res.success) {
+      return toast(res.error || 'Error al aplicar abono', 'err')
+    }
+
+    toast(`Abono de ${money(monto)} aplicado a la factura #${res.orderNumber || selectedOrder.id.slice(0, 6)}`)
     setSelectedOrder(null)
     setAbonoMonto('')
     setAbonoNota('')
-    setSubmittingAbono(false)
     fetchCreditos()
   }
 
@@ -140,16 +151,15 @@ export default function CreditosPage() {
     if (!dateOrder || !newDueDate) return
 
     setUpdatingDate(true)
-    await supabase
-      .from('orders')
-      .update({
-        due_date: new Date(newDueDate).toISOString(),
-      })
-      .eq('id', dateOrder.id)
+    const res = await updateDueDateAction(dateOrder.id, newDueDate)
+    setUpdatingDate(false)
+
+    if (!res.success) {
+      return toast(res.error || 'Error al actualizar fecha', 'err')
+    }
 
     toast('Fecha de vencimiento actualizada')
     setDateOrder(null)
-    setUpdatingDate(false)
     fetchCreditos()
   }
 
@@ -314,7 +324,7 @@ export default function CreditosPage() {
                 type="button"
                 onClick={handleAbono}
                 disabled={submittingAbono}
-                className="rounded-full bg-army-700 px-5 py-2 text-xs font-semibold text-sand-50 shadow-md hover:bg-army-600"
+                className="btn-primary !px-5 !py-2 text-xs"
               >
                 {submittingAbono ? 'Guardando…' : 'Aplicar Abono'}
               </button>
@@ -377,7 +387,7 @@ export default function CreditosPage() {
                 type="button"
                 onClick={handleUpdateDate}
                 disabled={updatingDate}
-                className="rounded-full bg-army-700 px-5 py-2 text-xs font-semibold text-sand-50 shadow-md hover:bg-army-600"
+                className="btn-primary !px-5 !py-2 text-xs"
               >
                 {updatingDate ? 'Guardando…' : 'Guardar Nueva Fecha'}
               </button>
