@@ -143,63 +143,185 @@ export default function DashboardPage() {
   }
   const s = summary.data
 
+  const applyPreset = (preset: 'today' | '7d' | '30d' | 'month' | 'all') => {
+    const today = todayStr()
+    if (preset === 'today') {
+      setFrom(today)
+      setTo(today)
+    } else if (preset === '7d') {
+      setFrom(daysAgoStr(7))
+      setTo(today)
+    } else if (preset === '30d') {
+      setFrom(daysAgoStr(30))
+      setTo(today)
+    } else if (preset === 'month') {
+      const now = new Date()
+      const firstDay = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
+      setFrom(firstDay)
+      setTo(today)
+    } else if (preset === 'all') {
+      setFrom('')
+      setTo('')
+    }
+  }
+
+  const isToday = from === todayStr() && to === todayStr()
+  const is7d = from === daysAgoStr(7) && to === todayStr()
+  const is30d = from === daysAgoStr(30) && to === todayStr()
+  const now = new Date()
+  const firstOfMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
+  const isMonth = from === firstOfMonth && to === todayStr()
+  const isAll = !from && !to
+
   return (
     <>
       <PageTitle title="Dashboard" sub="Resumen global de ventas, pedidos y colaboradores" />
 
-      <div className="card mb-6 grid gap-3 p-4 sm:grid-cols-3 lg:grid-cols-6">
-        <label className="text-xs text-black/45">
-          Desde
-          <input type="date" className="field mt-1 !py-2" value={from} onChange={(e) => setFrom(e.target.value)} />
-        </label>
-        <label className="text-xs text-black/45">
-          Hasta
-          <input type="date" className="field mt-1 !py-2" value={to} onChange={(e) => setTo(e.target.value)} />
-        </label>
-        <label className="text-xs text-black/45">
-          Punto de venta
-          <select className="field mt-1 !py-2" value={store} onChange={(e) => setStore(e.target.value)}>
-            <option value="">Todos</option>
-            {stores.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-xs text-black/45">
-          Estado
-          <select className="field mt-1 !py-2" value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">Todos</option>
-            {STATUS_ORDER.map((x) => (
-              <option key={x} value={x}>
-                {STATUS_LABEL[x]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-xs text-black/45">
-          Empleado
-          <select className="field mt-1 !py-2" value={user} onChange={(e) => setUser(e.target.value)} disabled={!isManager}>
-            <option value="">Todos</option>
-            {(people.data ?? []).map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.full_name || x.email}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-xs text-black/45">
-          Cliente
-          <select className="field mt-1 !py-2" value={customer} onChange={(e) => setCustomer(e.target.value)}>
-            <option value="">Todos</option>
-            {(customers.data ?? []).map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
-              </option>
-            ))}
-          </select>
-        </label>
+      <div className="card mb-6 p-3.5 sm:p-4.5 space-y-3">
+        {/* Atajos rápidos de fecha en móvil y escritorio */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs scrollbar-none">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-sand-200/60 mr-1 shrink-0">
+            Período:
+          </span>
+          <button
+            type="button"
+            onClick={() => applyPreset('today')}
+            className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition ${
+              isToday
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+                : 'bg-white/[0.04] text-sand-200/70 hover:bg-white/[0.08] hover:text-white border border-white/10'
+            }`}
+          >
+            Hoy
+          </button>
+          <button
+            type="button"
+            onClick={() => applyPreset('7d')}
+            className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition ${
+              is7d
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+                : 'bg-white/[0.04] text-sand-200/70 hover:bg-white/[0.08] hover:text-white border border-white/10'
+            }`}
+          >
+            7 días
+          </button>
+          <button
+            type="button"
+            onClick={() => applyPreset('30d')}
+            className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition ${
+              is30d
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+                : 'bg-white/[0.04] text-sand-200/70 hover:bg-white/[0.08] hover:text-white border border-white/10'
+            }`}
+          >
+            30 días
+          </button>
+          <button
+            type="button"
+            onClick={() => applyPreset('month')}
+            className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition ${
+              isMonth
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+                : 'bg-white/[0.04] text-sand-200/70 hover:bg-white/[0.08] hover:text-white border border-white/10'
+            }`}
+          >
+            Este mes
+          </button>
+          <button
+            type="button"
+            onClick={() => applyPreset('all')}
+            className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition ${
+              isAll
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+                : 'bg-white/[0.04] text-sand-200/70 hover:bg-white/[0.08] hover:text-white border border-white/10'
+            }`}
+          >
+            Todo
+          </button>
+        </div>
+
+        {/* Cuadrícula de filtros adaptada: 2 columnas en móvil, 3 en tablet, 6 en desktop */}
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+          <label className="text-[11px] font-semibold uppercase tracking-wider text-sand-200/75">
+            Desde
+            <input
+              type="date"
+              className="field mt-1 !h-10 !py-1.5 px-2.5 text-xs sm:text-sm font-medium w-full text-center sm:text-left"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+            />
+          </label>
+          <label className="text-[11px] font-semibold uppercase tracking-wider text-sand-200/75">
+            Hasta
+            <input
+              type="date"
+              className="field mt-1 !h-10 !py-1.5 px-2.5 text-xs sm:text-sm font-medium w-full text-center sm:text-left"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+            />
+          </label>
+          <label className="text-[11px] font-semibold uppercase tracking-wider text-sand-200/75">
+            Punto de venta
+            <select
+              className="field mt-1 !h-10 !py-1.5 px-2.5 text-xs sm:text-sm font-medium w-full truncate"
+              value={store}
+              onChange={(e) => setStore(e.target.value)}
+            >
+              <option value="">Todos</option>
+              {stores.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[11px] font-semibold uppercase tracking-wider text-sand-200/75">
+            Estado
+            <select
+              className="field mt-1 !h-10 !py-1.5 px-2.5 text-xs sm:text-sm font-medium w-full truncate"
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+            >
+              <option value="">Todos</option>
+              {STATUS_ORDER.map((x) => (
+                <option key={x} value={x}>
+                  {STATUS_LABEL[x]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[11px] font-semibold uppercase tracking-wider text-sand-200/75">
+            Empleado
+            <select
+              className="field mt-1 !h-10 !py-1.5 px-2.5 text-xs sm:text-sm font-medium w-full truncate"
+              value={user}
+              onChange={(e) => setUser(e.target.value)}
+              disabled={!isManager}
+            >
+              <option value="">Todos</option>
+              {(people.data ?? []).map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.full_name || x.email}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[11px] font-semibold uppercase tracking-wider text-sand-200/75">
+            Cliente
+            <select
+              className="field mt-1 !h-10 !py-1.5 px-2.5 text-xs sm:text-sm font-medium w-full truncate"
+              value={customer}
+              onChange={(e) => setCustomer(e.target.value)}
+            >
+              <option value="">Todos</option>
+              {(customers.data ?? []).map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
 
       {summary.loading && !s ? (
