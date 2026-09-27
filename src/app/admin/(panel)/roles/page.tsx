@@ -6,6 +6,7 @@ import { Badge, Field, LiquidCard, Loading, Modal, PageTitle, td, th } from '@/c
 import { rows, run, useLoad } from '@/components/admin/hooks'
 import { Check, Edit2, Plus, Shield, Trash2, X } from 'lucide-react'
 import type { CustomRole, RolePermission } from '@/lib/types'
+import { saveRoleAction, togglePermissionAction, toggleSensitivePermissionAction, deleteRoleAction } from '@/actions/roles'
 
 const MODULES = [
   { key: 'sales', label: 'Ventas & POS' },
@@ -55,54 +56,25 @@ export default function RolesPage() {
 
   async function handleSaveRole(e: React.FormEvent) {
     e.preventDefault()
-    if (!roleName.trim()) return toast('El nombre del rol es obligatorio', 'err')
+    if (!roleName.trim()) return toast('Escribe el nombre del rol antes de guardar (Ej: Supervisor, Contador)', 'err')
 
     try {
-      if (selectedRole && !selectedRole.is_system) {
-        await run(
-          supabase
-            .from('roles')
-            .update({
-              name: roleName.trim(),
-              description: roleDesc.trim() || null,
-            })
-            .eq('id', selectedRole.id),
-        )
-        toast('Rol actualizado con éxito')
-      } else {
-        const { data: newR, error } = await supabase
-          .from('roles')
-          .insert({
-            company_id: companyId,
-            name: roleName.trim(),
-            description: roleDesc.trim() || null,
-            is_system: false,
-          })
-          .select()
-          .single()
+      const res = await saveRoleAction({
+        roleId: selectedRole && !selectedRole.is_system ? selectedRole.id : null,
+        companyId,
+        name: roleName.trim(),
+        description: roleDesc.trim() || null,
+      })
 
-        if (error) throw error
-
-        // Inicializar permisos por defecto para el nuevo rol
-        const defaultPerms = MODULES.map((m) => ({
-          role_id: newR.id,
-          module: m.key,
-          can_view: true,
-          can_create: false,
-          can_edit: false,
-          can_delete: false,
-          can_approve: false,
-          can_export: false,
-        }))
-
-        await supabase.from('role_permissions').insert(defaultPerms)
-        toast('Nuevo rol creado con éxito')
-        if (newR) setSelectedRole(newR as CustomRole)
+      if (!res.success) {
+        return toast(res.error || 'Error al guardar el rol', 'err')
       }
 
+      toast(selectedRole && !selectedRole.is_system ? 'Rol actualizado con éxito' : 'Nuevo rol creado con éxito')
       setIsModalOpen(false)
       setRoleName('')
       setRoleDesc('')
+      if (res.role) setSelectedRole(res.role as CustomRole)
       data.reload()
     } catch (err: any) {
       toast(err?.message || 'Error al guardar el rol', 'err')
@@ -116,27 +88,14 @@ export default function RolesPage() {
     currentVal: boolean,
   ) {
     try {
-      const existing = (activeRole?.permissions ?? []).find((p) => p.module === moduleKey)
-      if (existing) {
-        await run(
-          supabase
-            .from('role_permissions')
-            .update({ [actionKey]: !currentVal })
-            .eq('id', existing.id),
-        )
-      } else {
-        await run(
-          supabase.from('role_permissions').insert({
-            role_id: roleId,
-            module: moduleKey,
-            can_view: actionKey === 'can_view' ? true : false,
-            can_create: actionKey === 'can_create' ? true : false,
-            can_edit: actionKey === 'can_edit' ? true : false,
-            can_delete: actionKey === 'can_delete' ? true : false,
-            can_approve: actionKey === 'can_approve' ? true : false,
-            can_export: actionKey === 'can_export' ? true : false,
-          }),
-        )
+      const res = await togglePermissionAction({
+        roleId,
+        moduleKey,
+        actionKey,
+        newValue: !currentVal,
+      })
+      if (!res.success) {
+        return toast(res.error || 'Error al actualizar permiso', 'err')
       }
       toast('Permiso actualizado')
       data.reload()
@@ -151,26 +110,13 @@ export default function RolesPage() {
     currentVal: boolean,
   ) {
     try {
-      // Aplicar bandera sobre el módulo 'financials' o 'sales'
-      const targetModule = flag === 'view_cash' ? 'cash' : 'financials'
-      const existing = (activeRole?.permissions ?? []).find((p) => p.module === targetModule)
-
-      if (existing) {
-        await run(
-          supabase
-            .from('role_permissions')
-            .update({ [flag]: !currentVal })
-            .eq('id', existing.id),
-        )
-      } else {
-        await run(
-          supabase.from('role_permissions').insert({
-            role_id: roleId,
-            module: targetModule,
-            can_view: true,
-            [flag]: !currentVal,
-          }),
-        )
+      const res = await toggleSensitivePermissionAction({
+        roleId,
+        flag,
+        newValue: !currentVal,
+      })
+      if (!res.success) {
+        return toast(res.error || 'Error al actualizar restricción', 'err')
       }
       toast('Restricción sensible actualizada')
       data.reload()
@@ -184,7 +130,10 @@ export default function RolesPage() {
     if (!confirm(`¿Deseas eliminar el rol "${role.name}"? Los usuarios asociados perderán estos permisos.`)) return
 
     try {
-      await run(supabase.from('roles').delete().eq('id', role.id))
+      const res = await deleteRoleAction(role.id)
+      if (!res.success) {
+        return toast(res.error || 'Error al eliminar rol', 'err')
+      }
       toast('Rol eliminado')
       setSelectedRole(null)
       data.reload()
@@ -399,7 +348,7 @@ export default function RolesPage() {
               <button
                 type="button"
                 onClick={handleSaveRole}
-                className="rounded-full bg-army-700 px-5 py-2 text-xs font-semibold text-sand-50 shadow-md hover:bg-army-600"
+                className="btn-primary !px-5 !py-2 text-xs"
               >
                 Guardar Rol
               </button>
@@ -407,24 +356,24 @@ export default function RolesPage() {
           }
         >
           <form onSubmit={handleSaveRole} className="space-y-4">
-            <Field label="Nombre del Rol (Ej: Supervisor de ventas, Contador)">
+            <Field label="Nombre del Rol (Ej: Supervisor de ventas, Contador) *">
               <input
                 type="text"
                 required
                 value={roleName}
                 onChange={(e) => setRoleName(e.target.value)}
-                placeholder="Nombre descriptivo del rol"
-                className="field !border-white/10 !bg-white/5 !text-sand-50 placeholder:text-sand-200/30"
+                placeholder="Escribe el nombre del rol aquí..."
+                className="field !h-11 !text-sm !border-white/15 !bg-white/[0.06] !text-white placeholder:text-sand-200/40"
               />
             </Field>
 
-            <Field label="Descripción de funciones">
+            <Field label="Descripción de funciones (opcional)">
               <textarea
                 rows={3}
                 value={roleDesc}
                 onChange={(e) => setRoleDesc(e.target.value)}
-                placeholder="Describe el alcance de este rol..."
-                className="field !border-white/10 !bg-white/5 !text-sand-50 placeholder:text-sand-200/30"
+                placeholder="Describe el alcance o responsabilidades de este rol..."
+                className="field !text-sm !border-white/15 !bg-white/[0.06] !text-white placeholder:text-sand-200/40"
               />
             </Field>
           </form>
