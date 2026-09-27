@@ -303,17 +303,17 @@ export default function VentaPage() {
         {/* COLUMNA IZQUIERDA: PRODUCTOS */}
         <div>
           {mainTab === 'expense' && (
-            <div className="mb-4 flex items-center justify-between rounded-2xl border border-rose-300 bg-rose-50/80 p-3.5 text-xs text-rose-950 animate-sheet-in">
+            <div className="mb-4 flex items-center justify-between rounded-2xl border border-rose-500/30 bg-rose-950/40 backdrop-blur-md p-3.5 text-xs text-rose-200 animate-sheet-in shadow-[0_0_20px_rgba(244,63,94,0.12)]">
               <div className="flex items-center gap-2">
-                <TrendingDown size={16} className="text-rose-700 shrink-0" />
+                <TrendingDown size={16} className="text-rose-400 shrink-0" />
                 <span>
-                  <strong>Módulo de Gastos activo:</strong> Completa el formulario a la derecha para asentar la salida de dinero de tu caja o cuenta.
+                  <strong className="text-rose-100">Módulo de Gastos activo:</strong> Completa el formulario a la derecha para asentar la salida de dinero de tu caja o cuenta.
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setMainTab('sale')}
-                className="ml-3 shrink-0 rounded-lg bg-rose-200/80 px-2.5 py-1 font-semibold text-rose-950 hover:bg-rose-300 transition"
+                className="ml-3 shrink-0 rounded-lg bg-rose-500/20 text-rose-200 hover:text-white hover:bg-rose-500/30 border border-rose-500/30 px-2.5 py-1 font-semibold transition"
               >
                 Ir a Ventas
               </button>
@@ -437,11 +437,11 @@ export default function VentaPage() {
           {mainTab === 'expense' ? (
             /* ================= MODO REGISTRAR GASTO ================= */
             <div className="space-y-4 animate-sheet-in">
-              <div className="border-b border-black/10 pb-3">
-                <h2 className="font-display text-2xl font-semibold flex items-center gap-2 text-rose-950">
-                  <TrendingDown size={20} className="text-rose-600" /> Registrar Gasto
+              <div className="border-b border-white/10 pb-3">
+                <h2 className="font-display text-2xl font-semibold flex items-center gap-2 text-rose-200">
+                  <TrendingDown size={20} className="text-rose-400" /> Registrar Gasto
                 </h2>
-                <p className="text-xs text-black/50">Salida de dinero de caja o cuentas del negocio</p>
+                <p className="text-xs text-sand-200/60">Salida de dinero de caja o cuentas del negocio</p>
               </div>
 
               <Field label="Concepto / Motivo del gasto (obligatorio)">
@@ -471,7 +471,7 @@ export default function VentaPage() {
 
               <Field label="Monto del Gasto (RD$)">
                 <input
-                  className="field font-mono font-semibold text-lg text-rose-950 !py-2.5"
+                  className="field font-mono font-semibold text-lg text-rose-300 focus:text-white !py-2.5"
                   type="number"
                   min="0"
                   step="1"
@@ -521,27 +521,27 @@ export default function VentaPage() {
               </Field>
 
               {/* Resumen del Egreso */}
-              <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-4 space-y-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-rose-900 flex items-center gap-1.5">
-                  <span className="inline-block h-2 w-2 rounded-full bg-rose-600" />
+              <div className="rounded-2xl border border-rose-500/30 bg-rose-950/30 backdrop-blur-md p-4 space-y-1.5 shadow-[0_0_20px_rgba(244,63,94,0.12)]">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+                  <span className="inline-block h-2 w-2 rounded-full bg-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.6)]" />
                   Total Egreso a Registrar
                 </span>
-                <p className="font-display text-3xl font-bold text-rose-950 tabular-nums">
+                <p className="font-display text-3xl font-bold text-rose-100 tabular-nums">
                   {money(Number(expenseAmount) || 0)}
                 </p>
-                <p className="text-[11px] text-rose-800/80">
+                <p className="text-[11px] text-rose-300/70">
                   Punto de venta: {storeName || 'Online'} · Pago: {expensePay}
                 </p>
               </div>
 
               <button
                 type="button"
-                className="btn-primary w-full !py-3.5 !bg-rose-800 hover:!bg-rose-900 text-white font-semibold flex items-center justify-center gap-2 shadow-sm transition active:scale-[0.98]"
+                className="w-full !py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all duration-200 active:scale-[0.98] bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 hover:text-white border border-rose-500/40 hover:border-rose-500/60 shadow-[0_0_20px_rgba(244,63,94,0.25)] disabled:opacity-35 disabled:pointer-events-none disabled:shadow-none"
                 disabled={busy || (Number(expenseAmount) || 0) <= 0 || !expenseConcept.trim()}
                 onClick={handleRegisterExpense}
               >
-                <TrendingDown size={16} />
-                {busy ? 'Registrando gasto…' : 'Registrar Gasto'}
+                <TrendingDown size={17} className="text-rose-300" />
+                <span>{busy ? 'Registrando gasto…' : 'Registrar Gasto'}</span>
               </button>
             </div>
           ) : mode === 'pos' ? (
