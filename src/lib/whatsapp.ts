@@ -57,3 +57,47 @@ export function buildOrderMessage(o: OrderMessageInput): string {
   if (o.notes?.trim()) out.push(`Notas: ${o.notes.trim()}`)
   return out.join('\n')
 }
+
+export interface QuotationMessageInput {
+  business: string
+  orderNumber?: number | string
+  lines: { name: string; quantity: number; unit_price: number; line_total: number }[]
+  subtotal: number
+  discountAmount?: number
+  total: number
+  customerName: string
+  customerPhone?: string
+  notes?: string
+}
+
+export function buildQuotationMessage(q: QuotationMessageInput): string {
+  const out: string[] = []
+  out.push(`*COTIZACIÓN DE PRECIOS — ${q.business.toUpperCase()}*`)
+  if (q.orderNumber) out.push(`No. #${q.orderNumber}`)
+  out.push(`Fecha: ${new Date().toLocaleDateString('es-DO')}`)
+  out.push('')
+  out.push(`Cliente: ${q.customerName}`)
+  if (q.customerPhone) out.push(`Teléfono: ${q.customerPhone}`)
+  out.push('')
+  out.push('*DETALLE DE PRODUCTOS:*')
+  for (const l of q.lines) {
+    out.push(`• ${l.name} x${l.quantity} — ${money(l.line_total)}`)
+  }
+  out.push('')
+  out.push(`Subtotal: ${money(q.subtotal)}`)
+  if (q.discountAmount && q.discountAmount > 0) {
+    out.push(`Descuento aplicado: -${money(q.discountAmount)}`)
+  }
+  out.push(`*TOTAL COTIZADO: ${money(q.total)}*`)
+  out.push('')
+  out.push('⚠️ *Nota importante:*')
+  out.push('• Los precios pueden variar.')
+  out.push('• Cotización válida por una semana (7 días a partir de la fecha de emisión).')
+  if (q.notes?.trim()) {
+    out.push('')
+    out.push(`Notas adicionales: ${q.notes.trim()}`)
+  }
+  out.push('')
+  out.push('¡Gracias por cotizar con nosotros!')
+  return out.join('\n')
+}

@@ -12,6 +12,7 @@ export interface ReceiptPayload {
   date: string
   time: string
   customerName?: string
+  customerPhone?: string
   customerCode?: string
   items: ReceiptItem[]
   subtotal: number
@@ -19,6 +20,8 @@ export interface ReceiptPayload {
   shipping?: number
   total: number
   paymentMethod?: string
+  isQuotation?: boolean
+  validityNote?: string
 }
 
 function escapeHtml(str: unknown): string {
@@ -74,7 +77,7 @@ export function printReceipt(data: ReceiptPayload) {
     <html>
       <head>
         <meta charset="utf-8" />
-        <title>Factura #${escapeHtml(data.orderNumber || '')} - ${escapeHtml(data.businessName)}</title>
+        <title>${data.isQuotation ? 'Cotización' : 'Factura'} #${escapeHtml(data.orderNumber || '')} - ${escapeHtml(data.businessName)}</title>
         <style>
           @page {
             /* 58mm estandar para mini impresoras termicas POS. Si la impresora es de 80mm se autoajusta */
@@ -137,19 +140,23 @@ export function printReceipt(data: ReceiptPayload) {
             <div style="font-size: 14px; font-weight: 900; letter-spacing: 0.5px; text-transform: uppercase;">
               ${escapeHtml(data.businessName)}
             </div>
-            ${data.orderNumber 
+            ${data.isQuotation
+              ? `<div style="font-size: 12px; margin-top: 2px; font-weight: 900; letter-spacing: 0.5px;">COTIZACIÓN ${data.orderNumber ? `#${escapeHtml(data.orderNumber)}` : ''}</div>
+                 <div style="font-size: 8.5px; color: #555; text-transform: uppercase; margin-top: 1px;">Presupuesto de precios · Sin reserva de inventario</div>`
+              : data.orderNumber 
               ? `<div style="font-size: 11px; margin-top: 2px; font-weight: 700;">FACTURA #${escapeHtml(data.orderNumber)}</div>` 
               : '<div style="font-size: 10px; margin-top: 2px; font-weight: 700;">COMPROBANTE DE VENTA</div>'}
           </div>
 
           <div class="divider"></div>
 
-          <!-- DATOS DE LA VENTA -->
+          <!-- DATOS DE LA VENTA / COTIZACIÓN -->
           <div style="font-size: 10px;">
             <div><span class="bold">Fecha:</span> ${escapeHtml(data.date)} <span class="bold" style="margin-left: 4px;">Hora:</span> ${escapeHtml(data.time)}</div>
-            <div><span class="bold">Cliente:</span> ${escapeHtml(data.customerName || 'Consumidor Final')}</div>
+            <div><span class="bold">Cliente:</span> ${escapeHtml(data.customerName || (data.isQuotation ? 'Cliente' : 'Consumidor Final'))}</div>
+            ${data.customerPhone ? `<div><span class="bold">Teléfono:</span> ${escapeHtml(data.customerPhone)}</div>` : ''}
             ${data.customerCode ? `<div><span class="bold">Código/ID:</span> ${escapeHtml(data.customerCode)}</div>` : ''}
-            ${data.paymentMethod ? `<div><span class="bold">Pago:</span> ${escapeHtml(data.paymentMethod.toUpperCase())}</div>` : ''}
+            ${data.paymentMethod && !data.isQuotation ? `<div><span class="bold">Pago:</span> ${escapeHtml(data.paymentMethod.toUpperCase())}</div>` : ''}
           </div>
 
           <div class="divider"></div>
@@ -181,7 +188,7 @@ export function printReceipt(data: ReceiptPayload) {
               ${discountHtml}
               ${shippingHtml}
               <tr style="font-size: 12.5px;">
-                <td style="padding: 4px 0 2px 0; font-weight: 900;">TOTAL:</td>
+                <td style="padding: 4px 0 2px 0; font-weight: 900;">${data.isQuotation ? 'TOTAL COTIZADO:' : 'TOTAL:'}</td>
                 <td style="padding: 4px 0 2px 0; text-align: right; font-weight: 900;">
                   RD$${Number(data.total).toLocaleString('es-DO', { minimumFractionDigits: 2 })}
                 </td>
@@ -192,10 +199,27 @@ export function printReceipt(data: ReceiptPayload) {
           <div class="double-divider"></div>
 
           <!-- PIE DE PAGINA -->
-          <div class="text-center" style="margin-top: 8px; margin-bottom: 2px;">
-            <div style="font-size: 11px; font-weight: 700;">¡Gracias por su compra!</div>
-            <div style="font-size: 9px; margin-top: 2px; color: #444;">Vuelva pronto</div>
-          </div>
+          ${data.isQuotation
+            ? `
+              <div class="text-center" style="margin-top: 8px; margin-bottom: 2px; padding: 0 1mm;">
+                <div style="font-size: 10px; font-weight: 800; text-transform: uppercase; color: #000; letter-spacing: 0.2px;">
+                  Los precios pueden variar
+                </div>
+                <div style="font-size: 9.5px; margin-top: 2px; font-weight: 700; color: #111;">
+                  Cotización válida por una semana (7 días)
+                </div>
+                <div style="font-size: 8.5px; margin-top: 5px; color: #444;">
+                  Gracias por cotizar con ${escapeHtml(data.businessName)}
+                </div>
+              </div>
+            `
+            : `
+              <div class="text-center" style="margin-top: 8px; margin-bottom: 2px;">
+                <div style="font-size: 11px; font-weight: 700;">¡Gracias por su compra!</div>
+                <div style="font-size: 9px; margin-top: 2px; color: #444;">Vuelva pronto</div>
+              </div>
+            `
+          }
         </div>
 
         <script>

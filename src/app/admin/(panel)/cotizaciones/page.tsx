@@ -1,0 +1,918 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import Link from 'next/link'
+import {
+  Calendar,
+  Check,
+  ClipboardList,
+  Clock,
+  Copy,
+  FileText,
+  MessageCircle,
+  Minus,
+  Plus,
+  Printer,
+  Search,
+  Share2,
+  Trash2,
+  User,
+  X,
+  Zap,
+} from 'lucide-react'
+import { useAdmin } from '@/components/admin/AdminContext'
+import { Badge, Field, Loading, Modal, PageTitle, th, td } from '@/components/admin/ui'
+import { rows, useLoad } from '@/components/admin/hooks'
+import { fmtDate, money, waLink } from '@/lib/format'
+import { printReceipt } from '@/lib/receipt'
+import { buildQuotationMessage } from '@/lib/whatsapp'
+import { createQuotationOrder, type QuotationItemInput } from '@/actions/sales'
+
+interface ProductCatalogItem {
+  id: string
+  name: string
+  sku: string
+  brand: string | null
+  price: number
+}
+
+interface SavedQuotationOrder {
+  id: string
+  order_number: number
+  customer_name: string
+  customer_phone: string | null
+  total: number
+  subtotal: number
+  discount_amount: number
+  created_at: string
+  notes: string | null
+  order_items?: {
+    id: string
+    product_name: string
+    sku: string | null
+    quantity: number
+    unit_price: number
+  }[]
+}
+
+export default function CotizacionesPage() {
+  const { supabase, storeId, myStores, company, toast } = useAdmin()
+
+  // Pestaña activa: 'create' (Nueva cotización) o 'history' (Historial y movimientos)
+  const [tab, setTab] = useState<'create' | 'history'>('create')
+
+  // Búsqueda y catálogo
+  const [q, setQ] = useState('')
+  const [cart, setCart] = useState<Record<string, { item: QuotationItemInput; qty: number }>>({})
+
+  // Artículo manual / personalizado
+  const [showCustomItem, setShowCustomItem] = useState(false)
+  const [customName, setCustomName] = useState('')
+  const [customPrice, setCustomPrice] = useState('')
+  const [customQty, setCustomQty] = useState('1')
+
+  // Datos del cliente para la cotización
+  const [customerId, setCustomerId] = useState('')
+  const [customerName, setCustomerName] = useState('')
+  const [customerPhone, setCustomerPhone] = useState('')
+  const [discount, setDiscount] = useState('0')
+  const [notes, setNotes] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  // Cotización activa para ver/imprimir/compartir en el modal
+  const [activeQuotation, setActiveQuotation] = useState<{
+    orderNumber: number | string
+    date: string
+    time: string
+    customerName: string
+    customerPhone?: string
+    items: { name: string; sku?: string; qty: number; price: number; total: number }[]
+    subtotal: number
+    discount: number
+    total: number
+    notes?: string
+  } | null>(null)
+
+  const [copied, setCopied] = useState(false)
+
+  // Cargar catálogo de productos y clientes
+  const products = useLoad(async () => {
+    return rows<ProductCatalogItem>(
+      supabase.from('products').select('id,name,sku,brand,price').eq('active', true).order('name'),
+    )
+  }, [])
+
+  const customers = useLoad(() => {
+    return rows<{ id: string; name: string; phone: string | null }>(
+      supabase.from('customers').select('id,name,phone').eq('active', true).order('name'),
+    )
+  }, [])
+
+  // Cargar historial de cotizaciones guardadas en orders
+  const quotationOrders = useLoad(async () => {
+    let query = supabase
+      .from('orders')
+      .select('id, order_number, customer_name, customer_phone, total, subtotal, discount_amount, created_at, notes, order_items(id, product_name, sku, quantity, unit_price)')
+      .ilike('notes', '%[COTIZACION%')
+      .order('created_at', { ascending: false })
+
+    if (storeId) query = query.eq('store_id', storeId)
+    return rows<SavedQuotationOrder>(query)
+  }, [storeId, tab])
+
+  // Filtrado de productos en catálogo
+  const filteredProducts = (products.data ?? []).filter((p) => {
+    const term = q.trim().toLowerCase()
+    return !term || p.name.toLowerCase().includes(term) || p.sku.toLowerCase().includes(term) || (p.brand ?? '').toLowerCase().includes(term)
+  })
+
+  // Funciones del carrito de cotización
+  function addItem(p: ProductCatalogItem) {
+    setCart((prev) => {
+      const existing = prev[p.id]
+      const qty = (existing?.qty ?? 0) + 1
+      return {
+        ...prev,
+        [p.id]: {
+          item: {
+            productId: p.id,
+            name: p.name,
+            sku: p.sku || undefined,
+            price: Number(p.price) || 0,
+            quantity: qty,
+          },
+          qty,
+        },
+      }
+    })
+  }
+
+  function addCustomItem() {
+    const name = customName.trim()
+    const price = Number(customPrice) || 0
+    const qty = Math.max(1, Number(customQty) || 1)
+
+    if (!name) return toast('Ingresa el nombre del producto o servicio', 'err')
+    if (price <= 0) return toast('El precio unitario debe ser mayor a 0', 'err')
+
+    const fakeId = `custom_${Date.now()}`
+    setCart((prev) => ({
+      ...prev,
+      [fakeId]: {
+        item: {
+          productId: null,
+          name,
+          sku: 'PERSONALIZADO',
+          price,
+          quantity: qty,
+        },
+        qty,
+      },
+    }))
+
+    setCustomName('')
+    setCustomPrice('')
+    setCustomQty('1')
+    setShowCustomItem(false)
+    toast('Artículo añadido a la cotización')
+  }
+
+  function updateQty(id: string, delta: number) {
+    setCart((prev) => {
+      const cur = prev[id]
+      if (!cur) return prev
+      const newQty = cur.qty + delta
+      if (newQty <= 0) {
+        const { [id]: _, ...rest } = prev
+        return rest
+      }
+      return {
+        ...prev,
+        [id]: {
+          item: { ...cur.item, quantity: newQty },
+          qty: newQty,
+        },
+      }
+    })
+  }
+
+  function removeItem(id: string) {
+    setCart((prev) => {
+      const { [id]: _, ...rest } = prev
+      return rest
+    })
+  }
+
+  function clearQuote() {
+    setCart({})
+    setDiscount('0')
+    setNotes('')
+    setCustomerId('')
+    setCustomerName('')
+    setCustomerPhone('')
+  }
+
+  // Cálculos en tiempo real
+  const cartList = Object.values(cart)
+  const subtotal = useMemo(() => {
+    return cartList.reduce((acc, c) => acc + c.item.price * c.qty, 0)
+  }, [cartList])
+
+  const discountNum = Math.max(0, Number(discount) || 0)
+  const total = Math.max(0, subtotal - discountNum)
+
+  // Crear la cotización formalmente sin afectar stock
+  async function handleGenerateQuote() {
+    if (!storeId) return toast('Selecciona un punto de venta arriba', 'err')
+    if (cartList.length === 0) return toast('Agrega al menos un producto a la cotización', 'err')
+
+    const finalClientName = customerName.trim() || 'Cliente'
+    const finalClientPhone = customerPhone.trim()
+
+    setBusy(true)
+    try {
+      const itemsPayload: QuotationItemInput[] = cartList.map((c) => ({
+        productId: c.item.productId || null,
+        name: c.item.name,
+        sku: c.item.sku || null,
+        price: c.item.price,
+        quantity: c.qty,
+      }))
+
+      const res = await createQuotationOrder({
+        storeId,
+        customerId: customerId || null,
+        customerName: finalClientName,
+        customerPhone: finalClientPhone || null,
+        items: itemsPayload,
+        discountAmount: discountNum,
+        notes: notes.trim() || null,
+      })
+
+      if (!res.success || !res.quotation) {
+        setBusy(false)
+        return toast(res.error || 'Error al generar la cotización', 'err')
+      }
+
+      toast(`¡Cotización #${res.quotation.order_number} generada con éxito!`)
+
+      const now = new Date()
+      const dStr = now.toLocaleDateString('es-DO', { day: '2-digit', month: '2-digit', year: 'numeric' })
+      const tStr = now.toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' })
+
+      setActiveQuotation({
+        orderNumber: res.quotation.order_number,
+        date: dStr,
+        time: tStr,
+        customerName: finalClientName,
+        customerPhone: finalClientPhone,
+        items: itemsPayload.map((it) => ({
+          name: it.name,
+          sku: it.sku || undefined,
+          qty: it.quantity,
+          price: it.price,
+          total: it.price * it.quantity,
+        })),
+        subtotal,
+        discount: discountNum,
+        total,
+        notes: notes.trim() || undefined,
+      })
+
+      clearQuote()
+      quotationOrders.reload()
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e)
+      toast(msg, 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Abrir cotización pasada desde el historial
+  function openHistoricalQuote(order: SavedQuotationOrder) {
+    const d = new Date(order.created_at)
+    const dStr = d.toLocaleDateString('es-DO', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    const tStr = d.toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' })
+
+    const items = (order.order_items ?? []).map((it) => ({
+      name: it.product_name,
+      sku: it.sku || undefined,
+      qty: it.quantity,
+      price: Number(it.unit_price) || 0,
+      total: (Number(it.unit_price) || 0) * it.quantity,
+    }))
+
+    setActiveQuotation({
+      orderNumber: order.order_number,
+      date: dStr,
+      time: tStr,
+      customerName: order.customer_name,
+      customerPhone: order.customer_phone || undefined,
+      items,
+      subtotal: Number(order.subtotal || order.total),
+      discount: Number(order.discount_amount || 0),
+      total: Number(order.total),
+      notes: order.notes?.replace(/\[COTIZACION:[^\]]+\]/g, '').replace(/\[COTIZACIÓN\][^·]+/g, '').replace(/^·\s*|\s*·$/g, '').trim() || undefined,
+    })
+  }
+
+  // Imprimir comprobante / factura de cotización
+  function handlePrintQuotation() {
+    if (!activeQuotation) return
+    printReceipt({
+      businessName: company?.name || 'Infinite Smells',
+      orderNumber: activeQuotation.orderNumber,
+      date: activeQuotation.date,
+      time: activeQuotation.time,
+      customerName: activeQuotation.customerName,
+      customerPhone: activeQuotation.customerPhone,
+      items: activeQuotation.items,
+      subtotal: activeQuotation.subtotal,
+      discount: activeQuotation.discount,
+      total: activeQuotation.total,
+      isQuotation: true,
+    })
+  }
+
+  // Copiar cotización como texto
+  function handleCopyText() {
+    if (!activeQuotation) return
+    const text = buildQuotationMessage({
+      business: company?.name || 'Infinite Smells',
+      orderNumber: activeQuotation.orderNumber,
+      lines: activeQuotation.items.map((i) => ({
+        name: i.name,
+        quantity: i.qty,
+        unit_price: i.price,
+        line_total: i.total,
+      })),
+      subtotal: activeQuotation.subtotal,
+      discountAmount: activeQuotation.discount,
+      total: activeQuotation.total,
+      customerName: activeQuotation.customerName,
+      customerPhone: activeQuotation.customerPhone,
+      notes: activeQuotation.notes,
+    })
+
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text)
+      setCopied(true)
+      toast('Cotización copiada al portapapeles')
+      setTimeout(() => setCopied(false), 2500)
+    }
+  }
+
+  // Enlace directo de WhatsApp
+  const whatsappShareLink = useMemo(() => {
+    if (!activeQuotation) return ''
+    const text = buildQuotationMessage({
+      business: company?.name || 'Infinite Smells',
+      orderNumber: activeQuotation.orderNumber,
+      lines: activeQuotation.items.map((i) => ({
+        name: i.name,
+        quantity: i.qty,
+        unit_price: i.price,
+        line_total: i.total,
+      })),
+      subtotal: activeQuotation.subtotal,
+      discountAmount: activeQuotation.discount,
+      total: activeQuotation.total,
+      customerName: activeQuotation.customerName,
+      customerPhone: activeQuotation.customerPhone,
+      notes: activeQuotation.notes,
+    })
+
+    const phone = activeQuotation.customerPhone ? activeQuotation.customerPhone.trim() : ''
+    return phone ? waLink(phone, text) : `https://wa.me/?text=${encodeURIComponent(text)}`
+  }, [activeQuotation, company?.name])
+
+  const storeName = myStores.find((s) => s.id === storeId)?.name
+
+  return (
+    <>
+      <PageTitle
+        title="Cotizaciones"
+        sub={storeName ? `Punto de venta: ${storeName} · Presupuestos de precios sin reservar inventario` : 'Selecciona una sucursal para operar'}
+      />
+
+      {/* SELECTOR DE PESTAÑAS: NUEVA COTIZACIÓN VS HISTORIAL */}
+      <div className="mb-6 flex items-center justify-between border-b border-white/10 pb-4">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTab('create')}
+            className={`rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-semibold transition ${
+              tab === 'create'
+                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm'
+                : 'text-sand-200/60 hover:text-sand-100 hover:bg-white/[0.04]'
+            }`}
+          >
+            + Nueva Cotización
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('history')}
+            className={`rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-semibold transition ${
+              tab === 'history'
+                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm'
+                : 'text-sand-200/60 hover:text-sand-100 hover:bg-white/[0.04]'
+            }`}
+          >
+            Historial & Movimientos ({quotationOrders.data?.length ?? 0})
+          </button>
+        </div>
+
+        <span className="hidden sm:inline-block text-[11px] font-medium text-sand-200/50">
+          ℹ️ Válido por 7 días · No afecta stock
+        </span>
+      </div>
+
+      {tab === 'create' ? (
+        /* ================= VISTA CREAR COTIZACIÓN ================= */
+        <div className="grid gap-6 lg:grid-cols-[1fr_380px] lg:items-start animate-fade-in">
+          {/* COLUMNA IZQUIERDA: BUSCADOR & CATÁLOGO */}
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <div className="relative flex-1">
+                <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sand-200/40" />
+                <input
+                  className="field !pl-10 text-sm"
+                  placeholder="Buscar fragancia por nombre, marca o SKU…"
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCustomItem(true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-xs font-semibold text-sand-100 hover:bg-white/[0.08] transition shrink-0"
+              >
+                <Plus size={14} className="text-amber-400" />
+                <span>Artículo Manual</span>
+              </button>
+            </div>
+
+            {/* Cuadrícula de Productos */}
+            {products.loading && !products.data ? (
+              <Loading error={products.error} />
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 max-h-[580px] overflow-y-auto pr-1">
+                {filteredProducts.map((p) => {
+                  const inCart = cart[p.id]
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => addItem(p)}
+                      className={`card p-4 text-left transition hover:-translate-y-0.5 hover:shadow-lift active:scale-[0.98] ${
+                        inCart ? 'ring-2 ring-amber-400/60 bg-amber-950/20' : ''
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="font-semibold text-sand-50 leading-snug">{p.name}</p>
+                        {inCart && (
+                          <span className="shrink-0 rounded-full bg-amber-500/20 border border-amber-500/40 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                            x{inCart.qty}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-sand-200/60 mt-0.5 font-medium">{p.brand ?? p.sku}</p>
+                      <div className="mt-3 flex items-center justify-between">
+                        <span className="font-display text-xl font-bold tracking-tight text-emerald-400 tabular-nums">
+                          {money(p.price)}
+                        </span>
+                        <span className="text-[11px] font-semibold text-amber-300/80 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">
+                          + Agregar
+                        </span>
+                      </div>
+                    </button>
+                  )
+                })}
+                {filteredProducts.length === 0 && (
+                  <p className="col-span-full py-12 text-center text-sm text-sand-200/40">
+                    No se encontraron productos con ese término
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* COLUMNA DERECHA: ASIDE DE COTIZACIÓN */}
+          <aside className="card space-y-4 p-5 lg:sticky lg:top-24">
+            <div className="border-b border-white/10 pb-3 flex items-center justify-between">
+              <div>
+                <h2 className="font-display text-2xl font-bold flex items-center gap-2 text-amber-200">
+                  <FileText size={20} className="text-amber-400" /> Cotización
+                </h2>
+                <p className="text-xs text-sand-200/60 mt-0.5">Válida por 7 días · No afecta inventario</p>
+              </div>
+              {cartList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={clearQuote}
+                  className="text-xs text-rose-400 hover:text-rose-300 hover:underline"
+                >
+                  Limpiar
+                </button>
+              )}
+            </div>
+
+            {/* Lista de Artículos en la Cotización */}
+            {cartList.length === 0 ? (
+              <div className="py-8 text-center text-xs text-sand-200/40 space-y-1">
+                <ClipboardList size={32} className="mx-auto text-sand-200/20 mb-2" />
+                <p>Toca fragancias del catálogo o agrega un artículo manual para cotizar.</p>
+              </div>
+            ) : (
+              <ul className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {cartList.map(({ item, qty }) => {
+                  const lineId = item.productId || item.name
+                  return (
+                    <li key={lineId} className="flex items-center justify-between gap-2 text-xs border-b border-white/5 pb-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-semibold text-sand-50">{item.name}</p>
+                        <p className="text-sand-200/50">{money(item.price)} c/u</p>
+                      </div>
+                      <div className="inline-flex items-center rounded-full bg-white/[0.06] border border-white/10 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => updateQty(lineId, -1)}
+                          className="grid h-6 w-6 place-items-center rounded-full hover:bg-white/10 text-sand-200"
+                        >
+                          {qty === 1 ? <Trash2 size={11} className="text-rose-400" /> : <Minus size={11} />}
+                        </button>
+                        <span className="w-6 text-center tabular-nums font-semibold text-sand-50">{qty}</span>
+                        <button
+                          type="button"
+                          onClick={() => updateQty(lineId, 1)}
+                          className="grid h-6 w-6 place-items-center rounded-full hover:bg-white/10 text-sand-200"
+                        >
+                          <Plus size={11} />
+                        </button>
+                      </div>
+                      <span className="w-16 text-right font-mono font-bold text-sand-50 tabular-nums">
+                        {money(item.price * qty)}
+                      </span>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+
+            {/* Datos del Cliente */}
+            <div className="space-y-3 pt-2 border-t border-white/10">
+              <Field label="Cliente recurrente (opcional)">
+                <select
+                  className="field !py-2 text-xs"
+                  value={customerId}
+                  onChange={(e) => {
+                    const id = e.target.value
+                    setCustomerId(id)
+                    const found = (customers.data ?? []).find((c) => c.id === id)
+                    if (found) {
+                      setCustomerName(found.name)
+                      setCustomerPhone(found.phone || '')
+                    }
+                  }}
+                >
+                  <option value="">Seleccionar cliente existente…</option>
+                  {(customers.data ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} {c.phone ? `(${c.phone})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Nombre del cliente">
+                  <input
+                    className="field !py-2 text-xs"
+                    placeholder="Ej. Juan Pérez"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                  />
+                </Field>
+                <Field label="WhatsApp / Teléfono">
+                  <input
+                    className="field !py-2 text-xs font-mono"
+                    placeholder="Ej. 8095551234"
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                  />
+                </Field>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Descuento (RD$)">
+                  <input
+                    className="field !py-2 text-xs font-mono"
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={discount}
+                    onChange={(e) => setDiscount(e.target.value)}
+                  />
+                </Field>
+                <Field label="Nota / Comentarios">
+                  <input
+                    className="field !py-2 text-xs"
+                    placeholder="Opcional..."
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                  />
+                </Field>
+              </div>
+            </div>
+
+            {/* Resumen de Totales */}
+            <div className="rounded-2xl border border-amber-500/20 bg-amber-950/20 p-4 space-y-2 backdrop-blur-md">
+              <div className="flex justify-between text-xs text-sand-200/70">
+                <span>Subtotal:</span>
+                <span className="font-mono font-semibold text-sand-50">{money(subtotal)}</span>
+              </div>
+              {discountNum > 0 && (
+                <div className="flex justify-between text-xs text-amber-300">
+                  <span>Descuento aplicado:</span>
+                  <span className="font-mono font-semibold">−{money(discountNum)}</span>
+                </div>
+              )}
+              <div className="flex items-baseline justify-between border-t border-white/10 pt-2">
+                <span className="font-bold text-xs uppercase tracking-wider text-sand-200">TOTAL COTIZADO:</span>
+                <span className="font-display text-2xl font-bold text-amber-200 tabular-nums">
+                  {money(total)}
+                </span>
+              </div>
+            </div>
+
+            {/* Botón Principal: Generar Cotización */}
+            <button
+              type="button"
+              disabled={busy || cartList.length === 0}
+              onClick={handleGenerateQuote}
+              className="w-full flex items-center justify-center gap-2 rounded-2xl bg-amber-500 hover:bg-amber-400 text-black font-bold py-3.5 px-4 shadow-lg transition active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none text-sm"
+            >
+              <FileText size={17} />
+              <span>{busy ? 'Generando cotización…' : 'Generar y Compartir Cotización'}</span>
+            </button>
+          </aside>
+        </div>
+      ) : (
+        /* ================= VISTA HISTORIAL & MOVIMIENTOS ================= */
+        <div className="card space-y-4 p-0 overflow-x-auto animate-fade-in">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-white/10 bg-white/[0.02]">
+                <th className={th}># Cotización</th>
+                <th className={th}>Cliente</th>
+                <th className={th}>Teléfono</th>
+                <th className={th}>Fecha Emisión</th>
+                <th className={th}>Validez</th>
+                <th className={`${th} text-right`}>Total</th>
+                <th className={`${th} text-center`}>Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(quotationOrders.data ?? []).map((o) => {
+                const createdTime = new Date(o.created_at).getTime()
+                const expireTime = createdTime + 7 * 24 * 60 * 60 * 1000
+                const isExpired = Date.now() > expireTime
+
+                return (
+                  <tr key={o.id} className="border-b border-white/5 last:border-0 hover:bg-white/[0.02] transition">
+                    <td className={`${td} font-mono font-bold text-amber-300`}>#{o.order_number}</td>
+                    <td className={`${td} font-medium text-sand-50`}>{o.customer_name}</td>
+                    <td className={`${td} font-mono text-sand-200/60 text-xs`}>{o.customer_phone || '—'}</td>
+                    <td className={`${td} text-sand-200/60 text-xs`}>{fmtDate(o.created_at)}</td>
+                    <td className={td}>
+                      {isExpired ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2 py-0.5 text-[11px] font-semibold text-rose-300 border border-rose-500/30">
+                          Vencida (&gt;7d)
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 border border-emerald-500/30">
+                          Válida
+                        </span>
+                      )}
+                    </td>
+                    <td className={`${td} text-right font-display text-base font-bold text-sand-50 tabular-nums`}>
+                      {money(o.total)}
+                    </td>
+                    <td className={`${td} text-center`}>
+                      <button
+                        type="button"
+                        onClick={() => openHistoricalQuote(o)}
+                        className="inline-flex items-center gap-1 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 px-3 py-1.5 text-xs font-semibold text-sand-100 transition active:scale-95"
+                      >
+                        <Printer size={13} className="text-amber-400" />
+                        <span>Ver Factura</span>
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+              {(quotationOrders.data ?? []).length === 0 && (
+                <tr>
+                  <td colSpan={7} className="px-4 py-16 text-center text-sm text-sand-200/40">
+                    Aún no hay cotizaciones registradas. Cambia a la pestaña &quot;+ Nueva Cotización&quot; para generar la primera.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* MODAL: FACTURA / TICKET DE COTIZACIÓN */}
+      {activeQuotation && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md animate-fade-in">
+          <div className="w-full max-w-md rounded-[32px] border border-white/15 bg-[#07130b] p-6 shadow-2xl space-y-5 animate-sheet-in">
+            {/* Cabecera del Modal */}
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div className="flex items-center gap-2 text-amber-300">
+                <FileText size={20} />
+                <span className="font-display text-lg font-bold">Cotización #{activeQuotation.orderNumber}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveQuotation(null)}
+                className="grid h-8 w-8 place-items-center rounded-full text-sand-200/50 hover:bg-white/10 hover:text-white transition"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Vista previa tipo Ticket Térmico de Factura */}
+            <div className="rounded-2xl border border-black/10 bg-white p-5 text-black font-mono text-xs shadow-inner space-y-3">
+              {/* Encabezado del ticket */}
+              <div className="text-center">
+                <h3 className="font-black text-sm uppercase tracking-wider">{company?.name || 'INFINITE SMELLS'}</h3>
+                <div className="font-bold text-xs mt-0.5 tracking-wide">COTIZACIÓN #{activeQuotation.orderNumber}</div>
+                <div className="text-[10px] text-gray-500 uppercase mt-0.5">Presupuesto preliminar · No reserva inventario</div>
+              </div>
+
+              <div className="border-t border-dashed border-black/30 pt-2 space-y-0.5 text-[11px]">
+                <div><span className="font-bold">Fecha:</span> {activeQuotation.date} <span className="font-bold ml-2">Hora:</span> {activeQuotation.time}</div>
+                <div><span className="font-bold">Cliente:</span> {activeQuotation.customerName}</div>
+                {activeQuotation.customerPhone && (
+                  <div><span className="font-bold">Teléfono:</span> {activeQuotation.customerPhone}</div>
+                )}
+              </div>
+
+              {/* Tabla de artículos */}
+              <div className="border-t border-dashed border-black/30 pt-2">
+                <div className="flex justify-between font-bold text-[10px] uppercase border-b border-dashed border-black/20 pb-1">
+                  <span>CANT / ARTÍCULO</span>
+                  <span>TOTAL</span>
+                </div>
+                <div className="space-y-1.5 pt-1.5 max-h-40 overflow-y-auto pr-1">
+                  {activeQuotation.items.map((it, idx) => (
+                    <div key={idx} className="flex justify-between text-[11px] leading-tight">
+                      <div className="pr-2">
+                        <div className="font-bold">{it.name}</div>
+                        <div className="text-[10px] text-gray-600">{it.qty} x {money(it.price)}</div>
+                      </div>
+                      <div className="font-bold whitespace-nowrap">{money(it.total)}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Totales */}
+              <div className="border-t border-dashed border-black/30 pt-2 space-y-1 text-[11px]">
+                <div className="flex justify-between">
+                  <span>Subtotal:</span>
+                  <span className="font-bold">{money(activeQuotation.subtotal)}</span>
+                </div>
+                {activeQuotation.discount > 0 && (
+                  <div className="flex justify-between text-red-700">
+                    <span>Descuento:</span>
+                    <span className="font-bold">−{money(activeQuotation.discount)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-sm font-black border-t border-black/20 pt-1">
+                  <span>TOTAL COTIZADO:</span>
+                  <span>{money(activeQuotation.total)}</span>
+                </div>
+              </div>
+
+              {/* Leyenda obligatoria de validez */}
+              <div className="border-t border-double border-black/40 pt-3 text-center space-y-0.5">
+                <div className="font-black text-[10px] uppercase tracking-wide">
+                  Los precios pueden variar
+                </div>
+                <div className="font-bold text-[10px] text-gray-800">
+                  Cotización válida por una semana (7 días)
+                </div>
+                <div className="text-[9px] text-gray-500 mt-1">
+                  Gracias por cotizar con {company?.name || 'Infinite Smells'}
+                </div>
+              </div>
+            </div>
+
+            {/* Botones de Acción */}
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={handlePrintQuotation}
+                className="w-full flex items-center justify-center gap-2 rounded-2xl bg-white hover:bg-sand-100 text-army-950 font-bold py-3 text-xs shadow-md transition active:scale-95"
+              >
+                <Printer size={16} />
+                <span>Imprimir / Descargar Factura (Ticket)</span>
+              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <a
+                  href={whatsappShareLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-center gap-1.5 rounded-2xl bg-[#25D366] hover:bg-[#20ba5a] text-white font-bold py-2.5 text-xs shadow transition active:scale-95 text-center"
+                >
+                  <MessageCircle size={15} />
+                  <span>WhatsApp</span>
+                </a>
+
+                <button
+                  type="button"
+                  onClick={handleCopyText}
+                  className="flex items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/[0.05] hover:bg-white/[0.1] text-sand-100 font-semibold py-2.5 text-xs transition active:scale-95"
+                >
+                  {copied ? <Check size={15} className="text-emerald-400" /> : <Copy size={15} />}
+                  <span>{copied ? 'Copiado' : 'Copiar Texto'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL PARA AGREGAR ARTÍCULO MANUAL */}
+      {showCustomItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm animate-fade-in">
+          <div className="w-full max-w-sm rounded-3xl border border-white/10 bg-[#07130b] p-6 shadow-2xl space-y-4 animate-sheet-in">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h3 className="font-display text-base font-bold text-sand-50">Agregar Artículo Personalizado</h3>
+              <button
+                type="button"
+                onClick={() => setShowCustomItem(false)}
+                className="text-sand-200/50 hover:text-white"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <Field label="Nombre del producto / concepto">
+              <input
+                className="field text-sm"
+                placeholder="Ej. Perfume por encargo, decant, kit..."
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
+                autoFocus
+              />
+            </Field>
+
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Precio unitario (RD$)">
+                <input
+                  className="field text-sm font-mono"
+                  type="number"
+                  min="0"
+                  placeholder="Ej. 1200"
+                  value={customPrice}
+                  onChange={(e) => setCustomPrice(e.target.value)}
+                />
+              </Field>
+              <Field label="Cantidad">
+                <input
+                  className="field text-sm font-mono"
+                  type="number"
+                  min="1"
+                  value={customQty}
+                  onChange={(e) => setCustomQty(e.target.value)}
+                />
+              </Field>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowCustomItem(false)}
+                className="rounded-xl px-4 py-2 text-xs font-semibold text-sand-200/70 hover:bg-white/5"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={addCustomItem}
+                className="rounded-xl bg-amber-500 hover:bg-amber-400 text-black px-4 py-2 text-xs font-bold shadow transition active:scale-95"
+              >
+                Agregar a Cotización
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}

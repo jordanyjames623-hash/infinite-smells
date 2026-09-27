@@ -312,3 +312,130 @@ export async function createExpenseRecord(params: ExpenseInput) {
   }
 }
 
+export interface QuotationItemInput {
+  productId?: string | null
+  name: string
+  sku?: string | null
+  price: number
+  quantity: number
+}
+
+export interface QuotationInput {
+  storeId: string
+  customerId?: string | null
+  customerName?: string | null
+  customerPhone?: string | null
+  items: QuotationItemInput[]
+  discountAmount?: number
+  notes?: string | null
+}
+
+export async function createQuotationOrder(params: QuotationInput) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado: Debes iniciar sesión como personal' }
+    }
+
+    const admin = getAdminClient()
+
+    const { data: profile } = await admin
+      .from('profiles')
+      .select('id, role, active')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    if (!profile || !profile.active) {
+      return { success: false, error: 'Acceso denegado: Tu cuenta no tiene permisos para crear cotizaciones' }
+    }
+
+    if (!params.storeId) {
+      return { success: false, error: 'Selecciona un punto de venta válido' }
+    }
+
+    if (!params.items || params.items.length === 0) {
+      return { success: false, error: 'Agrega al menos un producto a la cotización' }
+    }
+
+    const subtotal = params.items.reduce((acc, it) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0)
+    const discount = Math.max(0, Number(params.discountAmount) || 0)
+    const total = Math.max(0, subtotal - discount)
+
+    if (total <= 0) {
+      return { success: false, error: 'El monto total de la cotización debe ser mayor a 0' }
+    }
+
+    const machineTag = `[COTIZACION:valid_days=7:total=${total}:subtotal=${subtotal}:discount=${discount}]`
+    const humanTag = `[COTIZACIÓN] Válido por 7 días · Los precios pueden variar · No reserva inventario`
+    const fullNotes = [params.notes?.trim(), machineTag, humanTag].filter(Boolean).join(' · ')
+
+    // Insertar orden como cotización (stock_committed: false para NO descontar ni reservar stock)
+    const { data: order, error: orderErr } = await admin
+      .from('orders')
+      .insert({
+        source: 'pos',
+        store_id: params.storeId,
+        customer_id: params.customerId || null,
+        customer_name: params.customerName?.trim() || 'Cliente Cotización',
+        customer_phone: params.customerPhone?.trim() || null,
+        delivery_method: 'pickup',
+        status: 'pending',
+        stock_committed: false, // NO RESERVA NI AFECTA INVENTARIO
+        payment_method: 'cotizacion',
+        subtotal: subtotal,
+        discount_percent: 0,
+        discount_fixed: discount,
+        discount_amount: discount,
+        shipping: 0,
+        total: total,
+        notes: fullNotes,
+        created_by: user.id,
+      })
+      .select('id, order_number, total, subtotal, discount_amount, customer_name, customer_phone, created_at, notes')
+      .single()
+
+    if (orderErr || !order) {
+      console.error('Error insertando cotización en Supabase:', orderErr)
+      return { success: false, error: orderErr?.message || 'Error al guardar la cotización' }
+    }
+
+    const itemsPayload = params.items.map((it) => ({
+      order_id: order.id,
+      product_id: it.productId || null,
+      product_name: it.name,
+      sku: it.sku || null,
+      quantity: Math.max(1, Number(it.quantity) || 1),
+      unit_price: Number(it.price) || 0,
+    }))
+
+    const { error: itemsErr } = await admin.from('order_items').insert(itemsPayload)
+    if (itemsErr) {
+      console.warn('Aviso: error insertando items de cotización:', itemsErr.message)
+    }
+
+    return {
+      success: true,
+      quotation: {
+        id: order.id,
+        order_number: order.order_number,
+        total: order.total,
+        subtotal: order.subtotal,
+        discount_amount: order.discount_amount,
+        customer_name: order.customer_name,
+        customer_phone: order.customer_phone,
+        created_at: order.created_at,
+        notes: order.notes,
+        items: params.items,
+      },
+    }
+  } catch (err: any) {
+    console.error('Excepción en createQuotationOrder:', err)
+    return { success: false, error: err?.message || 'Error inesperado al crear cotización' }
+  }
+}
+
+

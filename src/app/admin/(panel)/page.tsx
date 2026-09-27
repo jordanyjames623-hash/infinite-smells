@@ -315,9 +315,9 @@ export default function DashboardHome() {
             <span className="text-[10px] text-sand-200/50 mt-0.5">Créditos a cobrar</span>
           </Link>
 
-          {/* 3. Cotizaciones & Pedidos */}
+          {/* 3. Cotizaciones */}
           <Link
-            href="/admin/pedidos"
+            href="/admin/cotizaciones"
             className="group relative flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03] p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-lift active:scale-95"
           >
             <div className="relative mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-tr from-amber-600/30 to-orange-400/20 text-amber-300 shadow-inner border border-amber-400/30">
@@ -327,7 +327,7 @@ export default function DashboardHome() {
               </span>
             </div>
             <span className="font-semibold text-xs sm:text-sm text-sand-50">Cotizaciones</span>
-            <span className="text-[10px] text-sand-200/50 mt-0.5">Pedidos de clientes</span>
+            <span className="text-[10px] text-sand-200/50 mt-0.5">Presupuestos sin stock</span>
           </Link>
 
           {/* 4. Cartera (Dashboard anterior trasladado) */}
