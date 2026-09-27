@@ -12,6 +12,7 @@ import {
   FileSpreadsheet,
   LineChart,
   PieChart,
+  ShoppingCart,
   TrendingDown,
   TrendingUp,
   Wallet,
@@ -26,6 +27,7 @@ export default function ReportesPage() {
     // 1. Órdenes del período
     const rawOrders = await rows<{
       id: string
+      order_number?: number
       total: number
       subtotal: number
       created_at: string
@@ -37,9 +39,10 @@ export default function ReportesPage() {
     }>(
       supabase
         .from('orders')
-        .select('id, total, subtotal, created_at, source, status, notes, payment_method, customer_name')
+        .select('id, order_number, total, subtotal, created_at, source, status, notes, payment_method, customer_name')
         .eq('company_id', companyId)
-        .neq('status', 'cancelled'),
+        .neq('status', 'cancelled')
+        .order('created_at', { ascending: false }),
     )
 
     // Filtrar cotizaciones y notas de gastos simuladas
@@ -99,7 +102,7 @@ export default function ReportesPage() {
 
   orders.forEach((o) => {
     totalGrossSales += Number(o.total || 0)
-    const match = o.notes?.match(/\[VENTA_FLASH:inv=([\d.]+):sale=([\d.]+):profit=([\d.]+)\]/)
+    const match = o.notes?.match(/\[VENTA_FLASH:inv=([\d.]+):sale=([\d.]+):profit=([\d.]+)\\]/)
     if (match) {
       flashProfits += Number(match[3]) || 0
     }
@@ -129,7 +132,7 @@ export default function ReportesPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 pb-12">
       <PageTitle
         title="Reportes Empresariales & Finanzas"
         sub="Estados de resultados, rentabilidad neta real, flujo de caja y exportaciones ejecutivas"
@@ -193,6 +196,22 @@ export default function ReportesPage() {
         >
           Estado de Resultados
         </button>
+
+        {/* Desglose de Ventas (Verde) */}
+        <button
+          type="button"
+          onClick={() => setTab('sales')}
+          className={`pb-3 font-semibold transition flex items-center gap-1.5 ${
+            tab === 'sales'
+              ? 'border-b-2 border-emerald-400 text-emerald-300'
+              : 'text-sand-200/50 hover:text-sand-100'
+          }`}
+        >
+          <TrendingUp size={14} className={tab === 'sales' ? 'text-emerald-400' : ''} />
+          Desglose de Ventas ({orders.length})
+        </button>
+
+        {/* Desglose de Gastos (Rosa) */}
         <button
           type="button"
           onClick={() => setTab('expenses')}
@@ -205,20 +224,9 @@ export default function ReportesPage() {
           <TrendingDown size={14} className={tab === 'expenses' ? 'text-rose-400' : ''} />
           Desglose de Gastos ({expenses.length})
         </button>
-        <button
-          type="button"
-          onClick={() => setTab('sales')}
-          className={`pb-3 font-semibold transition ${
-            tab === 'sales'
-              ? 'border-b-2 border-army-400 text-sand-50'
-              : 'text-sand-200/50 hover:text-sand-100'
-          }`}
-        >
-          Ventas por Canal
-        </button>
       </div>
 
-      {/* Contenido */}
+      {/* Contenido según pestaña activa */}
       {data.loading && !data.data ? (
         <Loading error={data.error} />
       ) : tab === 'financials' ? (
@@ -250,7 +258,110 @@ export default function ReportesPage() {
             </div>
           </div>
         </LiquidCard>
-      ) : tab === 'expenses' ? (
+      ) : tab === 'sales' ? (
+        /* ================= DESGLOSE DE VENTAS (ASPECTO VERDE EXACTO AL DE GASTOS) ================= */
+        <LiquidCard>
+          <div className="flex items-center justify-between mb-4 border-b border-white/[0.08] pb-3">
+            <h3 className="font-display text-xl font-semibold text-sand-50 flex items-center gap-2">
+              <TrendingUp size={20} className="text-emerald-400" />
+              Ventas Facturadas Asentadas
+            </h3>
+            <span className="font-mono font-bold text-emerald-300 text-lg">
+              Total: +{money(totalGrossSales)}
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm text-sand-100">
+              <thead>
+                <tr className="border-b border-white/[0.08]">
+                  <th className={th}>Fecha</th>
+                  <th className={th}>Cliente / Concepto</th>
+                  <th className={th}>Origen / Canal</th>
+                  <th className={th}>Forma de Pago</th>
+                  <th className={`${th} text-right`}>Monto (RD$)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.04]">
+                {orders.map((o) => (
+                  <tr key={o.id} className="hover:bg-white/[0.02]">
+                    <td className={`${td} text-sand-200/60 text-xs`}>{fmtDate(o.created_at)}</td>
+                    <td className={`${td} font-medium text-sand-50`}>
+                      {o.order_number ? `#${o.order_number} · ` : ''}{o.customer_name || 'Cliente general'}
+                      {o.notes?.includes('[VENTA_FLASH:') && (
+                        <span className="block text-[11px] text-amber-300/80">⚡ Venta Flash directa</span>
+                      )}
+                    </td>
+                    <td className={td}>
+                      {o.notes?.includes('[VENTA_FLASH:') ? (
+                        <span className="inline-block rounded-full bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-xs text-amber-300 font-medium">
+                          ⚡ Venta Flash
+                        </span>
+                      ) : o.source === 'pos' ? (
+                        <span className="inline-block rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-xs text-emerald-300 font-medium">
+                          Punto de Venta (POS)
+                        </span>
+                      ) : (
+                        <span className="inline-block rounded-full bg-blue-500/15 border border-blue-500/30 px-2 py-0.5 text-xs text-blue-300 font-medium">
+                          Catálogo Web
+                        </span>
+                      )}
+                    </td>
+                    <td className={`${td} capitalize text-sand-200/70 text-xs`}>{o.payment_method || 'efectivo'}</td>
+                    <td className={`${td} text-right font-mono font-bold text-emerald-300`}>
+                      +{money(o.total)}
+                    </td>
+                  </tr>
+                ))}
+                {orders.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-sm text-sand-200/40">
+                      No hay ventas facturadas registradas en este período
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Resumen Consolidado por Canal al pie */}
+          <div className="mt-6 pt-4 border-t border-white/[0.08]">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-sand-200/50 mb-3">
+              Resumen Consolidado por Canal
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-3">
+                <span className="text-[11px] text-sand-200/60 block">Punto de Venta (POS)</span>
+                <span className="font-mono font-bold text-emerald-300 text-sm">
+                  {money(orders.filter((o) => o.source === 'pos').reduce((s, o) => s + Number(o.total || 0), 0))}
+                </span>
+                <span className="text-[10px] text-sand-200/40 block mt-0.5">
+                  {orders.filter((o) => o.source === 'pos').length} pedidos
+                </span>
+              </div>
+              <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-3">
+                <span className="text-[11px] text-sand-200/60 block">Catálogo Web</span>
+                <span className="font-mono font-bold text-blue-300 text-sm">
+                  {money(orders.filter((o) => o.source === 'catalog').reduce((s, o) => s + Number(o.total || 0), 0))}
+                </span>
+                <span className="text-[10px] text-sand-200/40 block mt-0.5">
+                  {orders.filter((o) => o.source === 'catalog').length} pedidos
+                </span>
+              </div>
+              <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-3">
+                <span className="text-[11px] text-sand-200/60 block">Vendedores Externos B2B</span>
+                <span className="font-mono font-bold text-amber-300 text-sm">
+                  {money(collabSales.reduce((s, c) => s + Number(c.total_amount || 0), 0))}
+                </span>
+                <span className="text-[10px] text-sand-200/40 block mt-0.5">
+                  {collabSales.length} transacciones
+                </span>
+              </div>
+            </div>
+          </div>
+        </LiquidCard>
+      ) : (
+        /* ================= DESGLOSE DE GASTOS (ASPECTO ROSA) ================= */
         <LiquidCard>
           <div className="flex items-center justify-between mb-4 border-b border-white/[0.08] pb-3">
             <h3 className="font-display text-xl font-semibold text-sand-50 flex items-center gap-2">
@@ -299,58 +410,6 @@ export default function ReportesPage() {
                     </td>
                   </tr>
                 )}
-              </tbody>
-            </table>
-          </div>
-        </LiquidCard>
-      ) : (
-        <LiquidCard>
-          <h3 className="font-display text-xl font-semibold text-sand-50 mb-4 border-b border-white/[0.08] pb-3">
-            Ventas Registradas por Canal de Origen
-          </h3>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-sand-100">
-              <thead>
-                <tr className="border-b border-white/[0.08]">
-                  <th className={th}>CANAL</th>
-                  <th className={`${th} text-center`}>TRANSACCIONES</th>
-                  <th className={`${th} text-right`}>TOTAL FACTURADO</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.04]">
-                <tr className="hover:bg-white/[0.02]">
-                  <td className={`${td} font-medium text-sand-50`}>Punto de Venta Mostrador (POS)</td>
-                  <td className={`${td} text-center font-mono`}>
-                    {orders.filter((o) => o.source === 'pos').length}
-                  </td>
-                  <td className={`${td} text-right font-mono font-bold text-sand-50`}>
-                    {money(
-                      orders
-                        .filter((o) => o.source === 'pos')
-                        .reduce((sum, o) => sum + Number(o.total || 0), 0),
-                    )}
-                  </td>
-                </tr>
-                <tr className="hover:bg-white/[0.02]">
-                  <td className={`${td} font-medium text-sand-50`}>Tienda Virtual / Catálogo Web</td>
-                  <td className={`${td} text-center font-mono`}>
-                    {orders.filter((o) => o.source === 'catalog').length}
-                  </td>
-                  <td className={`${td} text-right font-mono font-bold text-sand-50`}>
-                    {money(
-                      orders
-                        .filter((o) => o.source === 'catalog')
-                        .reduce((sum, o) => sum + Number(o.total || 0), 0),
-                    )}
-                  </td>
-                </tr>
-                <tr className="hover:bg-white/[0.02]">
-                  <td className={`${td} font-medium text-sand-50`}>Vendedores Externos & B2B</td>
-                  <td className={`${td} text-center font-mono`}>{collabSales.length}</td>
-                  <td className={`${td} text-right font-mono font-bold text-sand-50`}>
-                    {money(collabSales.reduce((sum, c) => sum + Number(c.total_amount || 0), 0))}
-                  </td>
-                </tr>
               </tbody>
             </table>
           </div>
