@@ -7,6 +7,7 @@ import { rows, run, useLoad } from '@/components/admin/hooks'
 import { money } from '@/lib/format'
 import { AlertCircle, ArrowDownRight, ArrowUpRight, CheckCircle2, Lock, Plus, Unlock, Wallet } from 'lucide-react'
 import type { CashMovement, CashShift } from '@/lib/types'
+import { openCashShiftAction, addCashMovementAction, closeCashShiftAction } from '@/actions/cash'
 
 export default function CajaPage() {
   const { supabase, companyId, storeId, stores, profile, toast } = useAdmin()
@@ -82,16 +83,14 @@ export default function CajaPage() {
     const init = Number(initialCash) || 0
 
     try {
-      await run(
-        supabase.from('cash_shifts').insert({
-          company_id: companyId,
-          store_id: storeId,
-          user_id: profile.id,
-          initial_cash: init,
-          expected_cash: init,
-          status: 'open',
-        }),
-      )
+      const res = await openCashShiftAction({
+        companyId,
+        storeId,
+        initialCash: init,
+      })
+      if (!res.success) {
+        return toast(res.error || 'Error al abrir caja', 'err')
+      }
       toast('Turno de caja abierto correctamente')
       setModalOpenShift(false)
       data.reload()
@@ -108,19 +107,15 @@ export default function CajaPage() {
     if (!moveReason.trim()) return toast('Debes especificar el motivo del movimiento', 'err')
 
     try {
-      await run(
-        supabase.from('cash_movements').insert({
-          shift_id: activeShift.id,
-          type: moveType,
-          amount: amt,
-          reason: moveReason.trim(),
-        }),
-      )
-
-      // Actualizar expected_cash en el turno
-      const newExpected = calculatedExpected + (moveType === 'in' ? amt : -amt)
-      await run(supabase.from('cash_shifts').update({ expected_cash: newExpected }).eq('id', activeShift.id))
-
+      const res = await addCashMovementAction({
+        shiftId: activeShift.id,
+        type: moveType,
+        amount: amt,
+        reason: moveReason.trim(),
+      })
+      if (!res.success) {
+        return toast(res.error || 'Error al registrar movimiento', 'err')
+      }
       toast('Movimiento de caja asentado')
       setModalMovement(false)
       setMoveAmount('')
@@ -135,24 +130,18 @@ export default function CajaPage() {
     e.preventDefault()
     if (!activeShift) return
     const actual = Number(actualCash) || 0
-    const diff = actual - calculatedExpected
 
     try {
-      await run(
-        supabase
-          .from('cash_shifts')
-          .update({
-            actual_cash: actual,
-            expected_cash: calculatedExpected,
-            difference: diff,
-            status: 'closed',
-            closed_at: new Date().toISOString(),
-            notes: closeNotes.trim() || null,
-          })
-          .eq('id', activeShift.id),
-      )
-
-      toast(`Turno cerrado con éxito. Diferencia: ${money(diff)}`)
+      const res = await closeCashShiftAction({
+        shiftId: activeShift.id,
+        actualCash: actual,
+        calculatedExpected,
+        notes: closeNotes.trim() || null,
+      })
+      if (!res.success) {
+        return toast(res.error || 'Error al cerrar caja', 'err')
+      }
+      toast(`Turno cerrado con éxito. Diferencia: ${money(res.difference ?? 0)}`)
       setModalCloseShift(false)
       setActualCash('')
       setCloseNotes('')
@@ -385,7 +374,7 @@ export default function CajaPage() {
               <button
                 type="button"
                 onClick={handleOpenShift}
-                className="rounded-full bg-army-700 px-5 py-2 text-xs font-semibold text-sand-50 shadow-md hover:bg-army-600"
+                className="btn-primary !px-5 !py-2 text-xs"
               >
                 Confirmar Apertura
               </button>
@@ -424,7 +413,7 @@ export default function CajaPage() {
               <button
                 type="button"
                 onClick={handleAddMovement}
-                className="rounded-full bg-army-700 px-5 py-2 text-xs font-semibold text-sand-50 shadow-md hover:bg-army-600"
+                className="btn-primary !px-5 !py-2 text-xs"
               >
                 Asentar Movimiento
               </button>
