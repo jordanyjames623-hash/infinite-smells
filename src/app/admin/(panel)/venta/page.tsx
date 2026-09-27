@@ -401,20 +401,20 @@ export default function VentaPage() {
         {/* COLUMNA DERECHA: ASIDE DE VENTA / GASTO */}
         <aside className="card space-y-4 p-5 lg:sticky lg:top-24">
           {/* BOTONES PRINCIPALES: VENTA VS GASTO */}
-          <div className="grid grid-cols-2 gap-1.5 p-1 bg-black/5 rounded-2xl">
+          <div className="grid grid-cols-2 gap-2 p-1.5 bg-black/30 backdrop-blur-md rounded-2xl border border-white/10">
             <button
               type="button"
               onClick={() => {
                 setMainTab('sale')
                 setErr('')
               }}
-              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all ${
+              className={`relative flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all duration-200 ${
                 mainTab === 'sale'
-                  ? 'bg-army-950 text-white shadow-sm ring-1 ring-black/10'
-                  : 'text-black/60 hover:text-black hover:bg-white/60'
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-[0_0_16px_rgba(16,185,129,0.25)]'
+                  : 'text-sand-200/60 hover:text-sand-100 hover:bg-white/[0.06] border border-transparent'
               }`}
             >
-              <ShoppingCart size={15} />
+              <ShoppingCart size={15} className={mainTab === 'sale' ? 'text-emerald-300' : 'text-sand-200/60'} />
               <span>Venta</span>
             </button>
             <button
@@ -423,13 +423,13 @@ export default function VentaPage() {
                 setMainTab('expense')
                 setErr('')
               }}
-              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all ${
+              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all duration-200 ${
                 mainTab === 'expense'
-                  ? 'bg-rose-900 text-white shadow-sm ring-1 ring-black/10'
-                  : 'text-black/60 hover:text-black hover:bg-white/60'
+                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40 shadow-[0_0_16px_rgba(244,63,94,0.25)]'
+                  : 'text-sand-200/60 hover:text-sand-100 hover:bg-white/[0.06] border border-transparent'
               }`}
             >
-              <TrendingDown size={15} />
+              <TrendingDown size={15} className={mainTab === 'expense' ? 'text-rose-300' : 'text-sand-200/60'} />
               <span>Gasto</span>
             </button>
           </div>
