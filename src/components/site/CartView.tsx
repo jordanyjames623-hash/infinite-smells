@@ -61,7 +61,6 @@ interface CollabInfo {
   name: string
   code: string
   discount_percent: number
-  commission_percent: number
 }
 
 export function CartView({ whatsapp, business }: { whatsapp: string; business: string }) {
@@ -204,7 +203,7 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
     try {
       const { data: collab, error } = await supabase
         .from('collaborators')
-        .select('id, name, code, discount_percent, commission_percent, active')
+        .select('id, name, code, discount_percent, active')
         .ilike('code', c)
         .eq('active', true)
         .maybeSingle()
@@ -218,7 +217,6 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
           name: collab.name,
           code: collab.code || c,
           discount_percent: Number(collab.discount_percent || 0),
-          commission_percent: Number(collab.commission_percent || 0),
         })
         setCollabMsg('')
       }

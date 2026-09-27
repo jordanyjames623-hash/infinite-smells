@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@supabase/supabase-js'
+import { createSupabaseServer } from '@/lib/supabase/server'
 
 function getAdminClient() {
   const adminUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://fmfcepxbpkrbpyivguni.supabase.co'
@@ -103,6 +104,16 @@ export async function finalizeCheckout(orderNumber: number, payload: Record<stri
 // Registra la comisión al colaborador y aplica el descuento en la orden si faltaba
 export async function registerCommission(orderIdentifier: number | string) {
   try {
+    // Control de acceso: requiere sesión activa de personal
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'Acceso no autorizado' }
+    }
+
     const admin = getAdminClient()
 
     let query = admin.from('orders').select('*')

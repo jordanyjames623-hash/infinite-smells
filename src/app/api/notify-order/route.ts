@@ -1,4 +1,23 @@
 import { NextResponse } from 'next/server'
+import { createClient } from '@supabase/supabase-js'
+
+function getAdminClient() {
+  const adminUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://fmfcepxbpkrbpyivguni.supabase.co'
+  const fallbackKey =
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZtZmNlcHhicGtyYnB5aXZndW5pIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk4Njc1MDMsImV4cCI6MjEwNTQ0MzUwM30._OMupu-jXcACJT-D6YJBt00JHyhXglomLZwnGo4XrkU'
+
+  let rawKey =
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    fallbackKey
+
+  let adminKey = String(rawKey).replace(/['"\s]/g, '').trim()
+  if (!adminKey) adminKey = fallbackKey
+
+  return createClient(adminUrl, adminKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+}
 
 function escapeHtml(str: any): string {
   if (str === null || str === undefined) return ''
@@ -15,53 +34,62 @@ export async function POST(req: Request) {
     const rawChatId = process.env.TELEGRAM_CHAT_ID
 
     if (!rawToken || !rawChatId) {
-      return NextResponse.json({ ok: false, error: 'Telegram no configurado en variables de entorno' }, { status: 200 })
+      return NextResponse.json({ ok: false, error: 'Telegram no configurado' }, { status: 200 })
     }
 
     const token = rawToken.replace(/['"\s]/g, '').trim()
     const chatId = rawChatId.replace(/['"\s]/g, '').trim()
 
     const body = await req.json().catch(() => ({}))
-    const {
-      orderNumber,
-      customerName,
-      customerPhone,
-      delivery,
-      address,
-      lines,
-      subtotal,
-      discountAmount,
-      collab,
-      shipping,
-      total,
-      notes,
-      paymentMethod,
-      paymentReference,
-      receiptUrl,
-    } = body
+    const parsedOrderNum = Number(body.orderNumber)
 
-    // Sanitización exhaustiva contra HTML Injection
-    const safeOrderNum = escapeHtml(orderNumber)
-    const safeName = escapeHtml(customerName) || 'Cliente Web'
-    const safePhone = escapeHtml(customerPhone) || 'No especificado'
-    const safeAddress = escapeHtml(address) || 'Sin dirección'
-    const safePayMethod = escapeHtml(paymentMethod)
-    const safePayRef = escapeHtml(paymentReference)
-    const safeNotes = escapeHtml(notes)
+    if (isNaN(parsedOrderNum) || parsedOrderNum <= 0) {
+      return NextResponse.json({ ok: false, error: 'Número de pedido inválido' }, { status: 400 })
+    }
 
-    // Validar que el comprobante sea una URL HTTPS real y válida
+    // BLINDAJE DE SEGURIDAD: Verificar el pedido REAL en la base de datos
+    // Ningún atacante puede enviar datos falsos o inflados; todo se lee del servidor.
+    const admin = getAdminClient()
+    const { data: order, error: orderErr } = await admin
+      .from('orders')
+      .select('*, order_items(*)')
+      .eq('order_number', parsedOrderNum)
+      .maybeSingle()
+
+    if (orderErr || !order) {
+      return NextResponse.json({ ok: false, error: 'Pedido inexistente o no verificado' }, { status: 404 })
+    }
+
+    // Prevenir ataques de repetición / spam masivo a Telegram
+    if (order.notes && order.notes.includes('[TG_NOTIFIED]')) {
+      return NextResponse.json({ ok: true, message: 'El pedido ya fue notificado previamente' })
+    }
+
+    const safeOrderNum = escapeHtml(order.order_number)
+    const safeName = escapeHtml(order.customer_name) || 'Cliente Web'
+    const safePhone = escapeHtml(order.customer_phone) || 'No especificado'
+    const safeDelivery =
+      order.delivery_method === 'delivery'
+        ? `Envío a domicilio (${escapeHtml(order.address) || 'Sin dirección'})`
+        : 'Retiro en tienda'
+    const safePayMethod = escapeHtml(order.payment_method)
+    const safePayRef = escapeHtml(order.payment_reference)
+
+    const rawReceipt = order.receipt_url || ''
     const safeReceiptUrl =
-      typeof receiptUrl === 'string' && receiptUrl.startsWith('https://')
-        ? receiptUrl.replace(/["'<>]/g, '').trim()
+      typeof rawReceipt === 'string' && rawReceipt.startsWith('https://')
+        ? rawReceipt.replace(/["'<>]/g, '').trim()
         : null
 
-    const linesList = Array.isArray(lines) ? lines : []
-    const linesText = linesList.length > 0
-      ? linesList
+    const safeNotes = escapeHtml(order.notes?.replace(/\[TG_NOTIFIED\]/g, ''))
+
+    const itemsList = Array.isArray(order.order_items) ? order.order_items : []
+    const linesText = itemsList.length > 0
+      ? itemsList
           .map(
             (l: any) =>
-              `  • <b>${escapeHtml(l.name || 'Perfume')}</b> x${Number(l.quantity) || 1} — RD$${Number(
-                l.line_total || 0,
+              `  • <b>${escapeHtml(l.product_name || 'Perfume')}</b> x${Number(l.quantity) || 1} — RD$${(
+                Number(l.unit_price || 0) * (Number(l.quantity) || 1)
               ).toLocaleString('es-DO')}`,
           )
           .join('\n')
@@ -72,25 +100,21 @@ export async function POST(req: Request) {
       '━━━━━━━━━━━━━━━━━━━━',
       `👤 <b>Cliente:</b> ${safeName}`,
       `📞 <b>Teléfono:</b> ${safePhone}`,
-      `🛵 <b>Entrega:</b> ${delivery === 'delivery' ? `Envío a domicilio (${safeAddress})` : 'Retiro en tienda'}`,
+      `🛵 <b>Entrega:</b> ${safeDelivery}`,
       safePayMethod ? `💳 <b>Pago:</b> ${safePayMethod}` : '',
       safePayRef ? `🔢 <b>Ref. Pago:</b> <code>${safePayRef}</code>` : '',
       safeReceiptUrl ? `🧾 <b>Comprobante:</b> <a href="${safeReceiptUrl}">Ver Comprobante Adjunto</a>` : '',
-      collab
-        ? `🏷️ <b>Colaborador:</b> ${escapeHtml(collab.name)} (<code>${escapeHtml(collab.code)}</code>) — Desc: ${Number(
-            collab.discount_percent || 0,
-          )}%`
-        : '',
+      order.code_used ? `🏷️ <b>Código usado:</b> <code>${escapeHtml(order.code_used)}</code>` : '',
       safeNotes ? `📝 <b>Notas:</b> ${safeNotes}` : '',
       '',
-      '📦 <b>Artículos:</b>',
+      '📦 <b>Artículos verificados:</b>',
       linesText,
       '',
       '━━━━━━━━━━━━━━━━━━━━',
-      `💰 <b>Subtotal:</b> RD$${Number(subtotal || 0).toLocaleString('es-DO')}`,
-      Number(discountAmount || 0) > 0 ? `🏷️ <b>Descuento:</b> -RD$${Number(discountAmount).toLocaleString('es-DO')}` : '',
-      Number(shipping || 0) > 0 ? `🚚 <b>Envío:</b> RD$${Number(shipping).toLocaleString('es-DO')}` : '',
-      `💵 <b>TOTAL:</b> <b>RD$${Number(total || 0).toLocaleString('es-DO')}</b>`,
+      `💰 <b>Subtotal:</b> RD$${Number(order.subtotal || 0).toLocaleString('es-DO')}`,
+      Number(order.discount_amount || 0) > 0 ? `🏷️ <b>Descuento:</b> -RD$${Number(order.discount_amount).toLocaleString('es-DO')}` : '',
+      Number(order.shipping || 0) > 0 ? `🚚 <b>Envío:</b> RD$${Number(order.shipping).toLocaleString('es-DO')}` : '',
+      `💵 <b>TOTAL:</b> <b>RD$${Number(order.total || 0).toLocaleString('es-DO')}</b>`,
     ]
 
     const message = messageLines.filter((s) => s.trim() !== '').join('\n')
@@ -107,6 +131,18 @@ export async function POST(req: Request) {
     })
 
     const data = await res.json().catch(() => ({}))
+
+    // Marcar orden como notificada para evitar repetición
+    const updatedNotes = [order.notes?.trim(), '[TG_NOTIFIED]'].filter(Boolean).join(' ')
+    try {
+      await admin
+        .from('orders')
+        .update({ notes: updatedNotes })
+        .eq('id', order.id)
+    } catch {
+      // Ignorar fallo de actualización secundaria
+    }
+
     return NextResponse.json(data)
   } catch (error: any) {
     console.error('Error al enviar a Telegram:', error)

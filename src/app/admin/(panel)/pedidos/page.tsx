@@ -240,7 +240,8 @@ export default function PedidosPage() {
               {open.notes && <p className="rounded-xl bg-white/70 p-3 text-black/60 text-xs">{open.notes}</p>}
 
               {(() => {
-                const receiptUrl = open.receipt_url || open.notes?.match(/Comprobante:\s*(https?:\/\/[^\s\]·]+)/i)?.[1]
+                const rawUrl = open.receipt_url || open.notes?.match(/Comprobante:\s*(https?:\/\/[^\s\]·]+)/i)?.[1]
+                const receiptUrl = rawUrl && rawUrl.startsWith('https://') ? rawUrl : null
                 if (!receiptUrl) return null
                 return (
                   <div className="mt-3 rounded-2xl border border-army-800/15 bg-sand-50/80 p-3 space-y-2">
