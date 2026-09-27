@@ -1,12 +1,12 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, MessageCircle, Minus, Plus, Search, Trash2, Zap } from 'lucide-react'
+import { Check, MessageCircle, Minus, Plus, Search, ShoppingCart, Trash2, TrendingDown, Zap } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, Loading, Modal, PageTitle } from '@/components/admin/ui'
 import { errMsg, rows, useLoad } from '@/components/admin/hooks'
 import { money, waLink } from '@/lib/format'
-import { createFlashSaleOrder } from '@/actions/sales'
+import { createFlashSaleOrder, createExpenseRecord } from '@/actions/sales'
 import type { Priced } from '@/lib/types'
 
 interface Item {
@@ -28,6 +28,14 @@ interface FlashSuccess {
   product_name: string
 }
 
+interface ExpenseSuccess {
+  id: string
+  concept: string
+  category: string
+  amount: number
+  order_number?: number
+}
+
 export default function VentaPage() {
   const { supabase, storeId, myStores, toast } = useAdmin()
   const [q, setQ] = useState('')
@@ -40,6 +48,9 @@ export default function VentaPage() {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const seq = useRef(0)
+
+  // Selector principal del panel: 'sale' (Ventas) o 'expense' (Gastos)
+  const [mainTab, setMainTab] = useState<'sale' | 'expense'>('sale')
 
   // Modalidad: 'pos' (inventario normal) o 'flash' (venta rápida sin inventario)
   const [mode, setMode] = useState<'pos' | 'flash'>('pos')
@@ -55,6 +66,16 @@ export default function VentaPage() {
   const [flashPay, setFlashPay] = useState('efectivo')
   const [flashNotes, setFlashNotes] = useState('')
   const [flashSuccess, setFlashSuccess] = useState<FlashSuccess | null>(null)
+
+  // Estados para Gastos
+  const [expenseConcept, setExpenseConcept] = useState('')
+  const [expenseCategory, setExpenseCategory] = useState('Mercancía / Inventario')
+  const [expenseAmount, setExpenseAmount] = useState('')
+  const [expensePay, setExpensePay] = useState('efectivo')
+  const [expenseBeneficiary, setExpenseBeneficiary] = useState('')
+  const [expenseRef, setExpenseRef] = useState('')
+  const [expenseNotes, setExpenseNotes] = useState('')
+  const [expenseSuccess, setExpenseSuccess] = useState<ExpenseSuccess | null>(null)
 
   const items = useLoad(async () => {
     if (!storeId) return [] as Item[]
@@ -223,19 +244,83 @@ export default function VentaPage() {
     }
   }
 
+  // Registro de Gasto
+  async function handleRegisterExpense() {
+    if (!storeId) return toast('Selecciona un punto de venta', 'err')
+    const amt = Number(expenseAmount) || 0
+    if (amt <= 0) return toast('El monto del gasto debe ser mayor a 0', 'err')
+    if (!expenseConcept.trim()) return toast('Escribe el concepto o motivo del gasto', 'err')
+
+    setBusy(true)
+    try {
+      const res = await createExpenseRecord({
+        storeId,
+        concept: expenseConcept.trim(),
+        category: expenseCategory,
+        amount: amt,
+        paymentMethod: expensePay,
+        beneficiary: expenseBeneficiary.trim() || null,
+        reference: expenseRef.trim() || null,
+        notes: expenseNotes.trim() || null,
+      })
+
+      if (!res.success || !res.expense) {
+        setBusy(false)
+        return toast(res.error || 'Error al registrar el gasto', 'err')
+      }
+
+      toast(`Gasto de ${money(amt)} registrado exitosamente`)
+      setExpenseSuccess({
+        id: res.expense.id,
+        concept: res.expense.concept,
+        category: res.expense.category,
+        amount: res.expense.amount,
+        order_number: res.expense.order_number,
+      })
+
+      setExpenseConcept('')
+      setExpenseAmount('')
+      setExpenseBeneficiary('')
+      setExpenseRef('')
+      setExpenseNotes('')
+    } catch (e: any) {
+      toast(errMsg(e), 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const storeName = myStores.find((s) => s.id === storeId)?.name
 
   return (
     <>
       <PageTitle
-        title="Crear venta"
+        title="Crear venta / Gasto"
         sub={storeName ? `Punto de venta: ${storeName}` : 'Selecciona un punto de venta arriba'}
       />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_380px] lg:items-start">
         {/* COLUMNA IZQUIERDA: PRODUCTOS */}
         <div>
-          {mode === 'flash' && (
+          {mainTab === 'expense' && (
+            <div className="mb-4 flex items-center justify-between rounded-2xl border border-rose-300 bg-rose-50/80 p-3.5 text-xs text-rose-950 animate-sheet-in">
+              <div className="flex items-center gap-2">
+                <TrendingDown size={16} className="text-rose-700 shrink-0" />
+                <span>
+                  <strong>Módulo de Gastos activo:</strong> Completa el formulario a la derecha para asentar la salida de dinero de tu caja o cuenta.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMainTab('sale')}
+                className="ml-3 shrink-0 rounded-lg bg-rose-200/80 px-2.5 py-1 font-semibold text-rose-950 hover:bg-rose-300 transition"
+              >
+                Ir a Ventas
+              </button>
+            </div>
+          )}
+
+          {mainTab === 'sale' && mode === 'flash' && (
             <div className="mb-4 flex items-center justify-between rounded-2xl border border-amber-500/30 bg-amber-50/80 p-3.5 text-xs text-amber-950 animate-sheet-in">
               <div className="flex items-center gap-2">
                 <Zap size={16} className="text-amber-600 fill-amber-500 shrink-0" />
@@ -257,7 +342,13 @@ export default function VentaPage() {
             <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-black/35" />
             <input
               className="field !pl-10"
-              placeholder={mode === 'flash' ? 'Buscar fragancia para vincular a Venta Flash…' : 'Buscar producto, marca o SKU…'}
+              placeholder={
+                mainTab === 'expense'
+                  ? 'Consultar catálogo de fragancias…'
+                  : mode === 'flash'
+                  ? 'Buscar fragancia para vincular a Venta Flash…'
+                  : 'Buscar producto, marca o SKU…'
+              }
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
@@ -268,15 +359,22 @@ export default function VentaPage() {
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {shown.map((i) => {
-                const isFlashSelected = mode === 'flash' && selectedFlashProduct?.id === i.id
+                const isFlashSelected = mainTab === 'sale' && mode === 'flash' && selectedFlashProduct?.id === i.id
                 return (
                   <button
                     key={i.id}
                     type="button"
-                    disabled={mode === 'pos' && i.stock <= 0}
-                    onClick={() => handleProductClick(i)}
+                    disabled={mainTab === 'sale' && mode === 'pos' && i.stock <= 0}
+                    onClick={() => {
+                      if (mainTab === 'expense') {
+                        setExpenseConcept(`Compra / Reposición: ${i.name}`)
+                        toast(`Concepto vinculado a gasto: ${i.name}`)
+                      } else {
+                        handleProductClick(i)
+                      }
+                    }}
                     className={`card p-4 text-left transition hover:-translate-y-0.5 hover:shadow-lift active:scale-[0.98] ${
-                      mode === 'pos' && i.stock <= 0 ? 'disabled:opacity-45' : ''
+                      mainTab === 'sale' && mode === 'pos' && i.stock <= 0 ? 'disabled:opacity-45' : ''
                     } ${isFlashSelected ? 'ring-2 ring-emerald-600 bg-emerald-50/40 shadow-md' : ''}`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -300,9 +398,153 @@ export default function VentaPage() {
           )}
         </div>
 
-        {/* COLUMNA DERECHA: ASIDE DE VENTA */}
+        {/* COLUMNA DERECHA: ASIDE DE VENTA / GASTO */}
         <aside className="card space-y-4 p-5 lg:sticky lg:top-24">
-          {mode === 'pos' ? (
+          {/* BOTONES PRINCIPALES: VENTA VS GASTO */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-black/5 rounded-2xl">
+            <button
+              type="button"
+              onClick={() => {
+                setMainTab('sale')
+                setErr('')
+              }}
+              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all ${
+                mainTab === 'sale'
+                  ? 'bg-army-950 text-white shadow-sm ring-1 ring-black/10'
+                  : 'text-black/60 hover:text-black hover:bg-white/60'
+              }`}
+            >
+              <ShoppingCart size={15} />
+              <span>Venta</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMainTab('expense')
+                setErr('')
+              }}
+              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all ${
+                mainTab === 'expense'
+                  ? 'bg-rose-900 text-white shadow-sm ring-1 ring-black/10'
+                  : 'text-black/60 hover:text-black hover:bg-white/60'
+              }`}
+            >
+              <TrendingDown size={15} />
+              <span>Gasto</span>
+            </button>
+          </div>
+
+          {mainTab === 'expense' ? (
+            /* ================= MODO REGISTRAR GASTO ================= */
+            <div className="space-y-4 animate-sheet-in">
+              <div className="border-b border-black/10 pb-3">
+                <h2 className="font-display text-2xl font-semibold flex items-center gap-2 text-rose-950">
+                  <TrendingDown size={20} className="text-rose-600" /> Registrar Gasto
+                </h2>
+                <p className="text-xs text-black/50">Salida de dinero de caja o cuentas del negocio</p>
+              </div>
+
+              <Field label="Concepto / Motivo del gasto (obligatorio)">
+                <input
+                  className="field !py-2.5 text-sm"
+                  placeholder="Ej. Envío delivery, Compra frascos, Publicidad..."
+                  value={expenseConcept}
+                  onChange={(e) => setExpenseConcept(e.target.value)}
+                />
+              </Field>
+
+              <Field label="Categoría de gasto">
+                <select
+                  className="field !py-2 text-sm"
+                  value={expenseCategory}
+                  onChange={(e) => setExpenseCategory(e.target.value)}
+                >
+                  <option value="Mercancía / Inventario">Mercancía / Inventario</option>
+                  <option value="Logística y Envíos">Logística y Envíos</option>
+                  <option value="Publicidad y Marketing">Publicidad y Marketing</option>
+                  <option value="Empaques y Suministros">Empaques y Suministros</option>
+                  <option value="Alquiler y Servicios">Alquiler y Servicios</option>
+                  <option value="Sueldos / Comisiones">Sueldos / Comisiones</option>
+                  <option value="Otro Gasto General">Otro Gasto General</option>
+                </select>
+              </Field>
+
+              <Field label="Monto del Gasto (RD$)">
+                <input
+                  className="field font-mono font-semibold text-lg text-rose-950 !py-2.5"
+                  type="number"
+                  min="0"
+                  step="1"
+                  placeholder="Ej. 1500"
+                  value={expenseAmount}
+                  onChange={(e) => setExpenseAmount(e.target.value)}
+                />
+              </Field>
+
+              <Field label="Forma de pago / Salida de fondos">
+                <select
+                  className="field !py-2 text-sm"
+                  value={expensePay}
+                  onChange={(e) => setExpensePay(e.target.value)}
+                >
+                  <option value="efectivo">Efectivo en caja</option>
+                  <option value="transferencia">Transferencia bancaria</option>
+                  <option value="tarjeta">Tarjeta de débito/crédito</option>
+                </select>
+              </Field>
+
+              <Field label="Proveedor / Beneficiario (opcional)">
+                <input
+                  className="field !py-2 text-xs"
+                  placeholder="Ej. Moto Envío Express / Suplidora Central"
+                  value={expenseBeneficiary}
+                  onChange={(e) => setExpenseBeneficiary(e.target.value)}
+                />
+              </Field>
+
+              <Field label="No. Factura / Comprobante / Ref (opcional)">
+                <input
+                  className="field !py-2 text-xs font-mono"
+                  placeholder="Ej. B010003429 / Ref: 98124"
+                  value={expenseRef}
+                  onChange={(e) => setExpenseRef(e.target.value)}
+                />
+              </Field>
+
+              <Field label="Nota adicional (opcional)">
+                <input
+                  className="field !py-2 text-xs"
+                  placeholder="Detalles adicionales..."
+                  value={expenseNotes}
+                  onChange={(e) => setExpenseNotes(e.target.value)}
+                />
+              </Field>
+
+              {/* Resumen del Egreso */}
+              <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-4 space-y-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-rose-900 flex items-center gap-1.5">
+                  <span className="inline-block h-2 w-2 rounded-full bg-rose-600" />
+                  Total Egreso a Registrar
+                </span>
+                <p className="font-display text-3xl font-bold text-rose-950 tabular-nums">
+                  {money(Number(expenseAmount) || 0)}
+                </p>
+                <p className="text-[11px] text-rose-800/80">
+                  Punto de venta: {storeName || 'Online'} · Pago: {expensePay}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                className="btn-primary w-full !py-3.5 !bg-rose-800 hover:!bg-rose-900 text-white font-semibold flex items-center justify-center gap-2 shadow-sm transition active:scale-[0.98]"
+                disabled={busy || (Number(expenseAmount) || 0) <= 0 || !expenseConcept.trim()}
+                onClick={handleRegisterExpense}
+              >
+                <TrendingDown size={16} />
+                {busy ? 'Registrando gasto…' : 'Registrar Gasto'}
+              </button>
+            </div>
+          ) : mode === 'pos' ? (
             /* ================= MODO POS NORMAL ================= */
             <>
               <h2 className="font-display text-2xl font-semibold">Venta actual</h2>
@@ -643,6 +885,56 @@ export default function VentaPage() {
               <div className="flex justify-between text-emerald-800">
                 <span className="font-semibold">Ganancia Neta:</span>
                 <span className="font-bold text-sm">{money(flashSuccess.profit)}</span>
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* MODAL DE CONFIRMACIÓN DE GASTO */}
+      {expenseSuccess && (
+        <Modal
+          title="¡Gasto registrado con éxito!"
+          onClose={() => setExpenseSuccess(null)}
+          footer={
+            <button
+              type="button"
+              className="btn-primary btn-sm !bg-rose-800 hover:!bg-rose-900 text-white"
+              onClick={() => setExpenseSuccess(null)}
+            >
+              Aceptar
+            </button>
+          }
+        >
+          <div className="space-y-4 text-center sm:text-left">
+            <div className="flex items-center gap-3">
+              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-rose-100 text-rose-800">
+                <Check size={24} />
+              </div>
+              <div>
+                <p className="font-semibold text-army-950">Egreso asentado correctamente</p>
+                <p className="text-xs text-black/50">Se ha guardado la salida de dinero en el sistema.</p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-black/10 bg-white/70 p-4 text-xs space-y-2">
+              <div className="flex justify-between">
+                <span className="text-black/50">Concepto:</span>
+                <span className="font-medium text-army-950">{expenseSuccess.concept}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-black/50">Categoría:</span>
+                <span className="font-medium text-army-950">{expenseSuccess.category}</span>
+              </div>
+              {expenseSuccess.order_number && (
+                <div className="flex justify-between">
+                  <span className="text-black/50">Registro #:</span>
+                  <span className="font-mono text-black/70">#{expenseSuccess.order_number}</span>
+                </div>
+              )}
+              <div className="flex justify-between border-t border-black/5 pt-2 text-rose-800">
+                <span className="font-semibold">Monto del Gasto:</span>
+                <span className="font-bold text-sm">{money(expenseSuccess.amount)}</span>
               </div>
             </div>
           </div>

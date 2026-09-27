@@ -28,7 +28,7 @@ const RANK: Record<Role, number> = { employee: 0, manager: 1, admin: 2 }
 
 const NAV = [
   { href: '/admin', label: 'Dashboard', icon: LayoutDashboard, min: 'employee' },
-  { href: '/admin/venta', label: 'Crear venta', icon: ShoppingCart, min: 'employee' },
+  { href: '/admin/venta', label: 'Crear venta / Gasto', icon: ShoppingCart, min: 'employee' },
   { href: '/admin/pedidos', label: 'Pedidos', icon: ClipboardList, min: 'employee' },
   { href: '/admin/productos', label: 'Productos', icon: Package, min: 'employee' },
   { href: '/admin/inventario', label: 'Inventario', icon: Boxes, min: 'employee' },

@@ -149,3 +149,166 @@ export async function createFlashSaleOrder(params: FlashSaleInput) {
     return { success: false, error: err?.message || 'Error inesperado' }
   }
 }
+
+export interface ExpenseInput {
+  storeId: string
+  concept: string
+  category: string
+  amount: number
+  paymentMethod: string
+  beneficiary?: string | null
+  reference?: string | null
+  notes?: string | null
+}
+
+export async function createExpenseRecord(params: ExpenseInput) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado: Debes iniciar sesión como personal' }
+    }
+
+    const admin = getAdminClient()
+
+    const { data: profile } = await admin
+      .from('profiles')
+      .select('id, role, active')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    if (!profile || !profile.active) {
+      return { success: false, error: 'Acceso denegado: Tu cuenta no tiene permisos para registrar gastos' }
+    }
+
+    const isStaff = ['admin', 'manager', 'employee'].includes(profile.role)
+    if (!isStaff) {
+      return { success: false, error: 'Rol no autorizado para registrar gastos' }
+    }
+
+    if (!params.storeId) {
+      return { success: false, error: 'Selecciona un punto de venta válido' }
+    }
+
+    if (profile.role === 'employee') {
+      const { data: link } = await admin
+        .from('store_users')
+        .select('store_id')
+        .eq('user_id', user.id)
+        .eq('store_id', params.storeId)
+        .maybeSingle()
+
+      if (!link) {
+        return { success: false, error: 'No tienes asignado este punto de venta' }
+      }
+    }
+
+    const amount = Number(params.amount) || 0
+    if (amount <= 0) {
+      return { success: false, error: 'El monto del gasto debe ser mayor a 0' }
+    }
+
+    const cleanConcept = (params.concept || '').trim()
+    if (!cleanConcept) {
+      return { success: false, error: 'El concepto o descripción del gasto es obligatorio' }
+    }
+
+    const category = (params.category || 'General').trim()
+    const beneficiary = (params.beneficiary || '').trim()
+    const reference = (params.reference || '').trim()
+    const extraNotes = (params.notes || '').trim()
+
+    // 1. Intento de inserción en tabla expenses si existiera
+    try {
+      const { data: expRow, error: expErr } = await admin
+        .from('expenses')
+        .insert({
+          store_id: params.storeId,
+          concept: cleanConcept,
+          category,
+          amount,
+          payment_method: params.paymentMethod || 'efectivo',
+          beneficiary: beneficiary || null,
+          reference: reference || null,
+          notes: extraNotes || null,
+          created_by: user.id,
+        })
+        .select()
+        .maybeSingle()
+
+      if (!expErr && expRow) {
+        return {
+          success: true,
+          expense: {
+            id: expRow.id,
+            concept: cleanConcept,
+            category,
+            amount,
+            beneficiary,
+          },
+        }
+      }
+    } catch {
+      // Ignorar si no existe tabla expenses en Postgres
+    }
+
+    // 2. Registro seguro y compatible en orders (auditoría sin alterar ventas globales)
+    const machineTag = `[GASTO:amount=${amount}:category=${category}]`
+    const humanTag = `[GASTO] Concepto: ${cleanConcept} | Cat: ${category} | Monto: RD$${amount.toLocaleString('es-DO')}${beneficiary ? ` | Proveedor: ${beneficiary}` : ''}${reference ? ` | Ref: ${reference}` : ''}`
+    const fullNotes = [extraNotes, machineTag, humanTag].filter(Boolean).join(' · ')
+
+    const { data: order, error: orderErr } = await admin
+      .from('orders')
+      .insert({
+        source: 'pos',
+        store_id: params.storeId,
+        customer_name: beneficiary || `Gasto: ${category}`,
+        customer_phone: null,
+        delivery_method: 'pickup',
+        status: 'delivered',
+        stock_committed: false,
+        payment_method: params.paymentMethod || 'efectivo',
+        subtotal: 0,
+        discount_percent: 0,
+        discount_fixed: 0,
+        discount_amount: 0,
+        shipping: 0,
+        total: 0, // 0 para no alterar las métricas de ingresos
+        notes: fullNotes,
+        created_by: user.id,
+      })
+      .select('id, order_number, total, customer_name')
+      .single()
+
+    if (orderErr || !order) {
+      console.error('Error insertando orden de gasto en Supabase:', orderErr)
+      return { success: false, error: orderErr?.message || 'Error al guardar el gasto' }
+    }
+
+    await admin.from('order_items').insert({
+      order_id: order.id,
+      product_name: `[GASTO: ${category}] ${cleanConcept}`,
+      quantity: 1,
+      unit_price: amount,
+    })
+
+    return {
+      success: true,
+      expense: {
+        id: order.id,
+        order_number: order.order_number,
+        concept: cleanConcept,
+        category,
+        amount,
+        beneficiary,
+      },
+    }
+  } catch (err: any) {
+    console.error('Excepción en createExpenseRecord:', err)
+    return { success: false, error: err?.message || 'Error inesperado al registrar el gasto' }
+  }
+}
+
