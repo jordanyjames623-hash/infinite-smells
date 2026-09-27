@@ -15,7 +15,8 @@ interface OrderMessageInput {
   name: string
   phone: string
   address: string
-  delivery: 'pickup' | 'delivery'
+  delivery: string
+  deliveryLabel?: string
   paymentMethod?: string
   paymentReference?: string
   hasReceipt?: boolean
@@ -40,14 +41,14 @@ export function buildOrderMessage(o: OrderMessageInput): string {
     out.push('')
     out.push(`Descuento aplicado: ${money(o.discountAmount)}`)
   }
-  if (o.shipping > 0) out.push(`Envío: ${money(o.shipping)}`)
+  if (o.shipping > 0) out.push(`Envío (${o.deliveryLabel || 'Entrega'}): ${money(o.shipping)}`)
   out.push('')
   out.push(`TOTAL: ${money(o.total)}`)
   out.push('')
   out.push(`Nombre: ${o.name}`)
   out.push(`Teléfono: ${o.phone}`)
-  out.push(`Dirección: ${o.delivery === 'delivery' ? o.address : '—'}`)
-  out.push(`Forma de entrega: ${o.delivery === 'delivery' ? 'Envío a domicilio' : 'Retiro en tienda'}`)
+  out.push(`Dirección: ${o.delivery === 'pickup' ? 'Retiro en tienda física' : o.address}`)
+  out.push(`Forma de entrega: ${o.deliveryLabel || (o.delivery === 'pickup' ? 'Retiro en tienda' : 'Envío a domicilio')}`)
   if (o.paymentMethod) {
     out.push(`Método de pago: ${o.paymentMethod}`)
     if (o.paymentReference) out.push(`Referencia / Comprobante: ${o.paymentReference}`)

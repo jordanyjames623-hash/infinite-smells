@@ -6,12 +6,15 @@ import { Field, Loading, PageTitle } from '@/components/admin/ui'
 import { rows, run, useLoad } from '@/components/admin/hooks'
 import { waNumber } from '@/lib/format'
 import { AlertTriangle, Trash2, Lock, X } from 'lucide-react'
+import { saveSettingsAction } from '@/actions/settings'
 
 export default function ConfiguracionPage() {
   const { supabase, toast } = useAdmin()
   const [name, setName] = useState('')
   const [wa, setWa] = useState('')
-  const [fee, setFee] = useState('0')
+  const [feeDelivery, setFeeDelivery] = useState('150')
+  const [feeSfm, setFeeSfm] = useState('200')
+  const [feeOtherCity, setFeeOtherCity] = useState('300')
   const [busy, setBusy] = useState(false)
 
   const [showResetModal, setShowResetModal] = useState(false)
@@ -25,7 +28,10 @@ export default function ConfiguracionPage() {
     const m = new Map(data.data.map((r) => [r.key, r.value]))
     setName(String(m.get('business_name') ?? 'Infinite Smells'))
     setWa(String(m.get('whatsapp_number') ?? ''))
-    setFee(String(m.get('shipping_fee') ?? '0'))
+    const baseFee = String(m.get('shipping_fee') ?? '150')
+    setFeeDelivery(String(m.get('shipping_fee_delivery') ?? baseFee))
+    setFeeSfm(String(m.get('shipping_fee_sfm') ?? '200'))
+    setFeeOtherCity(String(m.get('shipping_fee_other_city') ?? m.get('shipping_fee_otra_ciudad') ?? '300'))
   }, [data.data])
 
   async function save() {
@@ -33,15 +39,19 @@ export default function ConfiguracionPage() {
     if (number && number.length < 10) return toast('El número de WhatsApp parece incompleto', 'err')
     setBusy(true)
     try {
-      await run(
-        supabase.from('settings').upsert([
-          { key: 'business_name', value: name.trim() || 'Infinite Smells', is_public: true },
-          { key: 'whatsapp_number', value: number, is_public: true },
-          { key: 'shipping_fee', value: Math.max(0, Number(fee) || 0), is_public: true },
-        ]),
-      )
+      const res = await saveSettingsAction({
+        businessName: name.trim() || 'Infinite Smells',
+        whatsappNumber: number,
+        shippingFeeDelivery: Number(feeDelivery) || 0,
+        shippingFeeSfm: Number(feeSfm) || 0,
+        shippingFeeOtherCity: Number(feeOtherCity) || 0,
+      })
+      if (!res.success) {
+        return toast(res.error || 'Error al guardar configuración', 'err')
+      }
       setWa(number)
-      toast('Configuración guardada')
+      toast('Configuración guardada exitosamente')
+      data.reload()
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : (e as { message?: string })?.message || String(e)
       toast(msg, 'err')
@@ -93,9 +103,50 @@ export default function ConfiguracionPage() {
             <Field label="WhatsApp que recibe los pedidos" hint="Con código de país, solo dígitos. Si escribes 10 dígitos se agrega el +1 (RD). Ej: 18095551234">
               <input className="field" inputMode="tel" value={wa} onChange={(e) => setWa(e.target.value)} placeholder="18095551234" />
             </Field>
-            <Field label="Costo de envío a domicilio (RD$)" hint="0 = “Por coordinar”. Se suma al total cuando el cliente elige envío.">
-              <input className="field" type="number" min="0" step="1" value={fee} onChange={(e) => setFee(e.target.value)} />
-            </Field>
+            {/* SECCIÓN DE TARIFAS DE ENVÍO */}
+            <div className="space-y-4 pt-3 border-t border-white/10">
+              <div>
+                <h3 className="font-semibold text-sm text-sand-50">Tarifas de envío según zona</h3>
+                <p className="text-xs text-sand-200/50">
+                  Asigna el precio de envío para cada zona. El cliente seleccionará su zona en el carrito de compras.
+                </p>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="Delivery (RD$)" hint="Urbano / Motor local">
+                  <input
+                    className="field font-mono font-semibold"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={feeDelivery}
+                    onChange={(e) => setFeeDelivery(e.target.value)}
+                  />
+                </Field>
+
+                <Field label="SFM (RD$)" hint="San Francisco de Macorís">
+                  <input
+                    className="field font-mono font-semibold"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={feeSfm}
+                    onChange={(e) => setFeeSfm(e.target.value)}
+                  />
+                </Field>
+
+                <Field label="Otra ciudad (RD$)" hint="Envío nacional / Provincias">
+                  <input
+                    className="field font-mono font-semibold"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={feeOtherCity}
+                    onChange={(e) => setFeeOtherCity(e.target.value)}
+                  />
+                </Field>
+              </div>
+            </div>
             <button type="button" className="btn-primary" disabled={busy} onClick={save}>
               {busy ? 'Guardando…' : 'Guardar configuración'}
             </button>

@@ -46,9 +46,23 @@ export async function getPublicSettings(): Promise<PublicSettings> {
   const { data } = await publicClient().from('settings').select('key,value')
   const map = new Map<string, unknown>(((data ?? []) as { key: string; value: unknown }[]).map((r) => [r.key, r.value]))
   const wa = String(map.get('whatsapp_number') ?? '').trim()
+  const baseFee = Number(map.get('shipping_fee') ?? 150)
+  const feeDelivery = map.has('shipping_fee_delivery') ? Number(map.get('shipping_fee_delivery')) : baseFee
+  const feeSfm = map.has('shipping_fee_sfm') ? Number(map.get('shipping_fee_sfm')) : baseFee
+  const feeOtherCity = map.has('shipping_fee_other_city')
+    ? Number(map.get('shipping_fee_other_city'))
+    : map.has('shipping_fee_otra_ciudad')
+    ? Number(map.get('shipping_fee_otra_ciudad'))
+    : 300
+
   return {
     name: String(map.get('business_name') ?? BRAND),
     whatsapp: wa || FALLBACK_WHATSAPP,
-    shippingFee: Number(map.get('shipping_fee') ?? 0),
+    shippingFee: feeDelivery,
+    shippingRates: {
+      delivery: feeDelivery,
+      sfm: feeSfm,
+      otherCity: feeOtherCity,
+    },
   }
 }

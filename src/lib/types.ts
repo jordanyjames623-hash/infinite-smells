@@ -341,10 +341,17 @@ export interface Priced {
   total: number
 }
 
+export interface ShippingRates {
+  delivery: number
+  sfm: number
+  otherCity: number
+}
+
 export interface PublicSettings {
   name: string
   whatsapp: string
   shippingFee: number
+  shippingRates: ShippingRates
 }
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {

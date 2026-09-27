@@ -63,7 +63,19 @@ interface CollabInfo {
   discount_percent: number
 }
 
-export function CartView({ whatsapp, business }: { whatsapp: string; business: string }) {
+export function CartView({
+  whatsapp,
+  business,
+  shippingRates,
+}: {
+  whatsapp: string
+  business: string
+  shippingRates?: {
+    delivery: number
+    sfm: number
+    otherCity: number
+  }
+}) {
   const supabase = getSupabase()
   const { lines, ready, code, setQty, remove, clear, setCode } = useCart()
 
@@ -82,6 +94,7 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
   const [verifyingCollab, setVerifyingCollab] = useState(false)
 
   const [delivery, setDelivery] = useState<Delivery>('pickup')
+  const [shippingZone, setShippingZone] = useState<'delivery' | 'sfm' | 'other_city'>('delivery')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('transfer')
   const [selectedBank, setSelectedBank] = useState<BankId>('banreservas')
   const [paymentReference, setPaymentReference] = useState('')
@@ -263,6 +276,29 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
     }
   }
 
+  const rates = useMemo(
+    () => ({
+      delivery: Number(shippingRates?.delivery ?? 150),
+      sfm: Number(shippingRates?.sfm ?? 200),
+      otherCity: Number(shippingRates?.otherCity ?? 300),
+    }),
+    [shippingRates],
+  )
+
+  const currentShippingFee = useMemo(() => {
+    if (delivery === 'pickup') return 0
+    if (shippingZone === 'sfm') return rates.sfm
+    if (shippingZone === 'other_city') return rates.otherCity
+    return rates.delivery
+  }, [delivery, shippingZone, rates])
+
+  const deliveryLabel = useMemo(() => {
+    if (delivery === 'pickup') return 'Retiro en tienda física'
+    if (shippingZone === 'sfm') return `Envío a SFM (${money(rates.sfm)})`
+    if (shippingZone === 'other_city') return `Envío a Otra ciudad (${money(rates.otherCity)})`
+    return `Delivery local (${money(rates.delivery)})`
+  }, [delivery, shippingZone, rates])
+
   const collabDiscountAmount = useMemo(() => {
     if (!appliedCollab || !priced) return 0
     const pct = Number(appliedCollab.discount_percent || 0)
@@ -272,8 +308,10 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
 
   const finalTotal = useMemo(() => {
     if (!priced) return 0
-    return Math.max(0, Number(priced.total) - collabDiscountAmount)
-  }, [priced, collabDiscountAmount])
+    const subtotal = Number(priced.subtotal || 0)
+    const discountAmount = Number(priced.discount_amount || 0) + collabDiscountAmount
+    return Math.max(0, subtotal - discountAmount + currentShippingFee)
+  }, [priced, collabDiscountAmount, currentShippingFee])
 
   async function send() {
     setErr('')
@@ -320,11 +358,14 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
     const collabNote = appliedCollab
       ? `[Colaborador: ${appliedCollab.name} (${appliedCollab.code}) ID:${appliedCollab.id}]`
       : ''
+    const shippingNote = delivery === 'delivery'
+      ? `[Zona: ${shippingZone === 'sfm' ? 'SFM' : shippingZone === 'other_city' ? 'Otra ciudad' : 'Delivery'} (${money(currentShippingFee)})]`
+      : '[Entrega: Retiro en tienda]'
     const paymentNote = paymentMethod === 'transfer'
       ? `[Pago: ${paymentMethodLabel}${paymentReference.trim() ? ` · Ref: ${paymentReference.trim()}` : ''}${uploadedReceiptUrl ? ` · Comprobante: ${uploadedReceiptUrl}` : ''}]`
       : `[Pago: ${paymentMethodLabel}]`
 
-    const fullNotes = [notes.trim(), collabNote, paymentNote].filter(Boolean).join(' · ')
+    const fullNotes = [notes.trim(), shippingNote, collabNote, paymentNote].filter(Boolean).join(' · ')
 
     const { data, error } = await supabase.rpc('place_catalog_order', {
       p_items: lines.map((l) => ({ product_id: l.id, quantity: l.qty })),
@@ -344,12 +385,15 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
       return
     }
 
-    // Actualización de orden con método de pago, referencia, comprobante y colaborador
+    // Actualización de orden con método de pago, referencia, comprobante, envío y colaborador
     const updatePayload: Record<string, any> = {
       payment_method: paymentMethodLabel,
       payment_reference: paymentReference.trim() || null,
       receipt_url: uploadedReceiptUrl,
       notes: fullNotes,
+      shipping: currentShippingFee,
+      delivery_method: deliveryLabel,
+      total: finalTotal,
     }
 
     if (appliedCollab) {
@@ -382,12 +426,13 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
       discountPercent: (Number(res.discount_percent) || 0) + (appliedCollab?.discount_percent || 0),
       discountFixed: Number(res.discount_fixed),
       discountAmount: Number(res.discount_amount) + collabDiscountAmount,
-      shipping: Number(res.shipping),
+      shipping: currentShippingFee,
       total: finalTotal,
       name: name.trim(),
       phone: phone.trim(),
       address: address.trim(),
       delivery,
+      deliveryLabel,
       paymentMethod: paymentMethodLabel,
       paymentReference: paymentReference.trim() || undefined,
       hasReceipt: !!uploadedReceiptUrl,
@@ -405,7 +450,7 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
         checkoutToken: res.checkout_token,
         customerName: name.trim(),
         customerPhone: phone.trim(),
-        delivery,
+        delivery: deliveryLabel,
         address: address.trim(),
         paymentMethod: paymentMethodLabel,
         paymentReference: paymentReference.trim() || null,
@@ -416,7 +461,7 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
         collab: appliedCollab
           ? { name: appliedCollab.name, code: appliedCollab.code, discount_percent: appliedCollab.discount_percent }
           : null,
-        shipping: Number(res.shipping),
+        shipping: currentShippingFee,
         total: finalTotal,
         notes: fullNotes,
       }),
@@ -593,14 +638,81 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
               ))}
             </div>
           </div>
+
+          {/* Sub-selector de Tipo de Envío / Zona */}
+          {delivery === 'delivery' && (
+            <div className="space-y-2 animate-fade-in pt-1">
+              <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-army-700">
+                Selecciona tipo de envío / zona
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShippingZone('delivery')}
+                  className={`flex flex-col items-center justify-center p-3 rounded-2xl border text-center transition-all ${
+                    shippingZone === 'delivery'
+                      ? 'border-army-800 bg-army-100/90 text-army-950 font-semibold shadow-sm ring-1 ring-army-800/20'
+                      : 'border-black/10 bg-white/60 text-black/70 hover:bg-white'
+                  }`}
+                >
+                  <span className="text-xs font-medium">🛵 Delivery Local</span>
+                  <span className="font-mono text-xs font-bold text-army-800 mt-0.5">
+                    {rates.delivery === 0 ? 'Gratis' : money(rates.delivery)}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShippingZone('sfm')}
+                  className={`flex flex-col items-center justify-center p-3 rounded-2xl border text-center transition-all ${
+                    shippingZone === 'sfm'
+                      ? 'border-army-800 bg-army-100/90 text-army-950 font-semibold shadow-sm ring-1 ring-army-800/20'
+                      : 'border-black/10 bg-white/60 text-black/70 hover:bg-white'
+                  }`}
+                >
+                  <span className="text-xs font-medium">📍 SFM</span>
+                  <span className="font-mono text-xs font-bold text-army-800 mt-0.5">
+                    {rates.sfm === 0 ? 'Gratis' : money(rates.sfm)}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShippingZone('other_city')}
+                  className={`flex flex-col items-center justify-center p-3 rounded-2xl border text-center transition-all ${
+                    shippingZone === 'other_city'
+                      ? 'border-army-800 bg-army-100/90 text-army-950 font-semibold shadow-sm ring-1 ring-army-800/20'
+                      : 'border-black/10 bg-white/60 text-black/70 hover:bg-white'
+                  }`}
+                >
+                  <span className="text-xs font-medium">🚚 Otra ciudad</span>
+                  <span className="font-mono text-xs font-bold text-army-800 mt-0.5">
+                    {rates.otherCity === 0 ? 'Gratis' : money(rates.otherCity)}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+
+
+
           {delivery === 'delivery' && (
             <label className="block animate-fade-in">
-              <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-army-700">Dirección</span>
+              <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-army-700">
+                {shippingZone === 'other_city'
+                  ? 'Dirección completa y provincia / empresa de transporte'
+                  : 'Dirección de entrega'}
+              </span>
               <input
                 className="field"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 autoComplete="street-address"
+                placeholder={
+                  shippingZone === 'other_city'
+                    ? 'Ciudad, provincia, sector, o especificar transporte (Metro Pac, Caribe Tours, etc.)'
+                    : 'Calle, número, sector y referencias...'
+                }
               />
             </label>
           )}
@@ -898,8 +1010,18 @@ export function CartView({ whatsapp, business }: { whatsapp: string; business: s
           )}
           <div className="flex justify-between">
             <dt className="text-black/55">Envío</dt>
-            <dd className="tabular-nums">
-              {priced ? (priced.shipping > 0 ? money(priced.shipping) : delivery === 'delivery' ? 'Por coordinar' : 'Gratis') : '—'}
+            <dd className="tabular-nums font-semibold text-army-900">
+              {currentShippingFee === 0
+                ? 'Gratis'
+                : `${money(currentShippingFee)} (${
+                    delivery === 'pickup'
+                      ? 'Retiro'
+                      : shippingZone === 'sfm'
+                      ? 'SFM'
+                      : shippingZone === 'other_city'
+                      ? 'Otra ciudad'
+                      : 'Delivery'
+                  })`}
             </dd>
           </div>
           <div className="flex items-baseline justify-between border-t border-black/10 pt-4">

@@ -77,6 +77,15 @@ export async function finalizeCheckout(
     if (typeof payload.payment_method === 'string') {
       safeUpdate.payment_method = payload.payment_method.slice(0, 100)
     }
+    if (typeof payload.delivery_method === 'string') {
+      safeUpdate.delivery_method = payload.delivery_method.slice(0, 100)
+    }
+    if (typeof payload.shipping === 'number') {
+      safeUpdate.shipping = Math.max(0, payload.shipping)
+    }
+    if (typeof payload.total === 'number') {
+      safeUpdate.total = Math.max(0, payload.total)
+    }
     if (payload.payment_reference === null || typeof payload.payment_reference === 'string') {
       safeUpdate.payment_reference = payload.payment_reference ? String(payload.payment_reference).slice(0, 100) : null
     }

@@ -13,6 +13,7 @@ import {
   CreditCard,
   Globe,
   Handshake,
+  Landmark,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -56,7 +57,8 @@ const NAV_GROUPS: NavGroup[] = [
   {
     title: 'Principal',
     items: [
-      { href: '/admin', label: 'Dashboard', icon: LayoutDashboard, min: 'employee' },
+      { href: '/admin', label: 'Inicio', icon: LayoutDashboard, min: 'employee' },
+      { href: '/admin/cartera', label: 'Cartera', icon: Wallet, min: 'employee' },
       { href: '/admin/venta', label: 'Crear venta / Gasto', icon: ShoppingCart, min: 'employee' },
       { href: '/admin/pedidos', label: 'Pedidos', icon: ClipboardList, min: 'employee' },
     ],
@@ -67,7 +69,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/inventario', label: 'Inventario', icon: Boxes, min: 'employee' },
       { href: '/admin/productos', label: 'Productos', icon: Package, min: 'employee' },
       { href: '/admin/compras', label: 'Compras & Proveedores', icon: Truck, min: 'manager' },
-      { href: '/admin/caja', label: 'Caja & Turnos', icon: Wallet, min: 'employee' },
+      { href: '/admin/caja', label: 'Caja & Turnos', icon: Landmark, min: 'employee' },
     ],
   },
   {
