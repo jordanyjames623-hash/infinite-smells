@@ -75,8 +75,9 @@ Ubicación: `src/app/admin/(panel)/page.tsx`
 
 1. **Content Security Policy (CSP) y WebSockets**:
    - Configurado en `next.config.mjs` y reforzado dinámicamente en `src/middleware.ts`.
-   - Directiva `connect-src`: `'self' https://*.supabase.co wss://*.supabase.co https://api.telegram.org;`.
-   - Permite tanto peticiones REST como el canal Realtime WebSockets (`wss://`) de Supabase sin errores de conexión insegura.
+   - Directiva `connect-src`: `'self' https://*.supabase.co wss://*.supabase.co https://fmfcepxbpkrbpyivguni.supabase.co wss://fmfcepxbpkrbpyivguni.supabase.co wss: ws: https://api.telegram.org;`.
+   - Soporte universal (incluyendo WebKit/Safari): la inclusión explícita del host de Supabase y los esquemas `wss:` y `ws:` previene el bloqueo de WebSockets por errores del parser de wildcards en Safari (`SecurityError: The operation is insecure`).
+   - Unificación de configuración: se eliminó `next.config.js` redundante para consolidar en `next.config.mjs` tanto las reglas de `images.remotePatterns` como las `headers` de seguridad y `rewrites`.
 2. **Cabeceras Defensivas HTTP**:
    - `X-Frame-Options: DENY` (Protección contra Clickjacking).
    - `X-Content-Type-Options: nosniff` (Anti-MIME Sniffing).
