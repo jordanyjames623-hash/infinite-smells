@@ -78,7 +78,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: 'Comercial & Clientes',
     items: [
       { href: '/admin/clientes', label: 'Clientes & CRM', icon: Users, min: 'employee' },
-      { href: '/admin/creditos', label: 'Cuentas por Cobrar', icon: CreditCard, min: 'employee' },
+      { href: '/admin/creditos', label: 'Cuentas por Cobrar / Pagar', icon: CreditCard, min: 'employee' },
       { href: '/admin/colaboradores', label: 'Colaboradores & B2B', icon: Handshake, min: 'manager' },
       { href: '/admin/ofertas', label: 'Ofertas & Precios', icon: Tag, min: 'manager' },
       { href: '/admin/descuentos', label: 'Cupones', icon: Percent, min: 'manager' },

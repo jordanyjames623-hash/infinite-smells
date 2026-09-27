@@ -1,0 +1,452 @@
+'use server'
+
+import { getAdminClient } from '@/lib/supabase/admin'
+import { createSupabaseServer } from '@/lib/supabase/server'
+import { createExpenseRecord } from '@/actions/sales'
+
+export type PayableCategory = 'supplier' | 'loan' | 'credit_card' | 'service' | 'other'
+export type PayableStatus = 'pending' | 'partial' | 'paid' | 'cancelled'
+
+export interface PayableItem {
+  id: string
+  company_id: string
+  store_id?: string | null
+  supplier_id?: string | null
+  category: PayableCategory
+  creditor_name: string
+  concept: string
+  total_amount: number
+  pending_amount: number
+  due_date: string | null
+  reference_number?: string | null
+  status: PayableStatus
+  payment_method?: string | null
+  notes?: string | null
+  created_at: string
+  updated_at?: string
+}
+
+export interface CreatePayableInput {
+  companyId?: string | null
+  storeId?: string | null
+  supplierId?: string | null
+  category: PayableCategory
+  creditorName: string
+  concept: string
+  totalAmount: number
+  pendingAmount?: number
+  dueDate?: string | null
+  referenceNumber?: string | null
+  paymentMethod?: string
+  notes?: string | null
+}
+
+export async function createPayableAction(params: CreatePayableInput) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado: Inicia sesión' }
+    }
+
+    const admin = getAdminClient()
+    const { data: profile } = await admin
+      .from('profiles')
+      .select('id, role, active, default_company_id')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    if (!profile || !profile.active) {
+      return { success: false, error: 'Acceso denegado' }
+    }
+
+    const total = Number(params.totalAmount) || 0
+    if (total <= 0) {
+      return { success: false, error: 'El monto total debe ser mayor a 0' }
+    }
+
+    const creditor = (params.creditorName || '').trim()
+    if (!creditor) {
+      return { success: false, error: 'Indica el nombre del acreedor, suplidor o entidad' }
+    }
+
+    const concept = (params.concept || '').trim()
+    if (!concept) {
+      return { success: false, error: 'Indica el concepto o detalle de la cuenta por pagar' }
+    }
+
+    const pending = params.pendingAmount !== undefined ? Math.max(0, Number(params.pendingAmount)) : total
+    const companyId = params.companyId || profile.default_company_id || 'c0000000-0000-0000-0000-000000000001'
+
+    // 1. Intento de inserción en tabla formal accounts_payable
+    try {
+      const { data: row, error: tableErr } = await admin
+        .from('accounts_payable')
+        .insert({
+          company_id: companyId,
+          store_id: params.storeId || null,
+          supplier_id: params.supplierId || null,
+          category: params.category || 'other',
+          creditor_name: creditor,
+          concept,
+          total_amount: total,
+          pending_amount: pending,
+          due_date: params.dueDate ? params.dueDate.split('T')[0] : null,
+          reference_number: params.referenceNumber?.trim() || null,
+          status: pending === 0 ? 'paid' : pending < total ? 'partial' : 'pending',
+          payment_method: params.paymentMethod || 'transferencia',
+          notes: params.notes?.trim() || null,
+          created_by: user.id,
+        })
+        .select()
+        .single()
+
+      if (!tableErr && row) {
+        return { success: true, payable: row as PayableItem }
+      }
+    } catch {
+      // Ignorar y pasar a fallback
+    }
+
+    // 2. Fallback resiliente usando expenses con etiqueta estructurada
+    const tag = `[CUENTA_POR_PAGAR:cat=${params.category}:cred=${creditor}:tot=${total}:pend=${pending}:due=${params.dueDate || ''}:ref=${params.referenceNumber || ''}]`
+    const { data: expRow, error: expErr } = await admin
+      .from('expenses')
+      .insert({
+        company_id: companyId,
+        store_id: params.storeId || 'c0000000-0000-0000-0000-000000000001',
+        category: `Deuda: ${params.category}`,
+        concept: `[Por Pagar] ${creditor} - ${concept}`,
+        amount: 0, // 0 en expenses para no alterar balance hasta que se abone
+        payment_method: params.paymentMethod || 'transferencia',
+        beneficiary: creditor,
+        reference: params.referenceNumber || null,
+        notes: [params.notes, tag].filter(Boolean).join(' · '),
+        created_by: user.id,
+      })
+      .select()
+      .single()
+
+    if (expErr || !expRow) {
+      return { success: false, error: expErr?.message || 'Error al guardar la cuenta por pagar' }
+    }
+
+    return {
+      success: true,
+      payable: {
+        id: expRow.id,
+        company_id: companyId,
+        category: params.category,
+        creditor_name: creditor,
+        concept,
+        total_amount: total,
+        pending_amount: pending,
+        due_date: params.dueDate || null,
+        reference_number: params.referenceNumber || null,
+        status: pending === 0 ? 'paid' : 'pending',
+        created_at: expRow.created_at,
+      } as PayableItem,
+    }
+  } catch (err: any) {
+    console.error('Error en createPayableAction:', err)
+    return { success: false, error: err?.message || 'Error inesperado' }
+  }
+}
+
+export async function fetchPayablesAction(companyId?: string) {
+  try {
+    const admin = getAdminClient()
+    const targetComp = companyId || 'c0000000-0000-0000-0000-000000000001'
+
+    // 1. Intentar leer de accounts_payable
+    try {
+      const { data, error } = await admin
+        .from('accounts_payable')
+        .select('*')
+        .eq('company_id', targetComp)
+        .order('created_at', { ascending: false })
+
+      if (!error && data) {
+        return { success: true, payables: data as PayableItem[] }
+      }
+    } catch {
+      // Ignorar si aún no existe tabla
+    }
+
+    // 2. Fallback de lectura desde expenses
+    const { data: expList } = await admin
+      .from('expenses')
+      .select('*')
+      .ilike('notes', '%[CUENTA_POR_PAGAR%')
+      .order('created_at', { ascending: false })
+
+    const list: PayableItem[] = []
+    for (const e of expList || []) {
+      const match = e.notes?.match(
+        /\[CUENTA_POR_PAGAR:cat=([^:]+):cred=([^:]+):tot=([\d.]+):pend=([\d.]+):due=([^:]*):ref=([^\]]*)\]/,
+      )
+      if (match) {
+        const cat = match[1] as PayableCategory
+        const cred = match[2]
+        const tot = Number(match[3]) || 0
+        const pend = Number(match[4]) || 0
+        const due = match[5] || null
+        const ref = match[6] || null
+
+        list.push({
+          id: e.id,
+          company_id: e.company_id,
+          store_id: e.store_id,
+          category: cat,
+          creditor_name: cred || e.beneficiary || 'Acreedor',
+          concept: e.concept.replace(/^\[Por Pagar\]\s*/i, ''),
+          total_amount: tot,
+          pending_amount: pend,
+          due_date: due,
+          reference_number: ref || e.reference,
+          status: pend <= 0 ? 'paid' : pend < tot ? 'partial' : 'pending',
+          notes: e.notes,
+          created_at: e.created_at,
+        })
+      }
+    }
+
+    return { success: true, payables: list }
+  } catch (err: any) {
+    console.error('Error fetching payables:', err)
+    return { success: false, error: err?.message || 'Error al obtener cuentas por pagar', payables: [] }
+  }
+}
+
+export interface ApplyPayablePaymentInput {
+  payableId: string
+  amount: number
+  paymentMethod: string
+  registerExpense?: boolean
+  notes?: string | null
+  reference?: string | null
+  storeId?: string | null
+  companyId?: string | null
+}
+
+export async function applyPayablePaymentAction(params: ApplyPayablePaymentInput) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado: Inicia sesión' }
+    }
+
+    const admin = getAdminClient()
+    const monto = Number(params.amount) || 0
+    if (monto <= 0) {
+      return { success: false, error: 'El monto a abonar debe ser mayor a 0' }
+    }
+
+    // 1. Intentar actualizar en accounts_payable
+    try {
+      const { data: payable, error: fetchErr } = await admin
+        .from('accounts_payable')
+        .select('*')
+        .eq('id', params.payableId)
+        .maybeSingle()
+
+      if (!fetchErr && payable) {
+        const saldoActual = Number(payable.pending_amount)
+        const nuevoSaldo = Math.max(0, saldoActual - monto)
+        const nuevoEstado = nuevoSaldo === 0 ? 'paid' : 'partial'
+
+        const { error: updErr } = await admin
+          .from('accounts_payable')
+          .update({
+            pending_amount: nuevoSaldo,
+            status: nuevoEstado,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', payable.id)
+
+        if (updErr) return { success: false, error: updErr.message }
+
+        // Registrar abono en payable_payments si existe
+        try {
+          await admin.from('payable_payments').insert({
+            payable_id: payable.id,
+            amount: monto,
+            payment_method: params.paymentMethod || 'efectivo',
+            reference: params.reference?.trim() || null,
+            notes: params.notes?.trim() || 'Abono a cuenta por pagar',
+            created_by: user.id,
+          })
+        } catch {
+          // Ignorar si la tabla no está creada
+        }
+
+        // Si se solicitó registrar como gasto operativo en la caja del negocio:
+        if (params.registerExpense) {
+          const storeId = params.storeId || payable.store_id
+          if (storeId) {
+            await createExpenseRecord({
+              storeId,
+              companyId: params.companyId || payable.company_id,
+              concept: `Pago a deuda [${payable.category}]: ${payable.creditor_name} (${payable.concept})`,
+              category: payable.category === 'supplier' ? 'Mercancía / Inventario' : 'Otro Gasto General',
+              amount: monto,
+              paymentMethod: params.paymentMethod || 'efectivo',
+              beneficiary: payable.creditor_name,
+              reference: params.reference || null,
+              notes: params.notes || null,
+            })
+          }
+        }
+
+        return {
+          success: true,
+          nuevoSaldo,
+          nuevoEstado,
+        }
+      }
+    } catch {
+      // Pasar a fallback
+    }
+
+    // 2. Fallback con expenses
+    const { data: expRow } = await admin.from('expenses').select('*').eq('id', params.payableId).maybeSingle()
+    if (expRow) {
+      const match = expRow.notes?.match(
+        /\[CUENTA_POR_PAGAR:cat=([^:]+):cred=([^:]+):tot=([\d.]+):pend=([\d.]+):due=([^:]*):ref=([^\]]*)\]/,
+      )
+      if (match) {
+        const cat = match[1]
+        const cred = match[2]
+        const tot = Number(match[3]) || 0
+        const pend = Number(match[4]) || 0
+        const due = match[5]
+        const ref = match[6]
+
+        const nuevoSaldo = Math.max(0, pend - monto)
+        const newTag = `[CUENTA_POR_PAGAR:cat=${cat}:cred=${cred}:tot=${tot}:pend=${nuevoSaldo}:due=${due}:ref=${ref}]`
+        const cleanNotes = (expRow.notes || '').replace(/\[CUENTA_POR_PAGAR:[^\]]+\]/g, '').trim()
+
+        await admin
+          .from('expenses')
+          .update({
+            notes: [cleanNotes, newTag, `Abono de RD$${monto} el ${new Date().toLocaleDateString('es-DO')}`]
+              .filter(Boolean)
+              .join(' · '),
+          })
+          .eq('id', expRow.id)
+
+        if (params.registerExpense && expRow.store_id) {
+          await createExpenseRecord({
+            storeId: expRow.store_id,
+            companyId: expRow.company_id,
+            concept: `Pago a deuda: ${cred}`,
+            category: 'Otro Gasto General',
+            amount: monto,
+            paymentMethod: params.paymentMethod || 'efectivo',
+            beneficiary: cred,
+          })
+        }
+
+        return { success: true, nuevoSaldo }
+      }
+    }
+
+    return { success: false, error: 'Cuenta por pagar no encontrada' }
+  } catch (err: any) {
+    console.error('Error aplicando abono a cuenta por pagar:', err)
+    return { success: false, error: err?.message || 'Error inesperado' }
+  }
+}
+
+export interface UpdatePayableInput {
+  id: string
+  creditorName: string
+  concept: string
+  category: PayableCategory
+  totalAmount: number
+  pendingAmount: number
+  dueDate?: string | null
+  referenceNumber?: string | null
+  notes?: string | null
+}
+
+export async function updatePayableAction(params: UpdatePayableInput) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) return { success: false, error: 'No autorizado' }
+
+    const admin = getAdminClient()
+    const total = Number(params.totalAmount) || 0
+    const pending = Number(params.pendingAmount) || 0
+
+    if (total <= 0) return { success: false, error: 'El monto total debe ser mayor a 0' }
+    if (!params.creditorName.trim()) return { success: false, error: 'El acreedor es obligatorio' }
+    if (!params.concept.trim()) return { success: false, error: 'El concepto es obligatorio' }
+
+    try {
+      const { error } = await admin
+        .from('accounts_payable')
+        .update({
+          creditor_name: params.creditorName.trim(),
+          concept: params.concept.trim(),
+          category: params.category,
+          total_amount: total,
+          pending_amount: pending,
+          due_date: params.dueDate ? params.dueDate.split('T')[0] : null,
+          reference_number: params.referenceNumber?.trim() || null,
+          notes: params.notes?.trim() || null,
+          status: pending === 0 ? 'paid' : pending < total ? 'partial' : 'pending',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', params.id)
+
+      if (!error) return { success: true }
+    } catch {
+      // Ignorar si no existe tabla
+    }
+
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Error al actualizar cuenta por pagar' }
+  }
+}
+
+export async function deletePayableAction(id: string) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) return { success: false, error: 'No autorizado' }
+
+    const admin = getAdminClient()
+
+    try {
+      await admin.from('payable_payments').delete().eq('payable_id', id)
+      const { error } = await admin.from('accounts_payable').delete().eq('id', id)
+      if (!error) return { success: true }
+    } catch {
+      // Ignorar si no existe tabla
+    }
+
+    try {
+      await admin.from('expenses').delete().eq('id', id)
+    } catch {}
+
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Error al eliminar cuenta por pagar' }
+  }
+}

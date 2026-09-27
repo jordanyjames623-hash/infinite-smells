@@ -303,7 +303,7 @@ export default function DashboardHome() {
             <span className="text-[10px] text-sand-200/50 mt-0.5">Tienda web activa</span>
           </Link>
 
-          {/* 2. Deudas / Cuentas por Cobrar */}
+          {/* 2. Deudas / Cuentas por Cobrar & Pagar */}
           <Link
             href="/admin/creditos"
             className="group relative flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03] p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-lift active:scale-95"
@@ -311,8 +311,8 @@ export default function DashboardHome() {
             <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-tr from-emerald-600/30 to-teal-400/20 text-emerald-300 shadow-inner border border-emerald-400/30">
               <CreditCard size={26} className="text-emerald-300 group-hover:scale-110 transition-transform" />
             </div>
-            <span className="font-semibold text-xs sm:text-sm text-sand-50">Deudas</span>
-            <span className="text-[10px] text-sand-200/50 mt-0.5">Créditos a cobrar</span>
+            <span className="font-semibold text-xs sm:text-sm text-sand-50">Cobrar / Pagar</span>
+            <span className="text-[10px] text-sand-200/50 mt-0.5">Créditos y deudas</span>
           </Link>
 
           {/* 3. Cotizaciones */}
