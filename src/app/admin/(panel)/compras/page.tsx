@@ -7,6 +7,7 @@ import { rows, run, useLoad } from '@/components/admin/hooks'
 import { money } from '@/lib/format'
 import { CheckCircle2, Clock, PackageCheck, Plus, Search, Truck, Users } from 'lucide-react'
 import type { PurchaseOrder, Supplier } from '@/lib/types'
+import { createSupplierAction, createPurchaseOrderAction, receivePurchaseOrderAction } from '@/actions/purchases'
 
 export default function ComprasPage() {
   const { supabase, companyId, storeId, stores, toast } = useAdmin()
@@ -60,18 +61,18 @@ export default function ComprasPage() {
     if (!supplierForm.name.trim()) return toast('El nombre del proveedor es obligatorio', 'err')
 
     try {
-      await run(
-        supabase.from('suppliers').insert({
-          company_id: companyId,
-          name: supplierForm.name.trim(),
-          rnc: supplierForm.rnc.trim() || null,
-          contact_name: supplierForm.contact_name.trim() || null,
-          phone: supplierForm.phone.trim() || null,
-          email: supplierForm.email.trim() || null,
-          address: supplierForm.address.trim() || null,
-          active: true,
-        }),
-      )
+      const res = await createSupplierAction({
+        companyId,
+        name: supplierForm.name.trim(),
+        rnc: supplierForm.rnc.trim() || null,
+        contactName: supplierForm.contact_name.trim() || null,
+        phone: supplierForm.phone.trim() || null,
+        email: supplierForm.email.trim() || null,
+        address: supplierForm.address.trim() || null,
+      })
+      if (!res.success) {
+        return toast(res.error || 'Error al guardar proveedor', 'err')
+      }
       toast('Proveedor registrado con éxito')
       setModalSupplier(false)
       setSupplierForm({ name: '', rnc: '', contact_name: '', phone: '', email: '', address: '' })
@@ -89,17 +90,16 @@ export default function ComprasPage() {
     if (tot <= 0) return toast('El total estimado debe ser mayor a 0', 'err')
 
     try {
-      await run(
-        supabase.from('purchase_orders').insert({
-          company_id: companyId,
-          store_id: targetStore,
-          supplier_id: orderForm.supplier_id || null,
-          total: tot,
-          subtotal: tot,
-          status: 'ordered',
-          notes: orderForm.notes.trim() || null,
-        }),
-      )
+      const res = await createPurchaseOrderAction({
+        companyId,
+        storeId: targetStore,
+        supplierId: orderForm.supplier_id || null,
+        total: tot,
+        notes: orderForm.notes.trim() || null,
+      })
+      if (!res.success) {
+        return toast(res.error || 'Error al emitir orden de compra', 'err')
+      }
       toast('Orden de compra emitida')
       setModalOrder(false)
       setOrderForm({ supplier_id: '', store_id: '', total: '', notes: '' })
@@ -113,15 +113,10 @@ export default function ComprasPage() {
     if (!confirm(`¿Confirmar recepción de mercancía para la orden #${order.order_number}?`)) return
 
     try {
-      await run(
-        supabase
-          .from('purchase_orders')
-          .update({
-            status: 'received',
-            received_at: new Date().toISOString(),
-          })
-          .eq('id', order.id),
-      )
+      const res = await receivePurchaseOrderAction(order.id)
+      if (!res.success) {
+        return toast(res.error || 'Error al recibir orden', 'err')
+      }
       toast('Mercancía marcada como recibida')
       data.reload()
     } catch (e: any) {
@@ -331,7 +326,7 @@ export default function ComprasPage() {
               <button
                 type="button"
                 onClick={handleSaveSupplier}
-                className="rounded-full bg-army-700 px-5 py-2 text-xs font-semibold text-sand-50 shadow-md hover:bg-army-600"
+                className="btn-primary !px-5 !py-2 text-xs"
               >
                 Guardar Proveedor
               </button>
@@ -419,7 +414,7 @@ export default function ComprasPage() {
               <button
                 type="button"
                 onClick={handleCreateOrder}
-                className="rounded-full bg-army-700 px-5 py-2 text-xs font-semibold text-sand-50 shadow-md hover:bg-army-600"
+                className="btn-primary !px-5 !py-2 text-xs"
               >
                 Emitir Orden
               </button>
