@@ -110,7 +110,7 @@ export default function DashboardHome() {
       const expenseMatch = o.notes?.match(/\[GASTO:amount=([\d.]+):category=([^\]]+)\]/)
       if (expenseMatch) {
         expensesToday += Number(expenseMatch[1]) || 0
-      } else {
+      } else if (!o.notes?.includes('[COTIZACION:')) {
         salesToday += Number(o.total || 0)
       }
     })
@@ -119,7 +119,7 @@ export default function DashboardHome() {
     let salesYesterday = 0
     yesterdayOrders.forEach((o) => {
       const expenseMatch = o.notes?.match(/\[GASTO:amount=([\d.]+):category=([^\]]+)\]/)
-      if (!expenseMatch) {
+      if (!expenseMatch && !o.notes?.includes('[COTIZACION:')) {
         salesYesterday += Number(o.total || 0)
       }
     })
@@ -142,7 +142,7 @@ export default function DashboardHome() {
       expensesToday,
       balanceToday,
       ordersToday: todayOrders,
-      ordersCount: todayOrders.filter((o) => !o.notes?.includes('[GASTO:')).length,
+      ordersCount: todayOrders.filter((o) => !o.notes?.includes('[GASTO:') && !o.notes?.includes('[COTIZACION:')).length,
     }
   }, [storeId])
 
@@ -451,8 +451,14 @@ export default function DashboardHome() {
                   <td className={td}>
                     <Badge tone={statusTone(o.status)}>{STATUS_LABEL[o.status]}</Badge>
                   </td>
-                  <td className={`${td} text-right tabular-nums font-semibold text-sand-50`}>
-                    {money(o.total)}
+                  <td className={`${td} text-right tabular-nums font-semibold ${o.notes?.includes('[GASTO:') ? 'text-rose-400' : 'text-sand-50'}`}>
+                    {(() => {
+                      const expMatch = o.notes?.match(/\[GASTO:amount=([\d.]+):category=([^\]]+)\]/)
+                      if (expMatch) {
+                        return `-${money(Number(expMatch[1]) || 0)}`
+                      }
+                      return money(o.total)
+                    })()}
                   </td>
                 </tr>
               ))}

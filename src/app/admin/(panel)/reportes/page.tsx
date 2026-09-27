@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, LiquidCard, Loading, PageTitle, Stat, td, th } from '@/components/admin/ui'
 import { rows, useLoad } from '@/components/admin/hooks'
-import { money } from '@/lib/format'
+import { fmtDate, money } from '@/lib/format'
 import {
   BarChart3,
   Calendar,
@@ -12,19 +12,19 @@ import {
   FileSpreadsheet,
   LineChart,
   PieChart,
+  TrendingDown,
   TrendingUp,
   Wallet,
 } from 'lucide-react'
 
 export default function ReportesPage() {
   const { supabase, companyId, storeId, canViewProfit, canViewFinancials } = useAdmin()
-  const [tab, setTab] = useState<'sales' | 'financials' | 'inventory'>('financials')
-  const [timeRange, setTimeRange] = useState<'today' | 'month' | 'year' | 'all'>('month')
+  const [tab, setTab] = useState<'sales' | 'financials' | 'expenses'>('financials')
 
   // Carga de datos para análisis financiero y de ventas
   const data = useLoad(async () => {
     // 1. Órdenes del período
-    const orders = await rows<{
+    const rawOrders = await rows<{
       id: string
       total: number
       subtotal: number
@@ -33,22 +33,51 @@ export default function ReportesPage() {
       status: string
       notes: string | null
       payment_method: string
+      customer_name?: string | null
     }>(
       supabase
         .from('orders')
-        .select('id, total, subtotal, created_at, source, status, notes, payment_method')
+        .select('id, total, subtotal, created_at, source, status, notes, payment_method, customer_name')
         .eq('company_id', companyId)
         .neq('status', 'cancelled'),
     )
 
-    // 2. Gastos registrados
-    const expenses = await rows<{
+    // Filtrar cotizaciones y notas de gastos simuladas
+    const orders = rawOrders.filter((o) => !o.notes?.includes('[GASTO:') && !o.notes?.includes('[COTIZACION:'))
+
+    // 2. Gastos registrados en la tabla formal expenses
+    let qExp = supabase.from('expenses').select('*')
+    if (companyId) qExp = qExp.eq('company_id', companyId)
+    const expensesDb = await rows<{
       id: string
       amount: number
       category: string
       concept: string
       created_at: string
-    }>(supabase.from('expenses').select('*').eq('company_id', companyId))
+      payment_method?: string
+      beneficiary?: string | null
+    }>(qExp)
+
+    // Rescatar gastos legados que estuvieran asentados en orders
+    const legacyExpenses: typeof expensesDb = []
+    rawOrders.forEach((o) => {
+      const match = o.notes?.match(/\[GASTO:amount=([\d.]+):category=([^\]]+)\]/)
+      if (match) {
+        const amt = Number(match[1]) || 0
+        const cat = match[2] || 'General'
+        legacyExpenses.push({
+          id: o.id,
+          amount: amt,
+          category: cat,
+          concept: o.customer_name || 'Gasto General',
+          created_at: o.created_at,
+          payment_method: o.payment_method,
+          beneficiary: null,
+        })
+      }
+    })
+
+    const expenses = [...expensesDb, ...legacyExpenses]
 
     // 3. Comisiones de colaboradores
     const collabSales = await rows<{
@@ -58,7 +87,7 @@ export default function ReportesPage() {
     }>(supabase.from('collaborator_sales').select('id, total_amount, total_commission'))
 
     return { orders, expenses, collabSales }
-  }, [companyId, storeId, timeRange])
+  }, [companyId, storeId])
 
   const orders = data.data?.orders ?? []
   const expenses = data.data?.expenses ?? []
@@ -166,6 +195,18 @@ export default function ReportesPage() {
         </button>
         <button
           type="button"
+          onClick={() => setTab('expenses')}
+          className={`pb-3 font-semibold transition flex items-center gap-1.5 ${
+            tab === 'expenses'
+              ? 'border-b-2 border-rose-400 text-rose-300'
+              : 'text-sand-200/50 hover:text-sand-100'
+          }`}
+        >
+          <TrendingDown size={14} className={tab === 'expenses' ? 'text-rose-400' : ''} />
+          Desglose de Gastos ({expenses.length})
+        </button>
+        <button
+          type="button"
           onClick={() => setTab('sales')}
           className={`pb-3 font-semibold transition ${
             tab === 'sales'
@@ -188,7 +229,7 @@ export default function ReportesPage() {
 
           <div className="space-y-3 text-sm">
             <div className="flex items-center justify-between py-2 border-b border-white/[0.04]">
-              <span className="text-sand-200/70">Facturación Tienda Física & Web</span>
+              <span className="text-sand-200/70">Facturación Tienda Física & Web ({orders.length} pedidos)</span>
               <span className="font-mono font-bold text-sand-50">{money(totalGrossSales)}</span>
             </div>
             <div className="flex items-center justify-between py-2 border-b border-white/[0.04]">
@@ -196,7 +237,7 @@ export default function ReportesPage() {
               <span className="font-mono font-bold text-emerald-300">+{money(flashProfits)}</span>
             </div>
             <div className="flex items-center justify-between py-2 border-b border-white/[0.04]">
-              <span className="text-rose-300/80">(-) Gastos Operativos & Egresos de Caja</span>
+              <span className="text-rose-300/80">(-) Gastos Operativos & Egresos de Caja ({expenses.length} gastos)</span>
               <span className="font-mono font-bold text-rose-300">-{money(totalExpenses)}</span>
             </div>
             <div className="flex items-center justify-between py-2 border-b border-white/[0.04]">
@@ -207,6 +248,59 @@ export default function ReportesPage() {
               <span className="font-display font-semibold text-sand-50">Balance Neto Final</span>
               <span className="font-mono font-bold text-xl text-emerald-200">{money(netEarnings)}</span>
             </div>
+          </div>
+        </LiquidCard>
+      ) : tab === 'expenses' ? (
+        <LiquidCard>
+          <div className="flex items-center justify-between mb-4 border-b border-white/[0.08] pb-3">
+            <h3 className="font-display text-xl font-semibold text-sand-50 flex items-center gap-2">
+              <TrendingDown size={20} className="text-rose-400" />
+              Gastos Operativos Asentados
+            </h3>
+            <span className="font-mono font-bold text-rose-300 text-lg">
+              Total: -{money(totalExpenses)}
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm text-sand-100">
+              <thead>
+                <tr className="border-b border-white/[0.08]">
+                  <th className={th}>Fecha</th>
+                  <th className={th}>Concepto / Motivo</th>
+                  <th className={th}>Categoría</th>
+                  <th className={th}>Forma de Pago</th>
+                  <th className={`${th} text-right`}>Monto (RD$)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.04]">
+                {expenses.map((e) => (
+                  <tr key={e.id} className="hover:bg-white/[0.02]">
+                    <td className={`${td} text-sand-200/60 text-xs`}>{fmtDate(e.created_at)}</td>
+                    <td className={`${td} font-medium text-sand-50`}>
+                      {e.concept}
+                      {e.beneficiary && <span className="block text-[11px] text-sand-200/50">Prov: {e.beneficiary}</span>}
+                    </td>
+                    <td className={td}>
+                      <span className="inline-block rounded-full bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 text-xs text-rose-300 font-medium">
+                        {e.category}
+                      </span>
+                    </td>
+                    <td className={`${td} capitalize text-sand-200/70 text-xs`}>{e.payment_method || 'efectivo'}</td>
+                    <td className={`${td} text-right font-mono font-bold text-rose-300`}>
+                      -{money(e.amount)}
+                    </td>
+                  </tr>
+                ))}
+                {expenses.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-sm text-sand-200/40">
+                      No hay gastos operativos registrados en este período
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
         </LiquidCard>
       ) : (

@@ -130,10 +130,11 @@ export default function CarteraPage() {
       .from('orders')
       .select('id,order_number,customer_name,total,status,created_at,source,store_id,notes')
       .order('created_at', { ascending: false })
-      .limit(8)
+      .limit(25)
     if (store) q = q.eq('store_id', store)
     if (status) q = q.eq('status', status)
-    return rows<RecentOrder>(q)
+    const list = await rows<RecentOrder>(q)
+    return list.filter((o) => !o.notes?.includes('[GASTO:') && !o.notes?.includes('[COTIZACION:')).slice(0, 8)
   }, [store, status])
 
   const storeName = (id: string) => stores.find((s) => s.id === id)?.name ?? '—'

@@ -57,6 +57,9 @@ export default function PedidosPage() {
   const list = useMemo(() => {
     const t = q.trim().toLowerCase()
     return (data.data ?? []).filter((o) => {
+      // Pedidos es para el catálogo y ventas de productos, no para gastos ni cotizaciones
+      if (o.notes?.includes('[GASTO:')) return false
+      if (o.notes?.includes('[COTIZACION:')) return false
       if (status && o.status !== status) return false
       if (source && o.source !== source) return false
       if (store && o.store_id !== store) return false

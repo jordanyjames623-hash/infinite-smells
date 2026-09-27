@@ -1,12 +1,38 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, MessageCircle, Minus, Plus, Search, ShoppingCart, Trash2, TrendingDown, Zap } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  AlertTriangle,
+  ArrowDownRight,
+  ArrowUpRight,
+  Check,
+  Edit2,
+  Filter,
+  MessageCircle,
+  Minus,
+  Plus,
+  RefreshCw,
+  Search,
+  ShoppingCart,
+  Trash2,
+  TrendingDown,
+  X,
+  Zap,
+} from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
-import { Badge, Field, Loading, Modal, PageTitle } from '@/components/admin/ui'
+import { Badge, Field, Loading, Modal, PageTitle, td, th } from '@/components/admin/ui'
 import { errMsg, rows, useLoad } from '@/components/admin/hooks'
-import { money, waLink } from '@/lib/format'
-import { createFlashSaleOrder, createExpenseRecord } from '@/actions/sales'
+import { fmtDate, money, waLink } from '@/lib/format'
+import {
+  createFlashSaleOrder,
+  createExpenseRecord,
+  fetchVentaModuleHistory,
+  updateExpenseRecord,
+  deleteExpenseRecord,
+  updateSaleRecord,
+  deleteSaleRecord,
+  type HistoryRecord,
+} from '@/actions/sales'
 import type { Priced } from '@/lib/types'
 
 interface Item {
@@ -37,7 +63,7 @@ interface ExpenseSuccess {
 }
 
 export default function VentaPage() {
-  const { supabase, storeId, myStores, toast } = useAdmin()
+  const { supabase, companyId, storeId, myStores, toast } = useAdmin()
   const [q, setQ] = useState('')
   const [cart, setCart] = useState<Record<string, number>>({})
   const [code, setCode] = useState('')
@@ -77,16 +103,71 @@ export default function VentaPage() {
   const [expenseNotes, setExpenseNotes] = useState('')
   const [expenseSuccess, setExpenseSuccess] = useState<ExpenseSuccess | null>(null)
 
+  // ================= ESTADOS DEL HISTORIAL UNIFICADO =================
+  const [historyList, setHistoryList] = useState<HistoryRecord[]>([])
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyTab, setHistoryTab] = useState<'all' | 'sales' | 'expenses'>('all')
+  const [historyPeriod, setHistoryPeriod] = useState<'today' | '7d' | '30d' | 'all'>('today')
+  const [historySearch, setHistorySearch] = useState('')
+
+  // Estados de Modales de Edición
+  const [editingExpense, setEditingExpense] = useState<HistoryRecord | null>(null)
+  const [editingSale, setEditingSale] = useState<HistoryRecord | null>(null)
+  const [savingEdit, setSavingEdit] = useState(false)
+
+  // Campos para editar gasto
+  const [editExpConcept, setEditExpConcept] = useState('')
+  const [editExpCategory, setEditExpCategory] = useState('')
+  const [editExpAmount, setEditExpAmount] = useState('')
+  const [editExpPay, setEditExpPay] = useState('efectivo')
+  const [editExpBeneficiary, setEditExpBeneficiary] = useState('')
+  const [editExpRef, setEditExpRef] = useState('')
+  const [editExpNotes, setEditExpNotes] = useState('')
+
+  // Campos para editar venta
+  const [editSaleCustomer, setEditSaleCustomer] = useState('')
+  const [editSalePhone, setEditSalePhone] = useState('')
+  const [editSalePay, setEditSalePay] = useState('efectivo')
+  const [editSaleStatus, setEditSaleStatus] = useState('delivered')
+  const [editSaleNotes, setEditSaleNotes] = useState('')
+  const [editSaleFlashAmount, setEditSaleFlashAmount] = useState('')
+  const [editSaleFlashInv, setEditSaleFlashInv] = useState('')
+
+  // Función para cargar el historial
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true)
+    try {
+      const res = await fetchVentaModuleHistory(storeId || undefined, companyId || undefined)
+      if (res.success && res.history) {
+        setHistoryList(res.history)
+      }
+    } catch (e: any) {
+      console.error('Error cargando historial de ventas y gastos:', e)
+    } finally {
+      setHistoryLoading(false)
+    }
+  }, [storeId, companyId])
+
+  useEffect(() => {
+    loadHistory()
+  }, [loadHistory])
+
   const items = useLoad(async () => {
     if (!storeId) return [] as Item[]
     const products = await rows<{ id: string; name: string; sku: string; brand: string | null; price: number }>(
       supabase.from('products').select('id,name,sku,brand,price').eq('active', true).order('name'),
     )
-    const inv = await rows<{ product_id: string; quantity: number }>(supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId))
+    const inv = await rows<{ product_id: string; quantity: number }>(
+      supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId),
+    )
     const m = new Map(inv.map((i) => [i.product_id, i.quantity]))
     return products.map((p) => ({ ...p, price: Number(p.price), stock: m.get(p.id) ?? 0 })) as Item[]
   }, [storeId])
-  const customers = useLoad(() => rows<{ id: string; name: string }>(supabase.from('customers').select('id,name').eq('active', true).order('name')), [])
+
+  const customers = useLoad(
+    () => rows<{ id: string; name: string }>(supabase.from('customers').select('id,name').eq('active', true).order('name')),
+    [],
+  )
 
   const byId = useMemo(() => new Map((items.data ?? []).map((i) => [i.id, i])), [items.data])
   const cartLines = Object.entries(cart).filter(([id]) => byId.has(id))
@@ -182,13 +263,13 @@ export default function VentaPage() {
     setNotes('')
     setCustomerId('')
     items.reload()
+    loadHistory()
   }
 
   // Cálculos Venta Flash en tiempo real
   const flashSaleNum = Number(flashSale) || 0
   const flashInvestNum = Number(flashInvestment) || 0
   const flashProfitNum = flashSaleNum - flashInvestNum
-  const flashMargin = flashSaleNum > 0 ? ((flashProfitNum / flashSaleNum) * 100).toFixed(1) : '0'
 
   function handleProductClick(i: Item) {
     if (mode === 'flash') {
@@ -213,6 +294,7 @@ export default function VentaPage() {
       const selectedCustomerObj = (customers.data ?? []).find((c) => c.id === flashCustomerId)
       const res = await createFlashSaleOrder({
         storeId,
+        companyId,
         productId: selectedFlashProduct?.id || null,
         productName: prodName,
         sku: selectedFlashProduct?.sku || null,
@@ -251,6 +333,7 @@ export default function VentaPage() {
       setFlashCustomerName('')
       setFlashCustomerPhone('')
       setFlashNotes('')
+      loadHistory()
     } catch (e: any) {
       toast(errMsg(e), 'err')
     } finally {
@@ -269,6 +352,7 @@ export default function VentaPage() {
     try {
       const res = await createExpenseRecord({
         storeId,
+        companyId,
         concept: expenseConcept.trim(),
         category: expenseCategory,
         amount: amt,
@@ -289,7 +373,6 @@ export default function VentaPage() {
         concept: res.expense.concept,
         category: res.expense.category,
         amount: res.expense.amount,
-        order_number: res.expense.order_number,
       })
 
       setExpenseConcept('')
@@ -297,6 +380,7 @@ export default function VentaPage() {
       setExpenseBeneficiary('')
       setExpenseRef('')
       setExpenseNotes('')
+      loadHistory()
     } catch (e: any) {
       toast(errMsg(e), 'err')
     } finally {
@@ -304,15 +388,210 @@ export default function VentaPage() {
     }
   }
 
+  // Filtrado reactivo del historial
+  const filteredHistory = useMemo(() => {
+    const q = historySearch.trim().toLowerCase()
+    const now = new Date()
+
+    return historyList.filter((item) => {
+      // 1. Selector de pestaña (todos, solo ventas o solo gastos)
+      if (historyTab === 'sales' && item.kind === 'expense') return false
+      if (historyTab === 'expenses' && item.kind !== 'expense') return false
+
+      // 2. Filtro por período de fecha
+      if (historyPeriod !== 'all') {
+        const itemDate = new Date(item.date)
+        if (historyPeriod === 'today') {
+          const isSameDay =
+            itemDate.getFullYear() === now.getFullYear() &&
+            itemDate.getMonth() === now.getMonth() &&
+            itemDate.getDate() === now.getDate()
+          if (!isSameDay) return false
+        } else if (historyPeriod === '7d') {
+          const diffDays = (now.getTime() - itemDate.getTime()) / (1000 * 60 * 60 * 24)
+          if (diffDays > 7) return false
+        } else if (historyPeriod === '30d') {
+          const diffDays = (now.getTime() - itemDate.getTime()) / (1000 * 60 * 60 * 24)
+          if (diffDays > 30) return false
+        }
+      }
+
+      // 3. Filtro por buscador
+      if (!q) return true
+      const fullText = [
+        item.conceptOrClient,
+        item.detail,
+        item.paymentMethod,
+        item.category ?? '',
+        item.orderNumber ? `#${item.orderNumber}` : '',
+        item.reference ?? '',
+        item.beneficiary ?? '',
+        item.notes ?? '',
+      ]
+        .join(' ')
+        .toLowerCase()
+
+      return fullText.includes(q)
+    })
+  }, [historyList, historyTab, historyPeriod, historySearch])
+
+  // Métricas agregadas de los registros visibles
+  const summaryMetrics = useMemo(() => {
+    let salesTotal = 0
+    let expensesTotal = 0
+    let salesCount = 0
+    let expensesCount = 0
+
+    filteredHistory.forEach((item) => {
+      if (item.kind === 'expense') {
+        expensesTotal += item.amount
+        expensesCount++
+      } else {
+        if (item.status !== 'cancelled') {
+          salesTotal += item.amount
+          salesCount++
+        }
+      }
+    })
+
+    const netBalance = salesTotal - expensesTotal
+    return { salesTotal, expensesTotal, netBalance, salesCount, expensesCount }
+  }, [filteredHistory])
+
+  // Abrir modal de edición
+  function handleOpenEdit(item: HistoryRecord) {
+    if (item.kind === 'expense') {
+      setEditingExpense(item)
+      setEditExpConcept(item.conceptOrClient)
+      setEditExpCategory(item.category || 'Mercancía / Inventario')
+      setEditExpAmount(String(item.amount))
+      setEditExpPay(item.paymentMethod || 'efectivo')
+      setEditExpBeneficiary(item.beneficiary || '')
+      setEditExpRef(item.reference || '')
+      setEditExpNotes(item.notes || '')
+    } else {
+      setEditingSale(item)
+      setEditSaleCustomer(item.conceptOrClient)
+      setEditSalePhone(item.customerPhone || '')
+      setEditSalePay(item.paymentMethod || 'efectivo')
+      setEditSaleStatus(item.status || 'delivered')
+      setEditSaleNotes(item.notes || '')
+      setEditSaleFlashAmount(item.kind === 'flash' ? String(item.amount) : '')
+      setEditSaleFlashInv(item.kind === 'flash' ? String(item.costOrInvestment ?? 0) : '')
+    }
+  }
+
+  // Guardar edición de gasto
+  async function handleSaveExpenseEdit() {
+    if (!editingExpense) return
+    const amt = Number(editExpAmount) || 0
+    if (amt <= 0) return toast('El monto debe ser mayor a 0', 'err')
+    if (!editExpConcept.trim()) return toast('El concepto es obligatorio', 'err')
+
+    setSavingEdit(true)
+    try {
+      const res = await updateExpenseRecord({
+        id: editingExpense.id,
+        concept: editExpConcept.trim(),
+        category: editExpCategory,
+        amount: amt,
+        paymentMethod: editExpPay,
+        beneficiary: editExpBeneficiary.trim() || null,
+        reference: editExpRef.trim() || null,
+        notes: editExpNotes.trim() || null,
+      })
+
+      if (!res.success) return toast(res.error || 'Error al guardar cambios', 'err')
+
+      toast('Gasto actualizado correctamente')
+      setEditingExpense(null)
+      loadHistory()
+    } catch (e: any) {
+      toast(errMsg(e), 'err')
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
+  // Eliminar gasto
+  async function handleDeleteExpense(id: string) {
+    if (!confirm('¿Seguro que deseas eliminar este gasto operativo?')) return
+    setSavingEdit(true)
+    try {
+      const res = await deleteExpenseRecord(id)
+      if (!res.success) return toast(res.error || 'Error al eliminar', 'err')
+      toast('Gasto eliminado')
+      setEditingExpense(null)
+      loadHistory()
+    } catch (e: any) {
+      toast(errMsg(e), 'err')
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
+  // Guardar edición de venta
+  async function handleSaveSaleEdit() {
+    if (!editingSale) return
+    setSavingEdit(true)
+    try {
+      const payload: any = {
+        id: editingSale.id,
+        customerName: editSaleCustomer.trim(),
+        customerPhone: editSalePhone.trim() || null,
+        paymentMethod: editSalePay,
+        status: editSaleStatus,
+        notes: editSaleNotes.trim() || null,
+      }
+
+      if (editingSale.kind === 'flash') {
+        const saleAmt = Number(editSaleFlashAmount) || 0
+        const invAmt = Number(editSaleFlashInv) || 0
+        if (saleAmt <= 0) return toast('El monto de venta debe ser mayor a 0', 'err')
+        payload.flashSaleAmount = saleAmt
+        payload.flashInvestmentAmount = invAmt
+      }
+
+      const res = await updateSaleRecord(payload)
+      if (!res.success) return toast(res.error || 'Error al guardar cambios', 'err')
+
+      toast('Venta actualizada correctamente')
+      setEditingSale(null)
+      loadHistory()
+    } catch (e: any) {
+      toast(errMsg(e), 'err')
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
+  // Anular venta
+  async function handleCancelSale(id: string) {
+    if (!confirm('¿Seguro que deseas anular esta venta? Su estado cambiará a cancelado.')) return
+    setSavingEdit(true)
+    try {
+      const res = await deleteSaleRecord(id)
+      if (!res.success) return toast(res.error || 'Error al anular venta', 'err')
+      toast('Venta anulada')
+      setEditingSale(null)
+      loadHistory()
+    } catch (e: any) {
+      toast(errMsg(e), 'err')
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
   const storeName = myStores.find((s) => s.id === storeId)?.name
 
   return (
-    <>
+    <div className="space-y-10 pb-16">
       <PageTitle
         title="Crear venta / Gasto"
         sub={storeName ? `Punto de venta: ${storeName}` : 'Selecciona un punto de venta arriba'}
       />
 
+      {/* ================= SECCIÓN SUPERIOR: FORMULARIO DE CREACIÓN ================= */}
       <div className="grid gap-6 lg:grid-cols-[1fr_380px] lg:items-start">
         {/* COLUMNA IZQUIERDA: PRODUCTOS */}
         <div>
@@ -401,7 +680,9 @@ export default function VentaPage() {
                     </div>
                     <p className="text-xs text-sand-200/70 mt-0.5 font-medium">{i.brand ?? i.sku}</p>
                     <div className="mt-3 flex items-center justify-between">
-                      <span className="font-display text-xl font-bold tracking-tight text-emerald-400 tabular-nums">{money(i.price)}</span>
+                      <span className="font-display text-xl font-bold tracking-tight text-emerald-400 tabular-nums">
+                        {money(i.price)}
+                      </span>
                       <Badge tone={i.stock === 0 ? 'red' : i.stock <= 3 ? 'amber' : 'green'}>{i.stock}</Badge>
                     </div>
                   </button>
@@ -572,11 +853,21 @@ export default function VentaPage() {
                       <li key={id} className="flex items-center gap-2 text-sm">
                         <span className="min-w-0 flex-1 truncate">{it.name}</span>
                         <div className="inline-flex items-center rounded-full bg-black/5 p-0.5">
-                          <button type="button" onClick={() => dec(id)} aria-label="Quitar uno" className="grid h-7 w-7 place-items-center rounded-full hover:bg-white">
+                          <button
+                            type="button"
+                            onClick={() => dec(id)}
+                            aria-label="Quitar uno"
+                            className="grid h-7 w-7 place-items-center rounded-full hover:bg-white"
+                          >
                             {n === 1 ? <Trash2 size={13} /> : <Minus size={13} />}
                           </button>
                           <span className="w-6 text-center tabular-nums">{n}</span>
-                          <button type="button" onClick={() => add(it)} aria-label="Agregar uno" className="grid h-7 w-7 place-items-center rounded-full hover:bg-white">
+                          <button
+                            type="button"
+                            onClick={() => add(it)}
+                            aria-label="Agregar uno"
+                            className="grid h-7 w-7 place-items-center rounded-full hover:bg-white"
+                          >
                             <Plus size={13} />
                           </button>
                         </div>
@@ -588,7 +879,13 @@ export default function VentaPage() {
               )}
 
               <Field label="Código de cliente (opcional)">
-                <input className="field uppercase" value={code} onChange={(e) => setCode(e.target.value.trim().toUpperCase())} placeholder="Ej. IS001" autoComplete="off" />
+                <input
+                  className="field uppercase"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.trim().toUpperCase())}
+                  placeholder="Ej. IS001"
+                  autoComplete="off"
+                />
               </Field>
               <Field label="Cliente (opcional)">
                 <select className="field" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
@@ -620,7 +917,9 @@ export default function VentaPage() {
                   </div>
                   {priced.discount_amount > 0 && (
                     <div className="flex justify-between text-army-700">
-                      <dt>Descuento{priced.discount_percent > 0 ? ` (${priced.discount_percent}%)` : ''}</dt>
+                      <dt>
+                        Descuento{priced.discount_percent > 0 ? ` (${priced.discount_percent}%)` : ''}
+                      </dt>
                       <dd className="tabular-nums">−{money(priced.discount_amount)}</dd>
                     </div>
                   )}
@@ -632,7 +931,12 @@ export default function VentaPage() {
               )}
               {err && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800">{err}</p>}
 
-              <button type="button" className="btn-primary w-full !py-3.5" disabled={busy || cartLines.length === 0 || !!err} onClick={charge}>
+              <button
+                type="button"
+                className="btn-primary w-full !py-3.5"
+                disabled={busy || cartLines.length === 0 || !!err}
+                onClick={charge}
+              >
                 {busy ? 'Registrando…' : 'Cobrar y registrar venta'}
               </button>
 
@@ -697,25 +1001,27 @@ export default function VentaPage() {
                     </p>
                   </div>
                 ) : (
-                  <div>
-                    <p className="text-xs text-amber-900 font-medium mb-1.5">
-                      👈 Toca un producto del catálogo a la izquierda o escribe el nombre:
-                    </p>
-                    <input
-                      className="field !py-2 text-xs"
-                      placeholder="Nombre del perfume o concepto..."
-                      value={flashCustomName}
-                      onChange={(e) => setFlashCustomName(e.target.value)}
-                    />
-                  </div>
+                  <p className="text-xs text-black/40 italic">
+                    Ninguno. Toca un producto del catálogo para vincularlo o escribe el concepto abajo.
+                  </p>
                 )}
               </div>
 
-              {/* Montos Financieros */}
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Monto Invertido (Costo)">
+              {!selectedFlashProduct && (
+                <Field label="Concepto / Nombre del producto">
                   <input
-                    className="field font-mono font-semibold"
+                    className="field !py-2 text-sm"
+                    placeholder="Ej. Baccarat Rouge 540 Extrait"
+                    value={flashCustomName}
+                    onChange={(e) => setFlashCustomName(e.target.value)}
+                  />
+                </Field>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Inversión / Costo (RD$)">
+                  <input
+                    className="field font-mono text-sm !py-2"
                     type="number"
                     min="0"
                     step="1"
@@ -724,9 +1030,9 @@ export default function VentaPage() {
                     onChange={(e) => setFlashInvestment(e.target.value)}
                   />
                 </Field>
-                <Field label="Monto de Venta">
+                <Field label="Monto Venta (RD$) *">
                   <input
-                    className="field font-mono font-semibold text-army-950"
+                    className="field font-mono font-bold text-base !py-2 text-emerald-700"
                     type="number"
                     min="0"
                     step="1"
@@ -737,65 +1043,61 @@ export default function VentaPage() {
                 </Field>
               </div>
 
-              {/* Tarjeta de Ganancia Neta Calculada */}
-              <div className="rounded-2xl border border-emerald-600/30 bg-emerald-50/80 p-4 space-y-1">
+              {/* Indicador de Ganancia Neta en tiempo real */}
+              <div
+                className={`rounded-2xl p-3 text-xs transition border ${
+                  flashProfitNum > 0
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-900'
+                    : flashProfitNum < 0
+                    ? 'border-rose-500/30 bg-rose-500/10 text-rose-900'
+                    : 'border-black/10 bg-black/5 text-black/60'
+                }`}
+              >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
-                    <span className="inline-block h-2 w-2 rounded-full bg-emerald-600 animate-pulse" />
-                    Ganancia Neta
+                  <span className="font-semibold uppercase tracking-wider text-[10px]">
+                    Margen / Ganancia Neta:
                   </span>
-                  <span className="text-xs font-semibold text-emerald-800 bg-emerald-100/90 px-2 py-0.5 rounded-full">
-                    {flashMargin}% margen
+                  <span className="font-mono font-bold text-sm">
+                    {money(flashProfitNum)}
                   </span>
                 </div>
-                <p className="font-display text-3xl font-bold text-emerald-950 tabular-nums">
-                  {money(flashProfitNum)}
-                </p>
-                {flashInvestNum > flashSaleNum && flashSaleNum > 0 && (
-                  <p className="text-xs text-red-700 font-medium pt-1">
-                    ⚠️ El monto invertido supera el monto de venta (pérdida de {money(Math.abs(flashProfitNum))}).
-                  </p>
-                )}
               </div>
 
-              {/* Datos del Cliente y Factura */}
               <Field label="Cliente (opcional)">
-                <div className="space-y-1.5">
-                  <select
-                    className="field !py-2 text-sm"
-                    value={flashCustomerId}
-                    onChange={(e) => {
-                      setFlashCustomerId(e.target.value)
-                      const c = (customers.data ?? []).find((x) => x.id === e.target.value)
-                      if (c) setFlashCustomerName(c.name)
-                    }}
-                  >
-                    <option value="">Cliente general / Nuevo</option>
-                    {(customers.data ?? []).map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                  {!flashCustomerId && (
+                <select
+                  className="field !py-2 text-sm"
+                  value={flashCustomerId}
+                  onChange={(e) => setFlashCustomerId(e.target.value)}
+                >
+                  <option value="">Cliente general</option>
+                  {(customers.data ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+
+              {!flashCustomerId && (
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Nombre cliente">
                     <input
-                      className="field !py-2 text-xs"
-                      placeholder="Nombre del cliente para la factura..."
+                      className="field !py-1.5 text-xs"
+                      placeholder="Ej. Juan Pérez"
                       value={flashCustomerName}
                       onChange={(e) => setFlashCustomerName(e.target.value)}
                     />
-                  )}
+                  </Field>
+                  <Field label="Teléfono">
+                    <input
+                      className="field !py-1.5 text-xs"
+                      placeholder="Ej. 8095551234"
+                      value={flashCustomerPhone}
+                      onChange={(e) => setFlashCustomerPhone(e.target.value)}
+                    />
+                  </Field>
                 </div>
-              </Field>
-
-              <Field label="Teléfono (opcional para WhatsApp)">
-                <input
-                  className="field !py-2 text-sm font-mono"
-                  placeholder="809 555 1234"
-                  value={flashCustomerPhone}
-                  onChange={(e) => setFlashCustomerPhone(e.target.value)}
-                />
-              </Field>
+              )}
 
               <Field label="Forma de pago">
                 <select
@@ -806,14 +1108,13 @@ export default function VentaPage() {
                   <option value="efectivo">Efectivo</option>
                   <option value="transferencia">Transferencia</option>
                   <option value="tarjeta">Tarjeta</option>
-                  <option value="credito">Crédito</option>
                 </select>
               </Field>
 
-              <Field label="Nota interna (opcional)">
+              <Field label="Nota adicional (opcional)">
                 <input
                   className="field !py-2 text-xs"
-                  placeholder="Ej. Mercancía externa bajo encargo"
+                  placeholder="Detalles adicionales..."
                   value={flashNotes}
                   onChange={(e) => setFlashNotes(e.target.value)}
                 />
@@ -821,29 +1122,525 @@ export default function VentaPage() {
 
               <button
                 type="button"
-                className="btn-primary w-full !py-3.5 !bg-emerald-800 hover:!bg-emerald-900"
+                className="btn-primary w-full !py-3.5 !bg-amber-600 hover:!bg-amber-700 text-white font-bold flex items-center justify-center gap-2"
                 disabled={busy || flashSaleNum <= 0 || (!selectedFlashProduct && !flashCustomName.trim())}
                 onClick={chargeFlash}
               >
-                {busy ? 'Registrando venta…' : '⚡ Registrar Venta Flash'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setMode('pos')}
-                className="w-full text-center text-xs text-black/50 hover:text-black py-1"
-              >
-                ← Cancelar y volver a venta normal
+                <Zap size={16} className="fill-white" />
+                <span>{busy ? 'Procesando…' : 'Cobrar Venta Flash'}</span>
               </button>
             </div>
           )}
         </aside>
       </div>
 
-      {/* MODAL DE CONFIRMACIÓN DE VENTA FLASH */}
+      {/* ================= SECCIÓN INFERIOR: HISTORIAL DE VENTAS Y GASTOS ================= */}
+      <section className="space-y-6 pt-6 border-t border-white/10">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="font-display text-2xl font-bold tracking-wide text-sand-50">
+              Historial de Ventas & Gastos Operativos
+            </h2>
+            <p className="text-xs text-sand-200/60 mt-0.5">
+              Control transaccional del punto de venta en tiempo real. Selecciona qué tipo de movimiento deseas consultar y edita registros cuando sea necesario.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={loadHistory}
+            disabled={historyLoading}
+            className="self-start sm:self-auto rounded-full border border-white/15 bg-white/[0.04] px-3.5 py-1.5 text-xs font-semibold text-sand-200 hover:bg-white/10 transition flex items-center gap-1.5"
+          >
+            <RefreshCw size={13} className={historyLoading ? 'animate-spin' : ''} />
+            <span>Actualizar</span>
+          </button>
+        </div>
+
+        {/* Tarjetas KPI de Resumen del Historial Filtrado */}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4.5 backdrop-blur-xl">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-sand-200/50 block">
+              Total Ventas Facturadas
+            </span>
+            <p className="font-display text-2xl font-bold tracking-tight text-emerald-400 mt-1 tabular-nums">
+              {money(summaryMetrics.salesTotal)}
+            </p>
+            <span className="text-[11px] text-sand-200/60 mt-0.5 block">
+              {summaryMetrics.salesCount} ventas cobradas
+            </span>
+          </div>
+
+          <div className="rounded-3xl border border-rose-500/25 bg-rose-950/20 p-4.5 backdrop-blur-xl">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-rose-300/60 block">
+              Total Gastos Egresados
+            </span>
+            <p className="font-display text-2xl font-bold tracking-tight text-rose-400 mt-1 tabular-nums">
+              -{money(summaryMetrics.expensesTotal)}
+            </p>
+            <span className="text-[11px] text-rose-300/60 mt-0.5 block">
+              {summaryMetrics.expensesCount} egresos asentados
+            </span>
+          </div>
+
+          <div className="rounded-3xl border border-emerald-500/30 bg-emerald-950/20 p-4.5 backdrop-blur-xl">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300/70 block">
+              Balance Neto
+            </span>
+            <p className="font-display text-2xl font-bold tracking-tight text-emerald-200 mt-1 tabular-nums">
+              {money(summaryMetrics.netBalance)}
+            </p>
+            <span className="text-[11px] text-emerald-300/60 mt-0.5 block">
+              Ingresos − Gastos
+            </span>
+          </div>
+
+          <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4.5 backdrop-blur-xl">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-sand-200/50 block">
+              Total Movimientos
+            </span>
+            <p className="font-display text-2xl font-bold tracking-tight text-sand-50 mt-1 tabular-nums">
+              {filteredHistory.length}
+            </p>
+            <span className="text-[11px] text-sand-200/60 mt-0.5 block">
+              En el período seleccionado
+            </span>
+          </div>
+        </div>
+
+        {/* Barra de Filtros: Selector de Tipo (Todos, Ventas, Gastos), Período y Buscador */}
+        <div className="card p-3.5 space-y-3">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            {/* SELECTOR PRINCIPAL: TODOS | SOLO VENTAS | SOLO GASTOS */}
+            <div className="flex items-center gap-1.5 p-1 bg-black/40 rounded-2xl border border-white/10">
+              <button
+                type="button"
+                onClick={() => setHistoryTab('all')}
+                className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                  historyTab === 'all'
+                    ? 'bg-white/[0.12] text-sand-50 shadow-sm border border-white/20'
+                    : 'text-sand-200/60 hover:text-white hover:bg-white/[0.04]'
+                }`}
+              >
+                <span>Todos</span>
+                <span className="rounded-full bg-white/10 px-1.5 py-0.2 text-[10px] font-mono">
+                  {historyList.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setHistoryTab('sales')}
+                className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                  historyTab === 'sales'
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-[0_0_12px_rgba(16,185,129,0.2)]'
+                    : 'text-sand-200/60 hover:text-white hover:bg-white/[0.04]'
+                }`}
+              >
+                <ShoppingCart size={13} />
+                <span>Solo Ventas</span>
+                <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.2 text-[10px] font-mono text-emerald-300">
+                  {historyList.filter((x) => x.kind !== 'expense').length}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setHistoryTab('expenses')}
+                className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                  historyTab === 'expenses'
+                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40 shadow-[0_0_12px_rgba(244,63,94,0.2)]'
+                    : 'text-sand-200/60 hover:text-white hover:bg-white/[0.04]'
+                }`}
+              >
+                <TrendingDown size={13} />
+                <span>Solo Gastos</span>
+                <span className="rounded-full bg-rose-500/20 px-1.5 py-0.2 text-[10px] font-mono text-rose-300">
+                  {historyList.filter((x) => x.kind === 'expense').length}
+                </span>
+              </button>
+            </div>
+
+            {/* BOTONES DE PERÍODO: HOY | 7 DÍAS | 30 DÍAS | TODO */}
+            <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+              {(['today', '7d', '30d', 'all'] as const).map((p) => {
+                const labels = { today: 'Hoy', '7d': '7 días', '30d': '30 días', all: 'Todo' }
+                const active = historyPeriod === p
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setHistoryPeriod(p)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
+                      active
+                        ? 'bg-army-700 text-sand-50 shadow border border-white/15'
+                        : 'bg-white/[0.03] text-sand-200/60 hover:bg-white/[0.07] hover:text-white border border-white/5'
+                    }`}
+                  >
+                    {labels[p]}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* BUSCADOR */}
+          <div className="relative">
+            <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sand-200/40" />
+            <input
+              type="text"
+              className="field !pl-9 !py-2 text-xs w-full"
+              placeholder="Buscar por cliente, concepto, categoría, producto, comprobante o referencia…"
+              value={historySearch}
+              onChange={(e) => setHistorySearch(e.target.value)}
+            />
+          </div>
+        </div>
+
+        {/* TABLA DEL HISTORIAL */}
+        <div className="card overflow-x-auto p-0">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-white/10 bg-white/[0.02]">
+                <th className={th}># / ID</th>
+                <th className={th}>Tipo</th>
+                <th className={th}>Fecha & Hora</th>
+                <th className={th}>Concepto / Detalle</th>
+                <th className={th}>Pago</th>
+                <th className={th}>Estado</th>
+                <th className={`${th} text-right`}>Monto</th>
+                <th className={`${th} text-right`}>Acción</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredHistory.map((item) => {
+                const isExp = item.kind === 'expense'
+                const isFlash = item.kind === 'flash'
+                return (
+                  <tr
+                    key={item.id}
+                    className="border-b border-white/5 last:border-0 hover:bg-white/[0.02] transition"
+                  >
+                    <td className={`${td} font-mono text-xs text-sand-200/70`}>
+                      {item.orderNumber ? `#${item.orderNumber}` : item.id.slice(0, 8)}
+                    </td>
+                    <td className={td}>
+                      {isExp ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300 border border-rose-500/30">
+                          <TrendingDown size={11} /> Gasto
+                        </span>
+                      ) : isFlash ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300 border border-amber-500/30">
+                          <Zap size={11} className="fill-amber-400 text-amber-400" /> Venta Flash
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 border border-emerald-500/30">
+                          <ShoppingCart size={11} /> Venta POS
+                        </span>
+                      )}
+                    </td>
+                    <td className={`${td} text-xs text-sand-200/60 whitespace-nowrap`}>
+                      {fmtDate(item.date)}
+                    </td>
+                    <td className={`${td} max-w-xs`}>
+                      <p className="font-semibold text-sand-50 truncate">{item.conceptOrClient}</p>
+                      <p className="text-[11px] text-sand-200/60 truncate mt-0.5">{item.detail}</p>
+                    </td>
+                    <td className={`${td} text-xs capitalize text-sand-200/70`}>
+                      {item.paymentMethod || 'efectivo'}
+                    </td>
+                    <td className={td}>
+                      {isExp ? (
+                        <span className="text-[11px] font-semibold text-sand-200/70">Asentado</span>
+                      ) : item.status === 'cancelled' ? (
+                        <span className="rounded bg-rose-950/80 border border-rose-500/30 px-1.5 py-0.5 text-[10px] font-bold uppercase text-rose-300">
+                          Cancelado
+                        </span>
+                      ) : (
+                        <span className="rounded bg-emerald-950/80 border border-emerald-500/30 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
+                          {item.status || 'Entregado'}
+                        </span>
+                      )}
+                    </td>
+                    <td className={`${td} text-right tabular-nums font-mono font-bold text-sm whitespace-nowrap ${
+                      isExp ? 'text-rose-400' : 'text-emerald-400'
+                    }`}>
+                      {isExp ? `-${money(item.amount)}` : `+${money(item.amount)}`}
+                    </td>
+                    <td className={`${td} text-right`}>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(item)}
+                        className="inline-flex items-center gap-1 rounded-xl bg-white/[0.05] hover:bg-white/10 px-2.5 py-1 text-xs font-semibold text-sand-200 hover:text-white border border-white/10 transition active:scale-95"
+                      >
+                        <Edit2 size={12} />
+                        <span>Editar</span>
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+              {filteredHistory.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-sm text-sand-200/40">
+                    {historyLoading
+                      ? 'Cargando movimientos…'
+                      : 'No se encontraron registros de ventas ni gastos con los filtros actuales.'}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* ================= MODAL: EDITAR GASTO ================= */}
+      {editingExpense && (
+        <Modal
+          title={`Editar Gasto Operativo (${editingExpense.conceptOrClient})`}
+          onClose={() => setEditingExpense(null)}
+          footer={
+            <div className="flex items-center justify-between w-full">
+              <button
+                type="button"
+                disabled={savingEdit}
+                onClick={() => handleDeleteExpense(editingExpense.id)}
+                className="btn-danger btn-sm flex items-center gap-1.5"
+              >
+                <Trash2 size={13} />
+                <span>Eliminar Gasto</span>
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm"
+                  onClick={() => setEditingExpense(null)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={savingEdit}
+                  onClick={handleSaveExpenseEdit}
+                  className="btn-primary btn-sm !bg-rose-700 hover:!bg-rose-800 text-white"
+                >
+                  {savingEdit ? 'Guardando…' : 'Guardar Cambios'}
+                </button>
+              </div>
+            </div>
+          }
+        >
+          <div className="space-y-4">
+            <Field label="Concepto / Motivo del gasto">
+              <input
+                className="field !py-2 text-sm"
+                value={editExpConcept}
+                onChange={(e) => setEditExpConcept(e.target.value)}
+              />
+            </Field>
+
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Categoría">
+                <select
+                  className="field !py-2 text-sm"
+                  value={editExpCategory}
+                  onChange={(e) => setEditExpCategory(e.target.value)}
+                >
+                  <option value="Mercancía / Inventario">Mercancía / Inventario</option>
+                  <option value="Logística y Envíos">Logística y Envíos</option>
+                  <option value="Publicidad y Marketing">Publicidad y Marketing</option>
+                  <option value="Empaques y Suministros">Empaques y Suministros</option>
+                  <option value="Alquiler y Servicios">Alquiler y Servicios</option>
+                  <option value="Sueldos / Comisiones">Sueldos / Comisiones</option>
+                  <option value="Otro Gasto General">Otro Gasto General</option>
+                </select>
+              </Field>
+
+              <Field label="Monto del Gasto (RD$)">
+                <input
+                  className="field font-mono font-bold text-sm text-rose-300 !py-2"
+                  type="number"
+                  min="1"
+                  value={editExpAmount}
+                  onChange={(e) => setEditExpAmount(e.target.value)}
+                />
+              </Field>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Forma de Pago">
+                <select
+                  className="field !py-2 text-sm"
+                  value={editExpPay}
+                  onChange={(e) => setEditExpPay(e.target.value)}
+                >
+                  <option value="efectivo">Efectivo en caja</option>
+                  <option value="transferencia">Transferencia bancaria</option>
+                  <option value="tarjeta">Tarjeta</option>
+                </select>
+              </Field>
+
+              <Field label="Beneficiario / Proveedor">
+                <input
+                  className="field !py-2 text-xs"
+                  placeholder="Ej. Suplidora Central"
+                  value={editExpBeneficiary}
+                  onChange={(e) => setEditExpBeneficiary(e.target.value)}
+                />
+              </Field>
+            </div>
+
+            <Field label="No. Factura / Comprobante / Referencia">
+              <input
+                className="field !py-2 text-xs font-mono"
+                placeholder="Ej. B010003429 / Ref: 98124"
+                value={editExpRef}
+                onChange={(e) => setEditExpRef(e.target.value)}
+              />
+            </Field>
+
+            <Field label="Notas adicionales">
+              <input
+                className="field !py-2 text-xs"
+                placeholder="Detalles adicionales..."
+                value={editExpNotes}
+                onChange={(e) => setEditExpNotes(e.target.value)}
+              />
+            </Field>
+          </div>
+        </Modal>
+      )}
+
+      {/* ================= MODAL: EDITAR VENTA ================= */}
+      {editingSale && (
+        <Modal
+          title={`Editar Venta #${editingSale.orderNumber || ''}`}
+          onClose={() => setEditingSale(null)}
+          footer={
+            <div className="flex items-center justify-between w-full">
+              <button
+                type="button"
+                disabled={savingEdit || editingSale.status === 'cancelled'}
+                onClick={() => handleCancelSale(editingSale.id)}
+                className="btn-danger btn-sm"
+              >
+                {editingSale.status === 'cancelled' ? 'Ya Cancelada' : 'Anular Venta'}
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm"
+                  onClick={() => setEditingSale(null)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={savingEdit}
+                  onClick={handleSaveSaleEdit}
+                  className="btn-primary btn-sm"
+                >
+                  {savingEdit ? 'Guardando…' : 'Guardar Cambios'}
+                </button>
+              </div>
+            </div>
+          }
+        >
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Cliente / Nombre">
+                <input
+                  className="field !py-2 text-sm"
+                  value={editSaleCustomer}
+                  onChange={(e) => setEditSaleCustomer(e.target.value)}
+                />
+              </Field>
+
+              <Field label="Teléfono de contacto">
+                <input
+                  className="field !py-2 text-sm"
+                  placeholder="Ej. 8095551234"
+                  value={editSalePhone}
+                  onChange={(e) => setEditSalePhone(e.target.value)}
+                />
+              </Field>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Forma de pago">
+                <select
+                  className="field !py-2 text-sm"
+                  value={editSalePay}
+                  onChange={(e) => setEditSalePay(e.target.value)}
+                >
+                  <option value="efectivo">Efectivo</option>
+                  <option value="transferencia">Transferencia</option>
+                  <option value="tarjeta">Tarjeta</option>
+                  <option value="credito">Crédito</option>
+                </select>
+              </Field>
+
+              <Field label="Estado de la Orden">
+                <select
+                  className="field !py-2 text-sm"
+                  value={editSaleStatus}
+                  onChange={(e) => setEditSaleStatus(e.target.value)}
+                >
+                  <option value="delivered">Entregado</option>
+                  <option value="confirmed">Confirmado</option>
+                  <option value="pending">Pendiente</option>
+                  <option value="cancelled">Cancelado</option>
+                </select>
+              </Field>
+            </div>
+
+            {editingSale.kind === 'flash' && (
+              <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 space-y-3">
+                <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                  <Zap size={14} className="fill-amber-400 text-amber-400" /> Parámetros de Venta Flash
+                </span>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Monto Venta (RD$)">
+                    <input
+                      className="field font-mono font-bold text-sm text-emerald-400 !py-2"
+                      type="number"
+                      min="1"
+                      value={editSaleFlashAmount}
+                      onChange={(e) => setEditSaleFlashAmount(e.target.value)}
+                    />
+                  </Field>
+                  <Field label="Costo / Inversión (RD$)">
+                    <input
+                      className="field font-mono text-sm !py-2"
+                      type="number"
+                      min="0"
+                      value={editSaleFlashInv}
+                      onChange={(e) => setEditSaleFlashInv(e.target.value)}
+                    />
+                  </Field>
+                </div>
+                <div className="flex justify-between items-center text-xs font-semibold pt-1 border-t border-amber-500/20 text-amber-200">
+                  <span>Ganancia Neta Resultante:</span>
+                  <span className="font-mono text-sm text-emerald-300 font-bold">
+                    {money((Number(editSaleFlashAmount) || 0) - (Number(editSaleFlashInv) || 0))}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <Field label="Notas del pedido">
+              <input
+                className="field !py-2 text-xs"
+                placeholder="Notas adicionales..."
+                value={editSaleNotes}
+                onChange={(e) => setEditSaleNotes(e.target.value)}
+              />
+            </Field>
+          </div>
+        </Modal>
+      )}
+
+      {/* ================= MODAL DE CONFIRMACIÓN VENTA FLASH ================= */}
       {flashSuccess && (
         <Modal
-          title={`¡Venta Flash #${flashSuccess.order_number} registrada!`}
+          title="¡Venta Flash registrada!"
           onClose={() => setFlashSuccess(null)}
           footer={
             <>
@@ -905,7 +1702,7 @@ export default function VentaPage() {
         </Modal>
       )}
 
-      {/* MODAL DE CONFIRMACIÓN DE GASTO */}
+      {/* ================= MODAL DE CONFIRMACIÓN GASTO ================= */}
       {expenseSuccess && (
         <Modal
           title="¡Gasto registrado con éxito!"
@@ -940,12 +1737,6 @@ export default function VentaPage() {
                 <span className="text-black/50">Categoría:</span>
                 <span className="font-medium text-army-950">{expenseSuccess.category}</span>
               </div>
-              {expenseSuccess.order_number && (
-                <div className="flex justify-between">
-                  <span className="text-black/50">Registro #:</span>
-                  <span className="font-mono text-black/70">#{expenseSuccess.order_number}</span>
-                </div>
-              )}
               <div className="flex justify-between border-t border-black/5 pt-2 text-rose-800">
                 <span className="font-semibold">Monto del Gasto:</span>
                 <span className="font-bold text-sm">{money(expenseSuccess.amount)}</span>
@@ -954,6 +1745,6 @@ export default function VentaPage() {
           </div>
         </Modal>
       )}
-    </>
+    </div>
   )
 }
