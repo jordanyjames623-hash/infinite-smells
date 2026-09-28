@@ -121,6 +121,28 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [tick, setTick] = useState(0)
   const [toastMsg, setToastMsg] = useState<{ msg: string; kind: 'ok' | 'err' } | null>(null)
   const [navOpen, setNavOpen] = useState(false)
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('infinite_nav_collapsed')
+      if (saved) {
+        setCollapsedGroups(JSON.parse(saved))
+      }
+    } catch {
+      // sin almacenamiento
+    }
+  }, [])
+
+  const toggleGroup = useCallback((title: string) => {
+    setCollapsedGroups((prev) => {
+      const next = { ...prev, [title]: !prev[title] }
+      try {
+        localStorage.setItem('infinite_nav_collapsed', JSON.stringify(next))
+      } catch {}
+      return next
+    })
+  }, [])
 
   useEffect(() => {
     let cancel = false
@@ -348,8 +370,23 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   const isActive = (href: string) => (href === '/admin' ? pathname === '/admin' : pathname.startsWith(href))
 
+  // Asegurar que si el usuario visita una página dentro de un grupo, ese grupo se mantenga abierto
+  useEffect(() => {
+    const activeGroup = NAV_GROUPS.find((g) => g.items.some((i) => isActive(i.href)))
+    if (activeGroup && collapsedGroups[activeGroup.title]) {
+      setCollapsedGroups((prev) => {
+        const next = { ...prev, [activeGroup.title]: false }
+        try {
+          localStorage.setItem('infinite_nav_collapsed', JSON.stringify(next))
+        } catch {}
+        return next
+      })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname])
+
   const navList = (
-    <nav className="space-y-6 overflow-y-auto pr-1">
+    <nav className="space-y-4 overflow-y-auto pr-1">
       {NAV_GROUPS.map((group) => {
         const visibleItems = group.items.filter((item) => {
           if (item.superAdminOnly && !isSuperAdmin) return false
@@ -359,30 +396,52 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
         if (visibleItems.length === 0) return null
 
+        const isCollapsed = Boolean(collapsedGroups[group.title])
+
         return (
           <div key={group.title} className="space-y-1">
-            <p className="px-3 text-[10px] font-bold uppercase tracking-[0.22em] text-sand-200/35">{group.title}</p>
-            {visibleItems.map(({ href, label, icon: Icon, badge }) => (
-              <Link
-                key={href}
-                href={href}
-                className={`flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-sm transition-all duration-200 ${
-                  isActive(href)
-                    ? 'bg-white/[0.08] font-medium text-sand-50 shadow-sm border border-white/15 backdrop-blur-xl'
-                    : 'text-sand-200/65 hover:bg-white/[0.04] hover:text-sand-50'
+            <button
+              type="button"
+              onClick={() => toggleGroup(group.title)}
+              className="w-full flex items-center justify-between px-3 py-1.5 text-left rounded-xl hover:bg-white/[0.04] transition-all group/btn cursor-pointer select-none"
+              title={isCollapsed ? `Desplegar ${group.title}` : `Guardar / Contraer ${group.title}`}
+            >
+              <span className="text-[10px] font-bold uppercase tracking-[0.22em] text-sand-200/40 group-hover/btn:text-sand-200/80 transition-colors">
+                {group.title}
+              </span>
+              <ChevronDown
+                size={13}
+                className={`text-sand-200/40 group-hover/btn:text-sand-200/80 transition-transform duration-200 ${
+                  isCollapsed ? '-rotate-90' : 'rotate-0'
                 }`}
-              >
-                <div className="flex items-center gap-3">
-                  <Icon size={16} className={isActive(href) ? 'text-emerald-400' : 'text-sand-200/50'} />
-                  <span className="truncate">{label}</span>
-                </div>
-                {badge && (
-                  <span className="rounded-full bg-army-700/60 px-2 py-0.5 text-[10px] font-bold tracking-wider text-sand-200 border border-white/10">
-                    {badge}
-                  </span>
-                )}
-              </Link>
-            ))}
+              />
+            </button>
+
+            {!isCollapsed && (
+              <div className="space-y-1 pt-0.5 animate-fade-in">
+                {visibleItems.map(({ href, label, icon: Icon, badge }) => (
+                  <Link
+                    key={href}
+                    href={href}
+                    className={`flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-sm transition-all duration-200 ${
+                      isActive(href)
+                        ? 'bg-white/[0.08] font-medium text-sand-50 shadow-sm border border-white/15 backdrop-blur-xl'
+                        : 'text-sand-200/65 hover:bg-white/[0.04] hover:text-sand-50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <Icon size={16} className={isActive(href) ? 'text-emerald-400' : 'text-sand-200/50'} />
+                      <span className="truncate">{label}</span>
+                    </div>
+                    {badge && (
+                      <span className="rounded-full bg-army-700/60 px-2 py-0.5 text-[10px] font-bold tracking-wider text-sand-200 border border-white/10">
+                        {badge}
+                      </span>
+                    )}
+                  </Link>
+                ))}
+              </div>
+            )}
           </div>
         )
       })}
