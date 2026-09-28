@@ -84,6 +84,9 @@ export async function createFlashSaleOrder(params: FlashSaleInput) {
     const humanTag = `[VENTA_FLASH] Inversión: RD$${investment.toLocaleString('es-DO')} | Venta: RD$${total.toLocaleString('es-DO')} | Ganancia: RD$${profit.toLocaleString('es-DO')}`
     const fullNotes = [params.notes?.trim(), machineTag, humanTag].filter(Boolean).join(' · ')
 
+    const isCredit = (params.paymentMethod || '').toLowerCase().includes('credit')
+    const defaultDue = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+
     // Insertar orden formal sin alterar inventario (stock_committed: false)
     const { data: order, error: orderErr } = await admin
       .from('orders')
@@ -104,6 +107,9 @@ export async function createFlashSaleOrder(params: FlashSaleInput) {
         discount_amount: 0,
         shipping: 0,
         total: total,
+        pending_amount: isCredit ? total : null,
+        credit_status: isCredit ? 'pending' : null,
+        due_date: isCredit ? defaultDue : null,
         notes: fullNotes,
         created_by: user.id,
       })
@@ -487,7 +493,14 @@ export async function updateSaleRecord(params: UpdateSaleInput) {
     const updatePayload: Record<string, any> = {}
     if (params.customerName !== undefined) updatePayload.customer_name = params.customerName.trim()
     if (params.customerPhone !== undefined) updatePayload.customer_phone = params.customerPhone?.trim() || null
-    if (params.paymentMethod !== undefined) updatePayload.payment_method = params.paymentMethod
+    if (params.paymentMethod !== undefined) {
+      updatePayload.payment_method = params.paymentMethod
+      if (params.paymentMethod.toLowerCase().includes('credit')) {
+        updatePayload.credit_status = 'pending'
+        updatePayload.pending_amount = updatePayload.total || order.total
+        updatePayload.due_date = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+      }
+    }
     if (params.status !== undefined) updatePayload.status = params.status
 
     if (order.notes?.includes('[VENTA_FLASH:') && params.flashSaleAmount !== undefined) {

@@ -145,3 +145,123 @@ export async function updateDueDateAction(orderId: string, dueDate: string) {
     return { success: false, error: err?.message || 'Error al actualizar fecha de vencimiento' }
   }
 }
+
+export interface RegisterCreditSaleInput {
+  orderNumber?: number
+  orderId?: string
+  total: number
+  storeId?: string | null
+  companyId?: string | null
+}
+
+/**
+ * Registra o asegura una venta a crédito inicializando saldo pendiente y estado.
+ */
+export async function registerCreditSaleOrderAction(params: RegisterCreditSaleInput) {
+  try {
+    const admin = getAdminClient()
+    const defaultDue = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+    const tot = Number(params.total) || 0
+
+    let query = admin.from('orders').update({
+      pending_amount: tot,
+      credit_status: 'pending',
+      due_date: defaultDue,
+      payment_method: 'credito',
+    })
+
+    if (params.orderId) {
+      query = query.eq('id', params.orderId)
+    } else if (params.orderNumber) {
+      query = query.eq('order_number', params.orderNumber)
+    } else {
+      return { success: false, error: 'Identificador de orden no provisto' }
+    }
+
+    const { error } = await query
+    if (error) {
+      console.error('Error registrando venta a crédito:', error)
+      return { success: false, error: error.message }
+    }
+
+    return { success: true }
+  } catch (err: any) {
+    console.error('Excepción en registerCreditSaleOrderAction:', err)
+    return { success: false, error: err?.message || 'Error registrando crédito' }
+  }
+}
+
+/**
+ * Carga todos los créditos por cobrar de forma robusta con cliente administrativo.
+ * Incluye auto-reconciliación para asegurar que cualquier orden a crédito sin saldo pendiente
+ * inicializado se repare y muestre de inmediato en Cuentas por Cobrar.
+ */
+export async function fetchCreditsAction(companyId?: string | null) {
+  try {
+    const admin = getAdminClient()
+
+    // Buscar cualquier orden con método de pago crédito (tolerante a mayúsculas, acentos o variaciones)
+    let query = admin
+      .from('orders')
+      .select('id, order_number, created_at, customer_name, customer_phone, total, pending_amount, due_date, payment_method, credit_status, status, company_id, store_id')
+      .or('payment_method.ilike.%credit%,credit_status.eq.pending,credit_status.eq.partial')
+      .neq('status', 'cancelled')
+      .order('created_at', { ascending: false })
+
+    if (companyId) {
+      query = query.or(`company_id.eq.${companyId},company_id.is.null`)
+    }
+
+    const { data: rows, error } = await query
+
+    if (error) {
+      console.error('Error consultando créditos en Supabase:', error)
+      return { success: false, error: error.message, credits: [] }
+    }
+
+    const cleaned: any[] = []
+
+    for (const o of (rows || [])) {
+      if (o.status === 'cancelled') continue
+      if (o.credit_status === 'paid') continue
+
+      let pending =
+        o.pending_amount !== null && o.pending_amount !== undefined
+          ? Number(o.pending_amount)
+          : null
+
+      // Si el monto pendiente no estaba asignado o quedó en 0 por defecto pero no está pagado
+      if (pending === null || (pending === 0 && o.credit_status !== 'paid')) {
+        pending = Number(o.total || 0)
+        const defaultDue =
+          o.due_date ||
+          new Date(new Date(o.created_at).getTime() + 30 * 24 * 60 * 60 * 1000).toISOString()
+
+        // Auto-reconciliación en segundo plano en la base de datos
+        await admin
+          .from('orders')
+          .update({
+            pending_amount: pending,
+            credit_status: 'pending',
+            due_date: defaultDue,
+            payment_method: 'credito',
+          })
+          .eq('id', o.id)
+
+        o.pending_amount = pending
+        o.credit_status = 'pending'
+        o.due_date = defaultDue
+        o.payment_method = 'credito'
+      }
+
+      if (pending > 0) {
+        cleaned.push(o)
+      }
+    }
+
+    return { success: true, credits: cleaned }
+  } catch (err: any) {
+    console.error('Excepción en fetchCreditsAction:', err)
+    return { success: false, error: err?.message || 'Error al cargar créditos', credits: [] }
+  }
+}

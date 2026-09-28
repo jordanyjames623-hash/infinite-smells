@@ -35,6 +35,7 @@ import {
 } from '@/actions/sales'
 import type { Priced } from '@/lib/types'
 import { recordCashSaleMovementAction } from '@/actions/cash'
+import { registerCreditSaleOrderAction } from '@/actions/credits'
 
 interface Item {
   id: string
@@ -257,17 +258,14 @@ export default function VentaPage() {
       }).catch((e) => console.warn('Aviso registrando efectivo en caja:', e))
     }
 
-    if (pay === 'credito' && res.order_number) {
-      const defaultDue = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
-      supabase
-        .from('orders')
-        .update({
-          pending_amount: res.total,
-          credit_status: 'pending',
-          due_date: defaultDue,
-        })
-        .eq('order_number', res.order_number)
-        .then(() => {})
+    if (pay === 'credito' && (res.order_number || (res as any).id)) {
+      registerCreditSaleOrderAction({
+        orderNumber: res.order_number,
+        orderId: (res as any).id,
+        total: Number(res.total),
+        storeId,
+        companyId,
+      }).catch((e) => console.warn('Aviso registrando crédito en servidor:', e))
     }
 
     setCart({})

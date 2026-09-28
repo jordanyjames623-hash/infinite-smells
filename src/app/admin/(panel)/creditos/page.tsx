@@ -25,7 +25,7 @@ import {
   Truck,
   Zap,
 } from 'lucide-react'
-import { applyAbonoAction, updateDueDateAction } from '@/actions/credits'
+import { applyAbonoAction, updateDueDateAction, fetchCreditsAction } from '@/actions/credits'
 import {
   createPayableAction,
   applyPayablePaymentAction,
@@ -123,38 +123,22 @@ export default function CreditosPage() {
   )
 
   // Cargar cuentas por cobrar
+  // Cargar cuentas por cobrar con auto-reconciliación y bypass de RLS
   const fetchCreditos = useCallback(async () => {
     setLoadingCredits(true)
     try {
-      let query = supabase
-        .from('orders')
-        .select('*')
-        .in('payment_method', ['credit', 'credito'])
-        .neq('status', 'cancelled')
-        .order('created_at', { ascending: false })
-
-      if (companyId) {
-        query = query.eq('company_id', companyId)
-      }
-
-      const { data, error } = await query
-
-      if (!error && data) {
-        const activeCredits = (data as OrderCredit[]).filter((o) => {
-          if (o.credit_status === 'paid') return false
-          if (o.pending_amount !== null && o.pending_amount !== undefined && Number(o.pending_amount) <= 0) {
-            return false
-          }
-          return true
-        })
-        setOrders(activeCredits)
+      const res = await fetchCreditsAction(companyId || undefined)
+      if (res.success && res.credits) {
+        setOrders(res.credits as OrderCredit[])
+      } else {
+        setOrders([])
       }
     } catch (e) {
       console.error('Error fetching credits:', e)
     } finally {
       setLoadingCredits(false)
     }
-  }, [supabase, companyId])
+  }, [companyId])
 
   // Cargar cuentas por pagar
   const fetchPayables = useCallback(async () => {
