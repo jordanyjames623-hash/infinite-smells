@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useAdmin } from '@/components/admin/AdminContext'
+import { createExpenseRecord } from '@/actions/sales'
 import { Field, Loading, Modal, PageTitle, td, th } from '@/components/admin/ui'
 import { rows, run, useLoad } from '@/components/admin/hooks'
 import { money } from '@/lib/format'
@@ -85,7 +86,7 @@ interface SimpleProduct {
 }
 
 export default function ColaboradoresPage() {
-  const { supabase, toast } = useAdmin()
+  const { supabase, storeId, stores, companyId, toast } = useAdmin()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'inventory' | 'history' | 'commissions'>('inventory')
 
@@ -236,6 +237,32 @@ export default function ColaboradoresPage() {
 
     if (qty <= 0) return toast('La cantidad debe ser mayor a 0', 'err')
 
+    const targetStore = storeId || stores[0]?.id
+    if (targetStore) {
+      const { data: invRows } = await supabase
+        .from('inventory')
+        .select('quantity')
+        .eq('store_id', targetStore)
+        .eq('product_id', modalAssign.productId)
+        .maybeSingle()
+
+      const currentStoreStock = Number(invRows?.quantity || 0)
+      if (currentStoreStock < qty) {
+        return toast(`Stock insuficiente en sucursal: Solo hay ${currentStoreStock} unidad(es) disponible(s) en tienda para asignar`, 'err')
+      }
+
+      // Descontar del inventario físico de la tienda
+      await run(
+        supabase.rpc('adjust_inventory', {
+          p_product: modalAssign.productId,
+          p_store: targetStore,
+          p_delta: -qty,
+          p_reason: 'adjustment',
+          p_note: `Asignado a colaborador: ${activeCollab.name}`,
+        }),
+      )
+    }
+
     const commAmount =
       modalAssign.commType === 'percent'
         ? Math.round((price * commVal) / 100)
@@ -372,7 +399,23 @@ export default function ColaboradoresPage() {
           notes: modalPayout.note.trim() || null,
         })
       )
-      toast(`Pago de ${money(amount)} entregado a ${activeCollab.name}`)
+
+      // Registrar egreso operativo de comisiones en la empresa
+      const targetStore = storeId || stores[0]?.id
+      if (targetStore) {
+        await createExpenseRecord({
+          storeId: targetStore,
+          companyId,
+          concept: `Pago de comisiones: ${activeCollab.name}`,
+          category: 'Sueldos / Comisiones',
+          amount,
+          paymentMethod: 'efectivo',
+          beneficiary: activeCollab.name,
+          notes: modalPayout.note.trim() || null,
+        }).catch((e) => console.warn('Aviso registrando egreso de comisión:', e))
+      }
+
+      toast(`Pago de ${money(amount)} entregado a ${activeCollab.name} (egreso asentado)`)
       setModalPayout({ open: false, amount: '', note: '' })
       data.reload()
     } catch (e: unknown) {
@@ -396,10 +439,24 @@ export default function ColaboradoresPage() {
 
   // 7. Retirar perfume del inventario
   async function removeItem(itemId: string) {
-    if (!confirm('¿Deseas retirar este perfume del inventario del colaborador?')) return
+    if (!confirm('¿Deseas retirar este perfume del inventario del colaborador? Las existencias restantes volverán al inventario de la tienda.')) return
     try {
+      const itemToReturn = items.find((it) => it.id === itemId)
+      const targetStore = storeId || stores[0]?.id
+      if (itemToReturn && Number(itemToReturn.quantity) > 0 && targetStore) {
+        // Devolver unidades a la tienda física
+        await run(
+          supabase.rpc('adjust_inventory', {
+            p_product: itemToReturn.product_id,
+            p_store: targetStore,
+            p_delta: Number(itemToReturn.quantity),
+            p_reason: 'adjustment',
+            p_note: `Devolución de colaborador: ${activeCollab?.name || 'Afiliado'}`,
+          }),
+        )
+      }
       await run(supabase.from('collaborator_inventory').delete().eq('id', itemId))
-      toast('Perfume retirado')
+      toast('Perfume retirado y unidades devueltas al inventario de la tienda')
       data.reload()
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Error al retirar'

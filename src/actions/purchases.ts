@@ -2,6 +2,7 @@
 
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
+import { createPayableAction } from '@/actions/payables'
 
 export interface CreateSupplierInput {
   companyId?: string | null
@@ -250,6 +251,18 @@ export async function receivePurchaseOrderAction(orderId: string) {
 
     const admin = getAdminClient()
 
+    // 1. Obtener la orden antes de actualizar
+    const { data: currentOrder, error: fetchErr } = await admin
+      .from('purchase_orders')
+      .select('*, supplier:suppliers(name)')
+      .eq('id', orderId)
+      .maybeSingle()
+
+    if (fetchErr || !currentOrder) {
+      return { success: false, error: 'Orden de compra no encontrada' }
+    }
+
+    // 2. Actualizar estado a recibida
     let { data: order, error } = await admin
       .from('purchase_orders')
       .update({
@@ -257,7 +270,7 @@ export async function receivePurchaseOrderAction(orderId: string) {
         received_at: new Date().toISOString(),
       })
       .eq('id', orderId)
-      .select()
+      .select('*, supplier:suppliers(name)')
       .single()
 
     if (error) {
@@ -268,7 +281,7 @@ export async function receivePurchaseOrderAction(orderId: string) {
           received_at: new Date().toISOString(),
         })
         .eq('id', orderId)
-        .select()
+        .select('*, supplier:suppliers(name)')
         .single()
 
       if (!userRes.error) {
@@ -281,6 +294,54 @@ export async function receivePurchaseOrderAction(orderId: string) {
 
     if (error) {
       return { success: false, error: error.message }
+    }
+
+    // 3. Crear automáticamente cuenta por pagar para la orden recibida
+    try {
+      const supplierName = order?.supplier?.name || currentOrder?.supplier?.name || 'Suplidor Comercial'
+      const tot = Number(order?.total || currentOrder?.total || 0)
+
+      if (tot > 0) {
+        await createPayableAction({
+          companyId: order.company_id,
+          storeId: order.store_id,
+          supplierId: order.supplier_id || null,
+          category: 'supplier',
+          creditorName: supplierName,
+          concept: `Recepción Orden de Compra #${order.order_number}`,
+          totalAmount: tot,
+          pendingAmount: tot,
+          referenceNumber: `OC-${order.order_number}`,
+          notes: order.notes || 'Asentado automáticamente desde el módulo de compras',
+        })
+      }
+    } catch (payableErr) {
+      console.warn('Aviso generando cuenta por pagar para orden recibida:', payableErr)
+    }
+
+    // 4. Si la orden tiene renglones en purchase_order_items, ingresar existencias a inventory
+    try {
+      const { data: orderItems } = await admin
+        .from('purchase_order_items')
+        .select('product_id, quantity_ordered')
+        .eq('purchase_id', order.id)
+
+      if (orderItems && orderItems.length > 0) {
+        for (const it of orderItems) {
+          const qty = Number(it.quantity_ordered || 0)
+          if (qty > 0 && it.product_id) {
+            await admin.rpc('adjust_inventory', {
+              p_product: it.product_id,
+              p_store: order.store_id,
+              p_delta: qty,
+              p_reason: 'restock',
+              p_note: `Recepción Orden de Compra #${order.order_number}`,
+            })
+          }
+        }
+      }
+    } catch (invErr) {
+      console.warn('Aviso ingresando inventario de orden de compra:', invErr)
     }
 
     return { success: true, order }

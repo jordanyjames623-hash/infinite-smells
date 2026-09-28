@@ -1,7 +1,5 @@
 'use server'
 
-// Deploy trigger: Cierre de Día (Arqueo Z) y Compras & Proveedores
-
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 
@@ -474,5 +472,70 @@ export async function fetchDailyClosingStatusAction(storeId: string, date: strin
     return { success: true, closing: data }
   } catch (err: any) {
     return { success: false, error: err?.message, closing: null }
+  }
+}
+
+export interface RecordCashSaleInput {
+  storeId: string
+  companyId?: string | null
+  amount: number
+  orderNumber?: number | string
+  customerName?: string | null
+  notes?: string | null
+}
+
+/**
+ * Asienta automáticamente el ingreso de dinero en efectivo en el turno de caja abierto.
+ * Enlaza las ventas POS en mostrador con el módulo de Caja y el Arqueo Z de fin de día.
+ */
+export async function recordCashSaleMovementAction(params: RecordCashSaleInput) {
+  try {
+    const amt = Number(params.amount) || 0
+    if (!params.storeId || amt <= 0) return { success: true }
+
+    const admin = getAdminClient()
+    const userClient = createSupabaseServer()
+
+    // Buscar turno abierto en la sucursal
+    const { data: shift } = await admin
+      .from('cash_shifts')
+      .select('id, expected_cash')
+      .eq('store_id', params.storeId)
+      .eq('status', 'open')
+      .order('opened_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+
+    if (!shift) {
+      // Si no hay turno abierto, no bloquear la venta, continuar con éxito
+      return { success: true, message: 'Venta registrada sin turno abierto de caja' }
+    }
+
+    const orderRef = params.orderNumber ? `#${params.orderNumber}` : 'mostrador'
+    const cust = params.customerName ? ` · Cliente: ${params.customerName}` : ''
+    const reason = `Venta POS ${orderRef}${cust}`
+
+    const movementPayload = {
+      shift_id: shift.id,
+      type: 'in',
+      amount: amt,
+      reason,
+    }
+
+    let { error } = await admin.from('cash_movements').insert(movementPayload)
+    if (error) {
+      const userRes = await userClient.from('cash_movements').insert(movementPayload)
+      if (userRes.error) {
+        console.warn('Aviso insertando movimiento en caja:', userRes.error.message)
+      }
+    }
+
+    const newExpected = Number(shift.expected_cash || 0) + amt
+    await admin.from('cash_shifts').update({ expected_cash: newExpected }).eq('id', shift.id)
+
+    return { success: true }
+  } catch (err: any) {
+    console.warn('Excepción en recordCashSaleMovementAction:', err?.message)
+    return { success: false, error: err?.message }
   }
 }

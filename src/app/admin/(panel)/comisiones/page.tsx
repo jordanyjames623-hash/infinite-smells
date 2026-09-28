@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import Link from 'next/link'
 import {
   Award,
@@ -17,6 +17,7 @@ import {
 import { useAdmin } from '@/components/admin/AdminContext'
 import { useLoad, rows } from '@/components/admin/hooks'
 import { money, todayStr } from '@/lib/format'
+import { createExpenseRecord, deleteExpenseRecord } from '@/actions/sales'
 
 interface EmployeeCommission {
   userId: string
@@ -26,18 +27,39 @@ interface EmployeeCommission {
   totalSales: number
   salesCount: number
   paid: boolean
+  expenseId?: string | null
 }
 
 export default function ComisionesPage() {
-  const { supabase, storeId, toast } = useAdmin()
+  const { supabase, storeId, stores, companyId, toast } = useAdmin()
   const [selectedMonth, setSelectedMonth] = useState(() => {
     const d = new Date()
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
   })
 
-  // Tasas de comisión personalizadas por vendedor
+  // Tasas de comisión personalizadas por vendedor (persisten en localStorage)
   const [commissionRates, setCommissionRates] = useState<Record<string, number>>({})
-  const [paidStatus, setPaidStatus] = useState<Record<string, boolean>>({})
+  const [submittingId, setSubmittingId] = useState<string | null>(null)
+
+  // Cargar porcentajes guardados en almacenamiento local
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('ip_employee_commission_rates')
+      if (saved) {
+        setCommissionRates(JSON.parse(saved))
+      }
+    } catch {}
+  }, [])
+
+  const handleRateChange = (userId: string, val: number) => {
+    setCommissionRates((prev) => {
+      const updated = { ...prev, [userId]: val }
+      try {
+        localStorage.setItem('ip_employee_commission_rates', JSON.stringify(updated))
+      } catch {}
+      return updated
+    })
+  }
 
   // Cargar perfiles de empleados
   const profilesLoad = useLoad(async () => {
@@ -62,8 +84,32 @@ export default function ComisionesPage() {
     return rows<{ id: string; total: number; created_by: string | null; status: string }>(q)
   }, [selectedMonth, storeId])
 
+  // Cargar pagos de comisiones asentados en gastos de la empresa para este mes
+  const expensesLoad = useLoad(async () => {
+    let q = supabase
+      .from('expenses')
+      .select('id, concept, amount, beneficiary, notes, created_at')
+      .eq('category', 'Sueldos / Comisiones')
+      .ilike('concept', `%[COMISION_EMPLEADO%${selectedMonth}%`)
+
+    return rows<{ id: string; concept: string; amount: number; beneficiary: string | null }>(q)
+  }, [selectedMonth])
+
   const profiles = profilesLoad.data ?? []
   const orders = ordersLoad.data ?? []
+  const paidExpenses = expensesLoad.data ?? []
+
+  // Mapa de gastos de comisiones por usuario para el mes seleccionado
+  const paidExpensesMap = useMemo(() => {
+    const map = new Map<string, string>() // userId -> expenseId
+    for (const exp of paidExpenses) {
+      const match = exp.concept.match(/\[COMISION_EMPLEADO:userId=([^:]+):month=[^\]]+\]/)
+      if (match && match[1]) {
+        map.set(match[1], exp.id)
+      }
+    }
+    return map
+  }, [paidExpenses])
 
   // Calcular comisiones agrupadas por empleado
   const employeesData = useMemo(() => {
@@ -81,7 +127,8 @@ export default function ComisionesPage() {
       const sales = map.get(p.id) || { total: 0, count: 0 }
       const defaultRate = p.role === 'admin' ? 2 : p.role === 'manager' ? 3 : 5
       const pct = commissionRates[p.id] ?? defaultRate
-      const isPaid = Boolean(paidStatus[p.id])
+      const expenseId = paidExpensesMap.get(p.id) || null
+      const isPaid = Boolean(expenseId)
 
       return {
         userId: p.id,
@@ -91,11 +138,12 @@ export default function ComisionesPage() {
         totalSales: sales.total,
         salesCount: sales.count,
         paid: isPaid,
+        expenseId,
       }
     })
 
     return list
-  }, [profiles, orders, commissionRates, paidStatus])
+  }, [profiles, orders, commissionRates, paidExpensesMap])
 
   const totalCommissionsPool = employeesData.reduce(
     (acc, emp) => acc + (emp.totalSales * emp.commissionPct) / 100,
@@ -103,9 +151,51 @@ export default function ComisionesPage() {
   )
   const totalSalesPool = employeesData.reduce((acc, emp) => acc + emp.totalSales, 0)
 
-  const handleTogglePaid = (userId: string, current: boolean) => {
-    setPaidStatus((prev) => ({ ...prev, [userId]: !current }))
-    toast(!current ? 'Comisión marcada como liquidada' : 'Comisión marcada como pendiente')
+  const handleTogglePaid = async (emp: EmployeeCommission) => {
+    const targetStore = storeId || stores[0]?.id
+    if (!targetStore) return toast('Selecciona una sucursal para la operación', 'err')
+
+    setSubmittingId(emp.userId)
+    try {
+      if (!emp.paid) {
+        // Liquidar y asentar gasto en expenses
+        const commissionAmount = Math.round((emp.totalSales * emp.commissionPct) / 100)
+        if (commissionAmount <= 0) {
+          toast('El monto de comisión calculada es 0', 'err')
+          return
+        }
+
+        const res = await createExpenseRecord({
+          storeId: targetStore,
+          companyId,
+          concept: `[COMISION_EMPLEADO:userId=${emp.userId}:month=${selectedMonth}] Comisión ${emp.name}`,
+          category: 'Sueldos / Comisiones',
+          amount: commissionAmount,
+          paymentMethod: 'efectivo',
+          beneficiary: emp.name,
+          notes: `Liquidación mensual de comisiones ${selectedMonth} (${emp.commissionPct}% sobre ${money(emp.totalSales)})`,
+        })
+
+        if (!res.success) {
+          return toast(res.error || 'Error al asentar egreso', 'err')
+        }
+
+        toast(`Comisión de ${money(commissionAmount)} liquidada y guardada en Gastos`)
+      } else if (emp.expenseId) {
+        // Desmarcar y eliminar el egreso
+        const res = await deleteExpenseRecord(emp.expenseId)
+        if (!res.success) {
+          return toast(res.error || 'Error al desmarcar pago', 'err')
+        }
+        toast('Liquidación revertida; comisión marcada como pendiente')
+      }
+
+      expensesLoad.reload()
+    } catch (e: any) {
+      toast(e?.message || 'Error al procesar comisión', 'err')
+    } finally {
+      setSubmittingId(null)
+    }
   }
 
   return (
@@ -120,7 +210,7 @@ export default function ComisionesPage() {
             Comisiones de Empleados
           </h1>
           <p className="text-xs sm:text-sm text-sand-200/60 mt-1">
-            Cálculo automático de comisiones sobre ventas cerradas en mostrador y catálogo por colaborador.
+            Cálculo automático sobre ventas en mostrador y catálogo. Al liquidar, se genera automáticamente el egreso contable en la caja.
           </p>
         </div>
 
@@ -154,7 +244,7 @@ export default function ComisionesPage() {
           <p className="font-display text-2xl font-bold text-emerald-200 mt-1 tabular-nums">
             {money(totalCommissionsPool)}
           </p>
-          <span className="text-[10px] text-emerald-400/80 font-mono">Liquidación del mes</span>
+          <span className="text-[10px] text-emerald-400/80 font-mono">Liquidación calculada del mes</span>
         </div>
 
         <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4 backdrop-blur-xl">
@@ -185,6 +275,7 @@ export default function ComisionesPage() {
           <tbody className="divide-y divide-white/5">
             {employeesData.map((emp) => {
               const commissionAmount = (emp.totalSales * emp.commissionPct) / 100
+              const isSubmitting = submittingId === emp.userId
 
               return (
                 <tr key={emp.userId} className="hover:bg-white/[0.02] transition">
@@ -201,13 +292,8 @@ export default function ComisionesPage() {
                         min="0"
                         max="50"
                         value={emp.commissionPct}
-                        onChange={(e) =>
-                          setCommissionRates((prev) => ({
-                            ...prev,
-                            [emp.userId]: Number(e.target.value) || 0,
-                          }))
-                        }
-                        className="w-12 rounded-lg border border-white/10 bg-black/40 px-1.5 py-1 text-center font-mono font-bold text-emerald-300 text-xs outline-none"
+                        onChange={(e) => handleRateChange(emp.userId, Number(e.target.value) || 0)}
+                        className="w-12 rounded-lg border border-white/10 bg-black/40 px-1.5 py-1 text-center font-mono font-bold text-emerald-300 text-xs outline-none focus:border-emerald-500/50"
                       />
                       <span className="text-sand-200/50">%</span>
                     </div>
@@ -223,20 +309,21 @@ export default function ComisionesPage() {
                           : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                       }`}
                     >
-                      {emp.paid ? '✓ Liquidado' : 'Pendiente'}
+                      {emp.paid ? '✓ Liquidado (Gasto asentado)' : 'Pendiente'}
                     </span>
                   </td>
                   <td className="p-3.5 text-right">
                     <button
                       type="button"
-                      onClick={() => handleTogglePaid(emp.userId, emp.paid)}
-                      className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition active:scale-95 ${
+                      disabled={isSubmitting}
+                      onClick={() => handleTogglePaid(emp)}
+                      className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition active:scale-95 disabled:opacity-50 ${
                         emp.paid
-                          ? 'bg-white/[0.04] text-sand-200/60 hover:text-white'
+                          ? 'bg-white/[0.04] text-sand-200/60 hover:text-white border border-white/10'
                           : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow'
                       }`}
                     >
-                      {emp.paid ? 'Desmarcar' : 'Liquidar pago'}
+                      {isSubmitting ? 'Procesando…' : emp.paid ? 'Revertir / Desmarcar' : 'Liquidar pago'}
                     </button>
                   </td>
                 </tr>

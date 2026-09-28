@@ -138,6 +138,33 @@ export async function createFlashSaleOrder(params: FlashSaleInput) {
       // Ignorar si la tabla no está disponible
     }
 
+    // Si el cobro fue en efectivo, asentar la ganancia neta en el turno de caja abierto
+    try {
+      if ((params.paymentMethod || 'efectivo') === 'efectivo' && profit > 0) {
+        const { data: shift } = await admin
+          .from('cash_shifts')
+          .select('id, expected_cash')
+          .eq('store_id', params.storeId)
+          .eq('status', 'open')
+          .order('opened_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+
+        if (shift) {
+          await admin.from('cash_movements').insert({
+            shift_id: shift.id,
+            type: 'in',
+            amount: profit,
+            reason: `Venta Flash #${order.order_number}: ${params.productName} (Ganancia Neta)`,
+          })
+          const newExpected = Number(shift.expected_cash || 0) + profit
+          await admin.from('cash_shifts').update({ expected_cash: newExpected }).eq('id', shift.id)
+        }
+      }
+    } catch {
+      // Ignorar si caja no está activa
+    }
+
     return {
       success: true,
       order: {
@@ -761,10 +788,10 @@ export async function fetchFinancialOverviewAction(params?: FinancialOverviewPar
   try {
     const admin = getAdminClient()
 
-    // 1. Órdenes
+    // 1. Órdenes con líneas de productos para cálculo real de costo
     let qOrders = admin
       .from('orders')
-      .select('id, order_number, total, subtotal, created_at, source, status, notes, payment_method, customer_name, store_id, company_id')
+      .select('id, order_number, total, subtotal, created_at, source, status, notes, payment_method, customer_name, store_id, company_id, order_items(product_id, quantity, unit_price)')
       .neq('status', 'cancelled')
       .order('created_at', { ascending: false })
 
@@ -789,11 +816,15 @@ export async function fetchFinancialOverviewAction(params?: FinancialOverviewPar
     if (params?.startDate) qCollabs = qCollabs.gte('created_at', params.startDate)
     if (params?.endDate) qCollabs = qCollabs.lte('created_at', params.endDate)
 
-    const [ordersRes, expensesRes, collabsRes] = await Promise.all([qOrders, qExpenses, qCollabs])
+    // 4. Costos unitarios de catálogo
+    let qCosts = admin.from('product_costs').select('product_id, unit_cost')
+
+    const [ordersRes, expensesRes, collabsRes, costsRes] = await Promise.all([qOrders, qExpenses, qCollabs, qCosts])
 
     const rawOrders = (ordersRes.data || []) as any[]
     const expensesDb = (expensesRes.data || []) as any[]
     const collabSales = (collabsRes.data || []) as any[]
+    const costMap = new Map(((costsRes.data || []) as any[]).map((c) => [c.product_id, Number(c.unit_cost || 0)]))
 
     // Extraer gastos legados si quedaron en notes de órdenes previas
     const legacyExpenses: typeof expensesDb = []
@@ -818,11 +849,28 @@ export async function fetchFinancialOverviewAction(params?: FinancialOverviewPar
     const allOrders = rawOrders.filter((o) => !o.notes?.includes('[GASTO:') && !o.notes?.includes('[COTIZACION:'))
     const allExpenses = [...expensesDb, ...legacyExpenses]
 
+    // Computar costo real del inventario vendido en órdenes regulares
+    let totalProductCost = 0
+    for (const o of allOrders) {
+      if (o.notes?.includes('[VENTA_FLASH:')) continue
+      for (const it of (o.order_items || [])) {
+        const uCost = costMap.get(it.product_id) || 0
+        const q = Number(it.quantity) || 1
+        if (uCost > 0) {
+          totalProductCost += q * uCost
+        } else {
+          const uPrice = Number(it.unit_price) || 0
+          totalProductCost += q * Math.round(uPrice * 0.65)
+        }
+      }
+    }
+
     return {
       success: true,
       orders: allOrders,
       expenses: allExpenses,
       collabSales: collabSales,
+      totalProductCost,
     }
   } catch (err: any) {
     console.error('Error en fetchFinancialOverviewAction:', err)

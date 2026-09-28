@@ -67,6 +67,7 @@ export default function CreditosPage() {
   const [selectedOrder, setSelectedOrder] = useState<OrderCredit | null>(null)
   const [abonoMonto, setAbonoMonto] = useState<number | ''>('')
   const [abonoNota, setAbonoNota] = useState('')
+  const [abonoMetodo, setAbonoMetodo] = useState('efectivo')
   const [submittingAbono, setSubmittingAbono] = useState(false)
 
   const [dateOrder, setDateOrder] = useState<OrderCredit | null>(null)
@@ -291,6 +292,9 @@ export default function CreditosPage() {
       orderId: selectedOrder.id,
       amount: monto,
       notes: abonoNota || 'Abono a crédito',
+      paymentMethod: abonoMetodo,
+      storeId,
+      companyId,
     })
 
     setSubmittingAbono(false)
@@ -303,6 +307,7 @@ export default function CreditosPage() {
     setSelectedOrder(null)
     setAbonoMonto('')
     setAbonoNota('')
+    setAbonoMetodo('efectivo')
     fetchCreditos()
   }
 
@@ -1463,10 +1468,28 @@ export default function CreditosPage() {
               />
             </Field>
 
-            <Field label="Nota / Método de pago">
+            <Field label="Forma de Pago del Abono">
+              <select
+                value={abonoMetodo}
+                onChange={(e) => setAbonoMetodo(e.target.value)}
+                className="field !border-white/10 !bg-white/5 !text-sand-50"
+              >
+                <option value="efectivo" className="bg-army-950 text-white">
+                  Efectivo en caja (Ingresa a la gaveta del turno)
+                </option>
+                <option value="transferencia" className="bg-army-950 text-white">
+                  Transferencia bancaria
+                </option>
+                <option value="tarjeta" className="bg-army-950 text-white">
+                  Tarjeta de débito / crédito (POS)
+                </option>
+              </select>
+            </Field>
+
+            <Field label="Nota / Referencia de Comprobante">
               <input
                 type="text"
-                placeholder="Ej: Transferencia Banco Popular, Efectivo en tienda..."
+                placeholder="Ej: Transferencia Banco Popular, No. Aprobación 1234..."
                 value={abonoNota}
                 onChange={(e) => setAbonoNota(e.target.value)}
                 className="field !border-white/10 !bg-white/5 !text-sand-50"

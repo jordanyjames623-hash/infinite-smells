@@ -34,6 +34,7 @@ import {
   type HistoryRecord,
 } from '@/actions/sales'
 import type { Priced } from '@/lib/types'
+import { recordCashSaleMovementAction } from '@/actions/cash'
 
 interface Item {
   id: string
@@ -244,6 +245,17 @@ export default function VentaPage() {
     const res = data as Priced & { order_number?: number }
     if (!res.ok) return setErr('Código de cliente no válido o inactivo.')
     toast(`Venta #${res.order_number} registrada · ${money(res.total)}`)
+
+    if (pay === 'efectivo' && Number(res.total) > 0 && storeId) {
+      recordCashSaleMovementAction({
+        storeId,
+        companyId,
+        amount: Number(res.total),
+        orderNumber: res.order_number,
+        customerName: (customers.data ?? []).find((c) => c.id === customerId)?.name || 'Cliente Mostrador',
+        notes: notes.trim() || null,
+      }).catch((e) => console.warn('Aviso registrando efectivo en caja:', e))
+    }
 
     if (pay === 'credito' && res.order_number) {
       const defaultDue = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()

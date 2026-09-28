@@ -7,6 +7,9 @@ export interface ApplyAbonoInput {
   orderId: string
   amount: number
   notes?: string | null
+  paymentMethod?: string | null
+  storeId?: string | null
+  companyId?: string | null
 }
 
 export async function applyAbonoAction(params: ApplyAbonoInput) {
@@ -25,7 +28,7 @@ export async function applyAbonoAction(params: ApplyAbonoInput) {
     // 1. Obtener la orden actual
     const { data: order, error: orderErr } = await admin
       .from('orders')
-      .select('id, total, pending_amount, order_number')
+      .select('id, total, pending_amount, order_number, customer_name, store_id, company_id')
       .eq('id', params.orderId)
       .single()
 
@@ -50,6 +53,7 @@ export async function applyAbonoAction(params: ApplyAbonoInput) {
       await admin.from('order_payments').insert({
         order_id: order.id,
         amount: monto,
+        payment_method: params.paymentMethod || 'efectivo',
         notes: params.notes || 'Abono a crédito',
       })
     } catch {
@@ -67,6 +71,38 @@ export async function applyAbonoAction(params: ApplyAbonoInput) {
 
     if (updateErr) {
       return { success: false, error: updateErr.message }
+    }
+
+    // 4. Si el abono se cobró en efectivo, ingresar el dinero al turno de caja abierto de la sucursal
+    try {
+      const pm = (params.paymentMethod || 'efectivo').toLowerCase()
+      const targetStore = params.storeId || order.store_id
+
+      if ((pm === 'efectivo' || pm.includes('efectivo')) && targetStore) {
+        const { data: shift } = await admin
+          .from('cash_shifts')
+          .select('id, expected_cash')
+          .eq('store_id', targetStore)
+          .eq('status', 'open')
+          .order('opened_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+
+        if (shift) {
+          const reason = `Abono a crédito factura #${order.order_number || order.id.slice(0, 6)} (${order.customer_name || 'Cliente'})`
+          await admin.from('cash_movements').insert({
+            shift_id: shift.id,
+            type: 'in',
+            amount: monto,
+            reason,
+          })
+
+          const newExpected = Number(shift.expected_cash || 0) + monto
+          await admin.from('cash_shifts').update({ expected_cash: newExpected }).eq('id', shift.id)
+        }
+      }
+    } catch (cashErr) {
+      console.warn('Aviso registrando abono en turno de caja:', cashErr)
     }
 
     return {

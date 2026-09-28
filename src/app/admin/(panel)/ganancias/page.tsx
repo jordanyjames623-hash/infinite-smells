@@ -187,7 +187,7 @@ export default function GananciaPage() {
       setFlashInversionTotal(fInv)
       setFlashCount(fCount)
       setVentasTotal(regSales + fProfit)
-      setCostoTotal(cTotal)
+      setCostoTotal(Number(res.totalProductCost ?? cTotal))
       setEgresosTotal(eTotal)
       setBreakdown(bMap)
     } finally {
