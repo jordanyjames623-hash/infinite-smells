@@ -129,7 +129,7 @@ export default function GananciaPage() {
 
       const [{ data: orders }, { data: expenses }] = await Promise.all([
         q,
-        eqQuery.catch(() => ({ data: [] })),
+        eqQuery,
       ])
 
       let vTotal = 0
