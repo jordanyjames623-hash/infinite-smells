@@ -331,7 +331,8 @@ export default function ProductosPage() {
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0]
-                    if (f) setEdit((x) => (x ? { ...x, file: f, preview: URL.createObjectURL(f) } : x))\n                  }}
+                    if (f) setEdit((x) => (x ? { ...x, file: f, preview: URL.createObjectURL(f) } : x))
+                  }}
                 />
               </label>
             </div>
