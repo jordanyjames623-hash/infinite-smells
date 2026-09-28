@@ -1,8 +1,7 @@
-
 'use client'
 
 import { useMemo, useState } from 'react'
-import { ImageOff, Plus, Search, Trash2 } from 'lucide-react'
+import { ImageOff, Plus, Search, Trash2, DollarSign, Percent } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, Loading, Modal, PageTitle, th, td } from '@/components/admin/ui'
 import { errMsg, one, rows, run, useLoad } from '@/components/admin/hooks'
@@ -20,6 +19,7 @@ interface Editing {
   category_id: string
   price: string
   cost: string
+  marginPct: string
   active: boolean
   featured: boolean
   image_url: string
@@ -29,7 +29,7 @@ interface Editing {
 }
 
 const blank = (): Editing => ({
-    notes: '',
+  notes: '',
   name: '',
   brand: '',
   sku: '',
@@ -38,6 +38,7 @@ const blank = (): Editing => ({
   category_id: '',
   price: '',
   cost: '',
+  marginPct: '50',
   active: true,
   featured: false,
   image_url: '',
@@ -74,6 +75,13 @@ export default function ProductosPage() {
   function open(p?: Product) {
     if (!isManager) return
     if (!p) return setEdit(blank())
+    const curCost = costOf.has(p.id) ? String(costOf.get(p.id)) : ''
+    const cNum = Number(curCost) || 0
+    const pNum = Number(p.price) || 0
+    let mStr = '50'
+    if (cNum > 0 && pNum > 0) {
+      mStr = String(Math.round(((pNum - cNum) / cNum) * 100))
+    }
     setEdit({
       id: p.id,
       notes: p.notes ?? '',
@@ -84,7 +92,8 @@ export default function ProductosPage() {
       description: p.description ?? '',
       category_id: p.category_id ?? '',
       price: String(p.price),
-      cost: costOf.has(p.id) ? String(costOf.get(p.id)) : '',
+      cost: curCost,
+      marginPct: mStr,
       active: p.active,
       featured: p.featured,
       image_url: p.image_url ?? '',
@@ -96,6 +105,45 @@ export default function ProductosPage() {
 
   function set<K extends keyof Editing>(k: K, v: Editing[K]) {
     setEdit((e) => (e ? { ...e, [k]: v } : e))
+  }
+
+  // Actualizar costo y calcular precio de venta en base al margen %
+  function handleCostChange(cVal: string) {
+    if (!edit) return
+    const cNum = Number(cVal)
+    const mNum = Number(edit.marginPct) || 0
+    if (!isNaN(cNum) && cNum > 0 && mNum > 0) {
+      const calcPrice = Math.max(50, Math.round((cNum * (1 + mNum / 100)) / 25) * 25)
+      setEdit((e) => (e ? { ...e, cost: cVal, price: String(calcPrice) } : e))
+    } else {
+      setEdit((e) => (e ? { ...e, cost: cVal } : e))
+    }
+  }
+
+  // Actualizar margen % y calcular precio de venta automáticamente
+  function handleMarginChange(mVal: string) {
+    if (!edit) return
+    const mNum = Number(mVal)
+    const cNum = Number(edit.cost) || 0
+    if (!isNaN(mNum) && cNum > 0) {
+      const calcPrice = Math.max(50, Math.round((cNum * (1 + mNum / 100)) / 25) * 25)
+      setEdit((e) => (e ? { ...e, marginPct: mVal, price: String(calcPrice) } : e))
+    } else {
+      setEdit((e) => (e ? { ...e, marginPct: mVal } : e))
+    }
+  }
+
+  // Actualizar precio de venta libremente y calcular el margen resultante sobre costo
+  function handlePriceChange(pVal: string) {
+    if (!edit) return
+    const pNum = Number(pVal)
+    const cNum = Number(edit.cost) || 0
+    if (!isNaN(pNum) && cNum > 0 && pNum > 0) {
+      const calcMarkup = String(Math.round(((pNum - cNum) / cNum) * 100))
+      setEdit((e) => (e ? { ...e, price: pVal, marginPct: calcMarkup } : e))
+    } else {
+      setEdit((e) => (e ? { ...e, price: pVal } : e))
+    }
   }
 
   async function save() {
@@ -110,7 +158,7 @@ export default function ProductosPage() {
         sku: edit.sku.trim() || slugify(edit.name).toUpperCase(),
         slug: edit.slug.trim() || slugify(edit.name),
         description: edit.description.trim() || null,
-      notes: edit.notes.trim() || null,
+        notes: edit.notes.trim() || null,
         category_id: edit.category_id || null,
         price: Number(edit.price),
         active: edit.active,
@@ -129,7 +177,7 @@ export default function ProductosPage() {
         await run(supabase.from('products').update({ image_url: pub.publicUrl }).eq('id', id))
       }
       if (isManager && edit.cost !== '' && id) {
-        await run(supabase.from('product_costs').upsert({ product_id: id, unit_cost: Number(edit.cost) }))
+        await run(supabase.from('product_costs').upsert({ product_id: id, unit_cost: Number(edit.cost) }, { onConflict: 'product_id' }))
       }
       if (!edit.id && Number(edit.initialStock) > 0 && storeId && id) {
         await run(
@@ -283,8 +331,7 @@ export default function ProductosPage() {
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0]
-                    if (f) setEdit((x) => (x ? { ...x, file: f, preview: URL.createObjectURL(f) } : x))
-                  }}
+                    if (f) setEdit((x) => (x ? { ...x, file: f, preview: URL.createObjectURL(f) } : x))\n                  }}
                 />
               </label>
             </div>
@@ -312,12 +359,104 @@ export default function ProductosPage() {
                   ))}
                 </select>
               </Field>
-              <Field label="Precio de venta (RD$)">
-                <input className="field" type="number" min="0" step="0.01" inputMode="decimal" value={edit.price} onChange={(e) => set('price', e.target.value)} />
-              </Field>
-              <Field label="Costo (RD$)" hint="Solo lo ven administradores y gerentes">
-                <input className="field" type="number" min="0" step="0.01" inputMode="decimal" value={edit.cost} onChange={(e) => set('cost', e.target.value)} />
-              </Field>
+
+              {/* CALCULADORA DE COSTO, MARGEN DE GANANCIA & PRECIO DE VENTA */}
+              <div className="sm:col-span-2 rounded-2xl border border-white/10 bg-black/30 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5 uppercase font-mono">
+                    <DollarSign size={14} /> Costo, Margen de Ganancia & Precio de Venta
+                  </span>
+                  {Number(edit.cost) > 0 && Number(edit.price) > 0 && (
+                    <span className="text-[11px] font-mono font-bold text-emerald-300">
+                      Ganancia Neta: +{money(Number(edit.price) - Number(edit.cost))} / ud
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-3 items-end">
+                  {/* 1. Costo */}
+                  <div>
+                    <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                      Costo de Adquisición (RD$)
+                    </label>
+                    <input
+                      className="field !py-2 font-mono text-sm"
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputMode="decimal"
+                      placeholder="Ej. 1800"
+                      value={edit.cost}
+                      onChange={(e) => handleCostChange(e.target.value)}
+                    />
+                  </div>
+
+                  {/* 2. Margen de Ganancia % que le quiere ganar */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-semibold text-sand-200/70 block">
+                        % Ganancia deseada
+                      </label>
+                      <span className="text-[10px] text-emerald-400/80 font-mono font-bold">
+                        Sobre costo
+                      </span>
+                    </div>
+                    <div className="relative">
+                      <input
+                        className="field !py-2 !pr-7 font-mono text-sm font-bold text-emerald-300"
+                        type="number"
+                        min="0"
+                        step="1"
+                        placeholder="50"
+                        value={edit.marginPct}
+                        onChange={(e) => handleMarginChange(e.target.value)}
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-emerald-400 pointer-events-none">
+                        %
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* 3. Precio de Venta PVP resultante */}
+                  <div>
+                    <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                      Precio de Venta PVP (RD$)
+                    </label>
+                    <input
+                      className="field !py-2 font-mono font-bold text-sm text-sand-50"
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputMode="decimal"
+                      placeholder="Ej. 2700"
+                      value={edit.price}
+                      onChange={(e) => handlePriceChange(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                {/* Presets rápidos de margen */}
+                <div className="flex items-center gap-1.5 pt-1 overflow-x-auto">
+                  <span className="text-[10px] text-sand-200/50 uppercase font-bold shrink-0">
+                    Ganancia rápida:
+                  </span>
+                  {[30, 40, 45, 50, 60, 75, 100].map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => handleMarginChange(String(pct))}
+                      className={`px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold transition border ${
+                        Number(edit.marginPct) === pct
+                          ? 'bg-emerald-500 text-black border-emerald-400 shadow'
+                          : 'bg-white/[0.04] text-sand-200/70 hover:text-white border-white/10'
+                      }`}
+                    >
+                      +{pct}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <Field label="SKU">
                 <input className="field" value={edit.sku} onChange={(e) => set('sku', e.target.value)} placeholder="Automático si lo dejas vacío" />
               </Field>
@@ -330,18 +469,18 @@ export default function ProductosPage() {
                 </Field>
               )}
               <Field label="Descripción" className="sm:col-span-2">
-            <textarea className="field" rows={3} value={edit.description} onChange={(e) => set('description', e.target.value)} />
-          </Field>
-                    <Field label="Notas del perfume (Opcional)" className="sm:col-span-2">
-            <textarea
-              className="field"
-              rows={2}
-              placeholder="Ej: Salida: Bergamota, Manzana | Corazón: Jazmín | Fondo: Ámbar, Vainilla"
-              value={edit.notes}
-              onChange={(e) => set("notes", e.target.value)}
-            />
-          </Field>
-<label className="flex items-center gap-2 text-sm">
+                <textarea className="field" rows={3} value={edit.description} onChange={(e) => set('description', e.target.value)} />
+              </Field>
+              <Field label="Notas del perfume (Opcional)" className="sm:col-span-2">
+                <textarea
+                  className="field"
+                  rows={2}
+                  placeholder="Ej: Salida: Bergamota, Manzana | Corazón: Jazmín | Fondo: Ámbar, Vainilla"
+                  value={edit.notes}
+                  onChange={(e) => set("notes", e.target.value)}
+                />
+              </Field>
+              <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" className="h-4 w-4 accent-army-700" checked={edit.active} onChange={(e) => set('active', e.target.checked)} />
                 Visible en el catálogo
               </label>

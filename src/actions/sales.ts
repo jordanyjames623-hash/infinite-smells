@@ -1034,3 +1034,106 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
   }
 }
 
+export interface PriceHealthItem {
+  id: string
+  sku: string
+  name: string
+  brand: string
+  price: number
+  unit_cost: number
+}
+
+/**
+ * Consulta los productos y enlaza su costo unitario real desde product_costs.
+ * Si un producto no tiene costo registrado en product_costs, asienta su costo base (65% del PVP)
+ * de forma persistente para que el costo quede congelado y el margen se recalcule
+ * dinámicamente cada vez que se aumente o disminuya el precio o el porcentaje de ganancia.
+ */
+export async function fetchPriceHealthAction() {
+  try {
+    const admin = getAdminClient()
+
+    const { data: prods, error: prodsErr } = await admin
+      .from('products')
+      .select('id, sku, name, brand, price, active')
+      .eq('active', true)
+      .order('name')
+
+    if (prodsErr) throw prodsErr
+
+    const { data: costRows } = await admin
+      .from('product_costs')
+      .select('product_id, unit_cost')
+
+    const costMap = new Map((costRows || []).map((c: any) => [c.product_id, Number(c.unit_cost || 0)]))
+
+    // Asentar costos faltantes para que queden firmes en product_costs
+    const missingCosts: { product_id: string; unit_cost: number }[] = []
+
+    const items: PriceHealthItem[] = (prods || []).map((p: any) => {
+      let cost = costMap.get(p.id)
+      if (cost === undefined || cost <= 0) {
+        cost = p.price ? Math.round(Number(p.price) * 0.65) : 0
+        if (cost > 0) {
+          missingCosts.push({ product_id: p.id, unit_cost: cost })
+        }
+      }
+
+      return {
+        id: p.id,
+        sku: p.sku || '',
+        name: p.name || '',
+        brand: p.brand || '',
+        price: Number(p.price || 0),
+        unit_cost: cost,
+      }
+    })
+
+    if (missingCosts.length > 0) {
+      admin.from('product_costs').upsert(missingCosts, { onConflict: 'product_id' }).then(() => {})
+    }
+
+    return { success: true, products: items }
+  } catch (err: any) {
+    console.error('Error en fetchPriceHealthAction:', err)
+    return { success: false, error: err?.message || 'Error al cargar salud de precios', products: [] }
+  }
+}
+
+export async function updateProductPriceAndCostAction(params: {
+  productId: string
+  price?: number
+  cost?: number
+}) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) return { success: false, error: 'No autorizado: Inicia sesión' }
+
+    const admin = getAdminClient()
+
+    if (params.price !== undefined) {
+      const { error: prErr } = await admin
+        .from('products')
+        .update({ price: params.price })
+        .eq('id', params.productId)
+      if (prErr) throw prErr
+    }
+
+    if (params.cost !== undefined && params.cost >= 0) {
+      const { error: costErr } = await admin
+        .from('product_costs')
+        .upsert({ product_id: params.productId, unit_cost: params.cost }, { onConflict: 'product_id' })
+      if (costErr) throw costErr
+    }
+
+    return { success: true }
+  } catch (err: any) {
+    console.error('Error en updateProductPriceAndCostAction:', err)
+    return { success: false, error: err?.message || 'Error al actualizar precio y costo' }
+  }
+}
+
