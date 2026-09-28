@@ -5,7 +5,8 @@ import { useAdmin } from '@/components/admin/AdminContext'
 import { Field, Loading, PageTitle } from '@/components/admin/ui'
 import { rows, run, useLoad } from '@/components/admin/hooks'
 import { waNumber } from '@/lib/format'
-import { AlertTriangle, Trash2, Lock, X } from 'lucide-react'
+import Link from 'next/link'
+import { AlertTriangle, Trash2, Lock, X, FileSpreadsheet, Layers } from 'lucide-react'
 import { saveSettingsAction } from '@/actions/settings'
 
 export default function ConfiguracionPage() {
@@ -150,6 +151,57 @@ export default function ConfiguracionPage() {
             <button type="button" className="btn-primary" disabled={busy} onClick={save}>
               {busy ? 'Guardando…' : 'Guardar configuración'}
             </button>
+          </div>
+
+          {/* SECCIÓN: IMPORTAR & EXPORTAR CATÁLOGO Y DATOS */}
+          <div className="card space-y-4 p-6 border border-emerald-500/30 bg-emerald-950/10">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400">
+                  Herramientas de datos
+                </span>
+                <h3 className="font-display text-lg font-bold text-sand-50">
+                  Importar y Exportar Catálogo
+                </h3>
+                <p className="text-xs text-sand-200/60 mt-0.5">
+                  Copia tu catálogo desde Excel/CSV o utiliza nuestra galería rápida de fragancias.
+                </p>
+              </div>
+              <Link
+                href="/admin/datos"
+                className="self-start rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-bold text-white shadow transition active:scale-95 shrink-0"
+              >
+                Abrir Centro de Datos →
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+              <Link
+                href="/admin/datos"
+                className="flex items-center gap-3 p-3.5 rounded-2xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] transition group"
+              >
+                <div className="grid h-10 w-10 place-items-center rounded-xl bg-amber-500/10 text-amber-300 border border-amber-500/20">
+                  <FileSpreadsheet size={18} />
+                </div>
+                <div>
+                  <span className="text-[10px] font-mono font-bold text-amber-400 block uppercase">Traes un Excel</span>
+                  <span className="text-xs font-bold text-sand-50 group-hover:text-amber-200 transition">Subir archivo .csv/.xlsx</span>
+                </div>
+              </Link>
+
+              <Link
+                href="/admin/datos"
+                className="flex items-center gap-3 p-3.5 rounded-2xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] transition group"
+              >
+                <div className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                  <Layers size={18} />
+                </div>
+                <div>
+                  <span className="text-[10px] font-mono font-bold text-emerald-400 block uppercase">Lo más rápido</span>
+                  <span className="text-xs font-bold text-sand-50 group-hover:text-emerald-200 transition">Copiar desde el catálogo</span>
+                </div>
+              </Link>
+            </div>
           </div>
 
           <div className="card border border-red-200/90 bg-red-50/20 p-6 space-y-4">
