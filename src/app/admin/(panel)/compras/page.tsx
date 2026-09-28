@@ -36,7 +36,7 @@ export default function ComprasPage() {
   // Carga de datos
   const data = useLoad(async () => {
     const suppliers = await rows<Supplier>(
-      supabase.from('suppliers').select('*').eq('company_id', companyId).order('name'),
+      supabase.from('suppliers').select('*').order('name'),
     )
     const orders = await rows<PurchaseOrder>(
       supabase

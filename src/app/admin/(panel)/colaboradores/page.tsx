@@ -573,7 +573,8 @@ export default function ColaboradoresPage() {
                     className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-100 active:scale-95"
                     onClick={() => setModalPayout({ open: true, amount: String(collabPendingCommission), note: '' })}
                   >
-                    <CreditCard size={15} /> Entregar comisión
+                    <CreditCard size={15} className="text-emerald-400" />
+                    <span className="font-bold text-sand-50">Entregar comisión</span>
                   </button>
 
                   <button

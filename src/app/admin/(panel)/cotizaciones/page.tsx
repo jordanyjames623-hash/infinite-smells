@@ -811,15 +811,15 @@ export default function CotizacionesPage() {
               </div>
             </div>
 
-            {/* Botones de Acción */}
-            <div className="space-y-2">
+            {/* Botones de Acción Armonizados */}
+            <div className="space-y-2.5">
               <button
                 type="button"
                 onClick={handlePrintQuotation}
-                className="w-full flex items-center justify-center gap-2 rounded-2xl bg-white hover:bg-sand-100 text-army-950 font-bold py-3 text-xs shadow-md transition active:scale-95"
+                className="w-full flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 !text-white font-extrabold py-3.5 text-xs shadow-lift transition active:scale-95 border border-emerald-400/30"
               >
-                <Printer size={16} />
-                <span>Imprimir / Descargar Factura (Ticket)</span>
+                <Printer size={16} className="text-emerald-200" />
+                <span>Imprimir / Descargar Cotización (Ticket)</span>
               </button>
 
               <div className="grid grid-cols-2 gap-2">

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import Link from 'next/link'
 import {
   Pipette,
@@ -16,124 +16,189 @@ import {
   Sliders,
   DollarSign,
   Calculator,
+  Search,
+  X,
+  Trash2,
 } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
+import { useLoad, rows } from '@/components/admin/hooks'
 import { money } from '@/lib/format'
 
-interface MotherBottle {
+export interface MotherBottle {
   id: string
+  productId: string
   name: string
   brand: string
   bottleVolumeMl: number
   remainingMl: number
   bottleCost: number
-  bottlePrice: number
   price5ml: number
   price10ml: number
+  openedAt: string
 }
 
-const INITIAL_BOTTLES: MotherBottle[] = [
-  {
-    id: 'mb-1',
-    name: '212 VIP Black',
-    brand: 'Carolina Herrera',
-    bottleVolumeMl: 100,
-    remainingMl: 75,
-    bottleCost: 4500,
-    bottlePrice: 6350,
-    price5ml: 618,
-    price10ml: 1150,
-  },
-  {
-    id: 'mb-2',
-    name: 'Bad Boy Cobalt Elixir',
-    brand: 'Carolina Herrera',
-    bottleVolumeMl: 100,
-    remainingMl: 40,
-    bottleCost: 5200,
-    bottlePrice: 7400,
-    price5ml: 750,
-    price10ml: 1390,
-  },
-  {
-    id: 'mb-3',
-    name: 'Supremacy In Oud',
-    brand: 'Afnan',
-    bottleVolumeMl: 100,
-    remainingMl: 90,
-    bottleCost: 2400,
-    bottlePrice: 3800,
-    price5ml: 450,
-    price10ml: 850,
-  },
-  {
-    id: 'mb-4',
-    name: 'Yara EDP',
-    brand: 'Lattafa',
-    bottleVolumeMl: 100,
-    remainingMl: 15,
-    bottleCost: 2100,
-    bottlePrice: 3500,
-    price5ml: 400,
-    price10ml: 750,
-  },
-  {
-    id: 'mb-5',
-    name: 'Aventus',
-    brand: 'Creed',
-    bottleVolumeMl: 100,
-    remainingMl: 60,
-    bottleCost: 18000,
-    bottlePrice: 24500,
-    price5ml: 2200,
-    price10ml: 4100,
-  },
-]
-
 export default function DecantsPage() {
-  const { toast } = useAdmin()
-  const [bottles, setBottles] = useState<MotherBottle[]>(INITIAL_BOTTLES)
+  const { supabase, storeId, toast } = useAdmin()
 
-  // Calculadora interactiva
-  const [calcSelectedId, setCalcSelectedId] = useState<string>(INITIAL_BOTTLES[0].id)
-  const [calcDecantSize, setCalcDecantSize] = useState<number>(5)
-  const [vialAtomizerCost, setVialAtomizerCost] = useState<number>(45) // Costo del frasquito de vidrio + atomizador
+  // Frascos madre guardados en localStorage para persistencia limpia de la tienda
+  const [bottles, setBottles] = useState<MotherBottle[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('is_mother_bottles')
+        if (saved) return JSON.parse(saved)
+      } catch {}
+    }
+    return []
+  })
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('is_mother_bottles', JSON.stringify(bottles))
+    } catch {}
+  }, [bottles])
+
+  // Cargar catálogo de productos activos disponibles en tienda
+  const productsLoad = useLoad(async () => {
+    let q = supabase.from('products').select('id, sku, name, brand, price').eq('active', true).order('name')
+    const prods = await rows<{ id: string; sku: string; name: string; brand: string; price: number }>(q)
+
+    let invQ = supabase.from('inventory').select('product_id, stock, unit_cost')
+    if (storeId) invQ = invQ.eq('store_id', storeId)
+    const inv = await rows<{ product_id: string; stock: number; unit_cost: number }>(invQ).catch(() => [])
+
+    const invMap = new Map(inv.map((i) => [i.product_id, { stock: Number(i.stock || 0), cost: Number(i.unit_cost || 0) }]))
+
+    return prods.map((p) => {
+      const i = invMap.get(p.id) || { stock: 0, cost: Math.round(p.price * 0.65) }
+      return {
+        ...p,
+        stock: i.stock,
+        cost: i.cost,
+      }
+    })
+  }, [storeId])
+
+  const products = productsLoad.data ?? []
+
+  // Modal para abrir nuevo frasco madre
+  const [showAddModal, setShowAddModal] = useState(false)
+  const [selectedProductId, setSelectedProductId] = useState('')
+  const [bottleVolume, setBottleVolume] = useState<number>(100)
+  const [price5ml, setPrice5ml] = useState<string>('')
+  const [price10ml, setPrice10ml] = useState<string>('')
+  const [customCost, setCustomCost] = useState<string>('')
 
   // Modal para decantar mililitros
   const [decantingBottle, setDecantingBottle] = useState<MotherBottle | null>(null)
   const [mlToDecant, setMlToDecant] = useState<number>(10)
 
-  const selectedBottle = bottles.find((b) => b.id === calcSelectedId) || bottles[0]
+  // Calculadora interactiva
+  const [calcSelectedId, setCalcSelectedId] = useState<string>('')
+  const [calcDecantSize, setCalcDecantSize] = useState<number>(5)
+  const [vialAtomizerCost, setVialAtomizerCost] = useState<number>(45) // Frasco de vidrio + atomizador
 
-  // Cálculos de la calculadora
-  const costPerMl = selectedBottle.bottleCost / selectedBottle.bottleVolumeMl
-  const liquidCost = costPerMl * calcDecantSize
-  const totalDecantCost = liquidCost + vialAtomizerCost
-  const salePrice = calcDecantSize === 5 ? selectedBottle.price5ml : selectedBottle.price10ml
-  const netProfit = salePrice - totalDecantCost
-  const profitMarginPercent = salePrice > 0 ? ((netProfit / salePrice) * 100).toFixed(1) : '0'
+  // Al seleccionar producto en el modal de agregar
+  const handleSelectProductForBottle = (prodId: string) => {
+    setSelectedProductId(prodId)
+    const p = products.find((x) => x.id === prodId)
+    if (p) {
+      setCustomCost(String(p.cost || Math.round(p.price * 0.65)))
+      // Sugerir precios de decants proporcionales
+      const est5ml = Math.round((p.price * 0.12) / 25) * 25
+      const est10ml = Math.round((p.price * 0.22) / 25) * 25
+      setPrice5ml(String(Math.max(350, est5ml)))
+      setPrice10ml(String(Math.max(650, est10ml)))
+    }
+  }
 
+  // Abrir frasco madre y DESCONTAR 1 UNIDAD DEL STOCK EN INVENTARIO
+  const handleOpenBottleFromCatalog = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const product = products.find((p) => p.id === selectedProductId)
+    if (!product) return toast('Selecciona un perfume del catálogo', 'err')
+
+    const cost = Number(customCost) || product.cost || 2000
+    const p5 = Number(price5ml) || 450
+    const p10 = Number(price10ml) || 850
+
+    try {
+      // 1. Descontar 1 unidad del inventario físico en Supabase
+      if (storeId) {
+        const { data: invRow } = await supabase
+          .from('inventory')
+          .select('id, stock')
+          .eq('product_id', product.id)
+          .eq('store_id', storeId)
+          .maybeSingle()
+
+        if (invRow) {
+          const newStock = Math.max(0, Number(invRow.stock || 0) - 1)
+          await supabase.from('inventory').update({ stock: newStock }).eq('id', invRow.id)
+        }
+      }
+
+      // 2. Crear frasco madre en el módulo de Decants
+      const newBottle: MotherBottle = {
+        id: `mb_${Date.now()}`,
+        productId: product.id,
+        name: product.name,
+        brand: product.brand || 'Infinite Smells',
+        bottleVolumeMl: bottleVolume,
+        remainingMl: bottleVolume,
+        bottleCost: cost,
+        price5ml: p5,
+        price10ml: p10,
+        openedAt: new Date().toISOString(),
+      }
+
+      setBottles((prev) => [newBottle, ...prev])
+      setShowAddModal(false)
+      setSelectedProductId('')
+      toast(`¡Frasco de ${product.name} abierto! Se descontó 1 unidad de tu stock físico.`)
+      productsLoad.reload()
+    } catch (err: any) {
+      toast(err.message || 'Error al abrir frasco', 'err')
+    }
+  }
+
+  // Decantar mililitros del frasco
   const handleApplyDecant = () => {
     if (!decantingBottle) return
     if (mlToDecant <= 0 || mlToDecant > decantingBottle.remainingMl) {
       return toast('La cantidad de ml supera el volumen disponible en el frasco', 'err')
     }
 
+    const updatedRemaining = decantingBottle.remainingMl - mlToDecant
     setBottles((prev) =>
-      prev.map((b) =>
-        b.id === decantingBottle.id
-          ? { ...b, remainingMl: Math.max(0, b.remainingMl - mlToDecant) }
-          : b,
-      ),
+      prev.map((b) => (b.id === decantingBottle.id ? { ...b, remainingMl: updatedRemaining } : b)),
     )
 
     toast(
-      `¡Se decantaron ${mlToDecant}ml de ${decantingBottle.name}! Quedan ${
-        decantingBottle.remainingMl - mlToDecant
-      }ml en el frasco madre.`,
+      `¡Se extrajeron ${mlToDecant}ml de ${decantingBottle.name}! Quedan ${updatedRemaining}ml disponibles.`,
     )
     setDecantingBottle(null)
   }
+
+  // Eliminar frasco madre
+  const handleDeleteBottle = (id: string, name: string) => {
+    setBottles((prev) => prev.filter((b) => b.id !== id))
+    toast(`Frasco de ${name} retirado del módulo`)
+  }
+
+  // Cálculos para la calculadora
+  const activeBottleForCalc = bottles.find((b) => b.id === calcSelectedId) || bottles[0]
+  const costPerMl = activeBottleForCalc ? activeBottleForCalc.bottleCost / activeBottleForCalc.bottleVolumeMl : 35
+  const liquidCost = costPerMl * calcDecantSize
+  const totalDecantCost = liquidCost + vialAtomizerCost
+  const salePrice = activeBottleForCalc
+    ? calcDecantSize === 5
+      ? activeBottleForCalc.price5ml
+      : activeBottleForCalc.price10ml
+    : calcDecantSize === 5
+    ? 450
+    : 850
+  const netProfit = salePrice - totalDecantCost
+  const profitMarginPercent = salePrice > 0 ? ((netProfit / salePrice) * 100).toFixed(1) : '0'
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 pb-20 animate-fade-in">
@@ -141,185 +206,316 @@ export default function DecantsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-5">
         <div>
           <span className="text-xs font-mono font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
-            <Pipette size={14} /> Gestión de Perfumería
+            <Pipette size={14} /> Gestión Especializada de Perfumería
           </span>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-sand-50 mt-1">
             Módulo de Decants
           </h1>
           <p className="text-xs sm:text-sm text-sand-200/60 mt-1">
-            Control de mililitros de frascos matriz, rendimiento de atomización y calculadora de rentabilidad por vial.
+            Convierte frascos de tu inventario en frascos madre. Al abrirlos, se descuentan del stock para decantar viales de 5ml y 10ml.
           </p>
         </div>
 
-        <Link
-          href="/admin/inventario"
-          className="self-start rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-xs font-semibold text-sand-200 hover:bg-white/10 transition"
+        <button
+          type="button"
+          onClick={() => setShowAddModal(true)}
+          className="flex items-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2.5 text-xs shadow-lift transition active:scale-95 shrink-0"
         >
-          ← Ir a Inventario General
-        </Link>
+          <Plus size={16} />
+          <span>+ Abrir Frasco desde Catálogo</span>
+        </button>
       </div>
 
-      {/* CALCULADORA DE RENTABILIDAD POR DECANT */}
-      <div className="rounded-3xl border border-emerald-500/30 bg-gradient-to-br from-emerald-950/20 via-white/[0.02] to-black/30 p-6 backdrop-blur-xl shadow-lift space-y-5">
-        <div className="flex items-center justify-between border-b border-white/10 pb-3">
-          <div className="flex items-center gap-2">
-            <Calculator size={18} className="text-emerald-400" />
-            <h2 className="font-display text-base font-bold text-sand-50">
-              Calculadora de Margen & Rendimiento por Decant
-            </h2>
-          </div>
-          <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-mono font-bold text-emerald-300">
-            Margen: {profitMarginPercent}%
-          </span>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-4">
-          <div>
-            <label className="text-[11px] font-semibold text-sand-200/60 block mb-1">Perfume matriz</label>
-            <select
-              value={calcSelectedId}
-              onChange={(e) => setCalcSelectedId(e.target.value)}
-              className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-sand-50 outline-none cursor-pointer"
-            >
-              {bottles.map((b) => (
-                <option key={b.id} value={b.id} className="bg-[#07130b]">
-                  {b.name} ({b.brand})
-                </option>
-              ))}
-            </select>
+      {/* CALCULADORA DE RENTABILIDAD */}
+      {bottles.length > 0 && (
+        <div className="rounded-3xl border border-emerald-500/30 bg-gradient-to-br from-emerald-950/20 via-white/[0.02] to-black/30 p-6 backdrop-blur-xl shadow-lift space-y-5">
+          <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            <div className="flex items-center gap-2">
+              <Calculator size={18} className="text-emerald-400" />
+              <h2 className="font-display text-base font-bold text-sand-50">
+                Calculadora de Margen & Rendimiento por Decant
+              </h2>
+            </div>
+            <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-mono font-bold text-emerald-300">
+              Margen: {profitMarginPercent}%
+            </span>
           </div>
 
-          <div>
-            <label className="text-[11px] font-semibold text-sand-200/60 block mb-1">Presentación decant</label>
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => setCalcDecantSize(5)}
-                className={`py-2 rounded-xl text-xs font-bold transition border ${
-                  calcDecantSize === 5
-                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm'
-                    : 'bg-white/[0.03] text-sand-200/60 border-white/10'
-                }`}
+          <div className="grid gap-4 sm:grid-cols-4">
+            <div>
+              <label className="text-[11px] font-semibold text-sand-200/60 block mb-1">Frasco matriz</label>
+              <select
+                value={calcSelectedId}
+                onChange={(e) => setCalcSelectedId(e.target.value)}
+                className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-sand-50 outline-none cursor-pointer"
               >
-                5 ml
-              </button>
-              <button
-                type="button"
-                onClick={() => setCalcDecantSize(10)}
-                className={`py-2 rounded-xl text-xs font-bold transition border ${
-                  calcDecantSize === 10
-                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm'
-                    : 'bg-white/[0.03] text-sand-200/60 border-white/10'
-                }`}
-              >
-                10 ml
-              </button>
+                {bottles.map((b) => (
+                  <option key={b.id} value={b.id} className="bg-[#07130b]">
+                    {b.name} ({b.brand})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-[11px] font-semibold text-sand-200/60 block mb-1">Presentación decant</label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCalcDecantSize(5)}
+                  className={`py-2 rounded-xl text-xs font-bold transition border ${
+                    calcDecantSize === 5
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm'
+                      : 'bg-white/[0.03] text-sand-200/60 border-white/10'
+                  }`}
+                >
+                  5 ml
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCalcDecantSize(10)}
+                  className={`py-2 rounded-xl text-xs font-bold transition border ${
+                    calcDecantSize === 10
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm'
+                      : 'bg-white/[0.03] text-sand-200/60 border-white/10'
+                  }`}
+                >
+                  10 ml
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[11px] font-semibold text-sand-200/60 block mb-1">Costo frasquito + atomizador</label>
+              <input
+                type="number"
+                value={vialAtomizerCost}
+                onChange={(e) => setVialAtomizerCost(Number(e.target.value) || 0)}
+                className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs font-mono font-bold text-sand-100 outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="text-[11px] font-semibold text-sand-200/60 block mb-1">Ganancia neta por vial</label>
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/30 px-3 py-1.5">
+                <span className="font-display font-extrabold text-base text-emerald-300 tabular-nums block">
+                  {money(netProfit)}
+                </span>
+                <span className="text-[10px] text-emerald-400/80 font-mono">
+                  Costo total: {money(totalDecantCost)}
+                </span>
+              </div>
             </div>
           </div>
-
-          <div>
-            <label className="text-[11px] font-semibold text-sand-200/60 block mb-1">Costo frasquito + atomizador</label>
-            <input
-              type="number"
-              value={vialAtomizerCost}
-              onChange={(e) => setVialAtomizerCost(Number(e.target.value) || 0)}
-              className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs font-mono font-bold text-sand-100 outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="text-[11px] font-semibold text-sand-200/60 block mb-1">Ganancia neta por vial</label>
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/30 px-3 py-1.5">
-              <span className="font-display font-extrabold text-base text-emerald-300 tabular-nums block">
-                {money(netProfit)}
-              </span>
-              <span className="text-[10px] text-emerald-400/80 font-mono">
-                Costo total: {money(totalDecantCost)}
-              </span>
-            </div>
-          </div>
         </div>
-      </div>
+      )}
 
       {/* LISTA DE FRASCOS MADRE */}
       <div className="space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="font-display text-lg font-bold text-sand-50">Frascos Matrices en Operación</h2>
+          <h2 className="font-display text-lg font-bold text-sand-50">Frascos Matrices Abiertos en Tienda</h2>
           <span className="text-xs text-sand-200/50">{bottles.length} frascos activos</span>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {bottles.map((b) => {
-            const pctRemaining = (b.remainingMl / b.bottleVolumeMl) * 100
-            const isLow = b.remainingMl <= 20
+        {bottles.length === 0 ? (
+          <div className="rounded-3xl border border-white/10 bg-white/[0.02] p-12 text-center space-y-3">
+            <div className="grid h-12 w-12 place-items-center rounded-2xl bg-white/[0.04] text-emerald-400 mx-auto border border-white/10">
+              <Pipette size={24} />
+            </div>
+            <h3 className="font-display text-base font-bold text-sand-50">No hay frascos madre en decantación</h3>
+            <p className="text-xs text-sand-200/60 max-w-sm mx-auto">
+              Presiona el botón &quot;+ Abrir Frasco desde Catálogo&quot; para seleccionar un perfume de tu stock disponible y comenzar a decantar.
+            </p>
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {bottles.map((b) => {
+              const pctRemaining = (b.remainingMl / b.bottleVolumeMl) * 100
+              const isLow = b.remainingMl <= 20
 
-            return (
-              <div
-                key={b.id}
-                className="rounded-3xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-xl flex flex-col justify-between space-y-4 hover:border-white/20 transition-all shadow-lift"
+              return (
+                <div
+                  key={b.id}
+                  className="rounded-3xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-xl flex flex-col justify-between space-y-4 hover:border-white/20 transition-all shadow-lift"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-sand-200/40">
+                          {b.brand}
+                        </span>
+                        <h3 className="font-display text-base font-bold text-sand-50">{b.name}</h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteBottle(b.id, b.name)}
+                        className="text-sand-200/30 hover:text-rose-400 transition"
+                        title="Retirar frasco"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+
+                    {/* BARRA DE MILILITROS */}
+                    <div className="mt-4 space-y-1.5">
+                      <div className="flex justify-between text-xs font-mono">
+                        <span className="text-sand-200/70">Volumen restante:</span>
+                        <span className="font-bold text-emerald-300">
+                          {b.remainingMl} / {b.bottleVolumeMl} ml
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${
+                            isLow ? 'bg-rose-500' : 'bg-emerald-400'
+                          }`}
+                          style={{ width: `${pctRemaining}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* PRECIOS DE DECANTS */}
+                    <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-black/20 p-2.5 text-center text-xs">
+                      <div>
+                        <span className="text-[10px] text-sand-200/50 block">Decant 5ml</span>
+                        <span className="font-mono font-bold text-sand-100">{money(b.price5ml)}</span>
+                      </div>
+                      <div className="border-l border-white/10">
+                        <span className="text-[10px] text-sand-200/50 block">Decant 10ml</span>
+                        <span className="font-mono font-bold text-sand-100">{money(b.price10ml)}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDecantingBottle(b)
+                      setMlToDecant(10)
+                    }}
+                    className="w-full flex items-center justify-center gap-2 rounded-2xl bg-white/[0.06] hover:bg-emerald-600 hover:text-white py-2.5 text-xs font-bold text-sand-100 border border-white/10 transition active:scale-95"
+                  >
+                    <Droplet size={14} />
+                    <span>Decantar frasco</span>
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* MODAL PARA ABRIR FRASCO MADRE DESDE EL CATÁLOGO */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm animate-fade-in">
+          <div className="w-full max-w-md rounded-3xl border border-white/15 bg-[#0e1711] p-6 shadow-2xl text-sand-50 space-y-4">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div>
+                <span className="text-[10px] font-mono font-bold text-emerald-400 uppercase">
+                  Inventario Activo
+                </span>
+                <h3 className="font-display text-lg font-bold">Abrir Frasco Madre</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                className="grid h-7 w-7 place-items-center rounded-full text-sand-200 hover:bg-white/10"
               >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleOpenBottleFromCatalog} className="space-y-3.5 text-xs">
+              <div>
+                <label className="text-sand-200/70 block mb-1">Selecciona el perfume del inventario</label>
+                <select
+                  required
+                  value={selectedProductId}
+                  onChange={(e) => handleSelectProductForBottle(e.target.value)}
+                  className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sand-50 outline-none cursor-pointer"
+                >
+                  <option value="" className="bg-[#07130b]">-- Elegir perfume disponible --</option>
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id} className="bg-[#07130b]">
+                      {p.name} ({p.brand}) · Stock: {p.stock} uds
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-sand-200/40">
-                        {b.brand}
-                      </span>
-                      <h3 className="font-display text-base font-bold text-sand-50">{b.name}</h3>
-                    </div>
-                    {isLow && (
-                      <span className="flex items-center gap-1 rounded-full bg-rose-500/20 px-2 py-0.5 text-[9px] font-bold text-rose-300 border border-rose-500/30">
-                        <AlertTriangle size={11} /> Casi agotado
-                      </span>
-                    )}
-                  </div>
-
-                  {/* BARRA DE MILILITROS */}
-                  <div className="mt-4 space-y-1.5">
-                    <div className="flex justify-between text-xs font-mono">
-                      <span className="text-sand-200/70">Volumen restante:</span>
-                      <span className="font-bold text-emerald-300">
-                        {b.remainingMl} / {b.bottleVolumeMl} ml
-                      </span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-500 ${
-                          isLow ? 'bg-rose-500' : 'bg-emerald-400'
-                        }`}
-                        style={{ width: `${pctRemaining}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* PRECIOS DE DECANTS */}
-                  <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-black/20 p-2.5 text-center text-xs">
-                    <div>
-                      <span className="text-[10px] text-sand-200/50 block">Decant 5ml</span>
-                      <span className="font-mono font-bold text-sand-100">{money(b.price5ml)}</span>
-                    </div>
-                    <div className="border-l border-white/10">
-                      <span className="text-[10px] text-sand-200/50 block">Decant 10ml</span>
-                      <span className="font-mono font-bold text-sand-100">{money(b.price10ml)}</span>
-                    </div>
-                  </div>
+                  <label className="text-sand-200/70 block mb-1">Volumen del frasco</label>
+                  <select
+                    value={bottleVolume}
+                    onChange={(e) => setBottleVolume(Number(e.target.value) || 100)}
+                    className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sand-50 outline-none cursor-pointer"
+                  >
+                    <option value={100} className="bg-[#07130b]">100 ml (Estándar)</option>
+                    <option value={200} className="bg-[#07130b]">200 ml</option>
+                    <option value={50} className="bg-[#07130b]">50 ml</option>
+                    <option value={125} className="bg-[#07130b]">125 ml</option>
+                  </select>
                 </div>
 
+                <div>
+                  <label className="text-sand-200/70 block mb-1">Costo frasco (RD$)</label>
+                  <input
+                    type="number"
+                    value={customCost}
+                    onChange={(e) => setCustomCost(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 font-mono text-sand-50 outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-sand-200/70 block mb-1">PVP Decant 5ml (RD$)</label>
+                  <input
+                    type="number"
+                    required
+                    value={price5ml}
+                    onChange={(e) => setPrice5ml(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 font-mono text-emerald-300 font-bold outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-sand-200/70 block mb-1">PVP Decant 10ml (RD$)</label>
+                  <input
+                    type="number"
+                    required
+                    value={price10ml}
+                    onChange={(e) => setPrice10ml(e.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 font-mono text-emerald-300 font-bold outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-amber-500/30 bg-amber-950/20 p-3 text-[11px] text-amber-200/80 leading-relaxed">
+                ⚠️ <strong>Aviso de inventario:</strong> Al confirmar, se restará automáticamente <strong>1 unidad</strong> de este perfume de tu stock general para pasar a ser frasco de decantación.
+              </div>
+
+              <div className="flex gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setDecantingBottle(b)
-                    setMlToDecant(10)
-                  }}
-                  className="w-full flex items-center justify-center gap-2 rounded-2xl bg-white/[0.06] hover:bg-emerald-600 hover:text-white py-2.5 text-xs font-bold text-sand-100 border border-white/10 transition active:scale-95"
+                  onClick={() => setShowAddModal(false)}
+                  className="w-1/2 rounded-xl py-2.5 font-semibold text-sand-200 hover:bg-white/10"
                 >
-                  <Droplet size={14} />
-                  <span>Decantar frasco</span>
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="w-1/2 rounded-xl bg-emerald-600 hover:bg-emerald-500 py-2.5 font-bold text-white shadow active:scale-95"
+                >
+                  Abrir y Descontar
                 </button>
               </div>
-            )
-          })}
+            </form>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* MODAL DECANTAR ML */}
       {decantingBottle && (

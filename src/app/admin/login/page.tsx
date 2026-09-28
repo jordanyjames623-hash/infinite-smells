@@ -112,9 +112,13 @@ export default function LoginPage() {
         </form>
 
         {err && <p className="mt-4 rounded-2xl bg-red-500/15 px-4 py-3 text-sm text-red-200">{err}</p>}
-        <p className="mt-6 text-center text-xs text-sand-200/40">
-          Si es tu primera vez, un administrador debe activar tu cuenta.
-        </p>
+        
+        <div className="mt-6 pt-4 border-t border-white/10 text-center space-y-1.5">
+          <p className="text-xs text-sand-200/60">¿Quieres abrir tu propia tienda o perfumería?</p>
+          <a href="/admin/registro" className="text-xs font-bold text-emerald-400 hover:underline block">
+            Registra tu negocio gratis con el Plan Free →
+          </a>
+        </div>
       </div>
     </div>
   )

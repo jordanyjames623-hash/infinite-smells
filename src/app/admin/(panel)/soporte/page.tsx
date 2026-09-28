@@ -125,10 +125,10 @@ export default function SoporteGeneralPage() {
           <button
             type="button"
             onClick={handleOpenWhatsAppSupport}
-            className="flex items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-xs font-bold text-black shadow transition hover:bg-sand-100 active:scale-95"
+            className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 !text-black font-extrabold px-6 py-3.5 text-xs shadow-lift transition active:scale-95 border border-emerald-400"
           >
-            <span>Iniciar chat de ayuda</span>
-            <ExternalLink size={14} />
+            <span className="!text-black font-extrabold">Iniciar chat de ayuda</span>
+            <ExternalLink size={15} className="!text-black stroke-[2.5]" />
           </button>
         </div>
       </div>

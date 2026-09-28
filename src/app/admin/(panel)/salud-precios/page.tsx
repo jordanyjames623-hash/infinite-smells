@@ -31,8 +31,13 @@ interface ProductPriceRow {
 export default function SaludPreciosPage() {
   const { supabase, storeId, toast } = useAdmin()
   const [searchTerm, setSearchTerm] = useState('')
-  const [targetMarkup, setTargetMarkup] = useState<number>(45) // Margen objetivo predeterminado del 45%
+  const [markupInput, setMarkupInput] = useState<string>('45') // Margen objetivo en texto para permitir edición fluida
   const [filterHealth, setFilterHealth] = useState<'all' | 'critical' | 'regular' | 'healthy'>('all')
+
+  const targetMarkup = useMemo(() => {
+    const parsed = Number(markupInput)
+    return isNaN(parsed) ? 45 : parsed
+  }, [markupInput])
 
   // Cargar productos con su inventario/costo
   const productsLoad = useLoad(async () => {
@@ -46,7 +51,6 @@ export default function SaludPreciosPage() {
     const costMap = new Map(invData.map((i) => [i.product_id, Number(i.unit_cost || 0)]))
 
     return prods.map((p) => {
-      // Costo de la tabla de inventario o un costo referencial si aún no está asignado
       const cost = costMap.get(p.id) || (p.price ? Math.round(p.price * 0.65) : 0)
       return {
         ...p,
@@ -68,7 +72,7 @@ export default function SaludPreciosPage() {
       // Precio sugerido según el markup objetivo (Costo * (1 + targetMarkup/100))
       // Redondeado a los RD$ 50 más cercanos
       const rawSuggested = cost * (1 + targetMarkup / 100)
-      const suggestedPrice = Math.round(rawSuggested / 50) * 50
+      const suggestedPrice = Math.max(50, Math.round(rawSuggested / 50) * 50)
 
       let health: 'critical' | 'regular' | 'healthy' = 'healthy'
       if (marginPct < 20) health = 'critical'
@@ -234,10 +238,10 @@ export default function SaludPreciosPage() {
         </button>
       </div>
 
-      {/* CONFIGURADOR DE PRECIOS AUTOMÁTICOS */}
-      <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* CONFIGURADOR DE PRECIOS AUTOMÁTICOS: ENTRADA FLUIDA Y BOTONES RÁPIDOS */}
+      <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="grid h-10 w-10 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+          <div className="grid h-10 w-10 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0">
             <Sliders size={20} />
           </div>
           <div>
@@ -248,18 +252,38 @@ export default function SaludPreciosPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-sand-200/80">Margen deseado:</span>
-          <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 font-mono text-xs font-bold text-emerald-300">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-1">
+            {[30, 45, 55, 65, 75, 100].map((pct) => (
+              <button
+                key={pct}
+                type="button"
+                onClick={() => setMarkupInput(String(pct))}
+                className={`rounded-xl px-2.5 py-1 text-xs font-mono font-bold transition ${
+                  targetMarkup === pct
+                    ? 'bg-emerald-500 !text-black shadow'
+                    : 'bg-white/[0.04] text-sand-200/70 hover:text-white border border-white/10'
+                }`}
+              >
+                +{pct}%
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/60 px-3 py-1.5 font-mono text-xs font-bold text-emerald-300 shadow-inner">
+            <span className="text-sand-200/50 text-[11px]">Markup:</span>
             <input
-              type="number"
-              min="10"
-              max="200"
-              value={targetMarkup}
-              onChange={(e) => setTargetMarkup(Number(e.target.value) || 45)}
-              className="w-12 bg-transparent text-center outline-none"
+              type="text"
+              inputMode="numeric"
+              value={markupInput}
+              onChange={(e) => {
+                const val = e.target.value.replace(/[^\d]/g, '')
+                setMarkupInput(val)
+              }}
+              placeholder="45"
+              className="w-12 bg-transparent text-center font-bold text-emerald-300 text-sm outline-none"
             />
-            <span>%</span>
+            <span className="text-emerald-400">%</span>
           </div>
         </div>
       </div>
