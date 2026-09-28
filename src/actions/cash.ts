@@ -1,5 +1,7 @@
 'use server'
 
+// Deploy trigger: Cierre de Día (Arqueo Z) y Compras & Proveedores
+
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 
