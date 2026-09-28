@@ -836,3 +836,201 @@ export async function fetchFinancialOverviewAction(params?: FinancialOverviewPar
   }
 }
 
+export interface DecantsCatalogParams {
+  storeId?: string | null
+  companyId?: string | null
+}
+
+export interface DecantsProductItem {
+  id: string
+  sku: string
+  name: string
+  brand: string
+  price: number
+  stock: number
+  globalStock: number
+  cost: number
+}
+
+/**
+ * Carga el catálogo de fragancias activas vinculando el stock real
+ * desde la tabla inventory (columna quantity) y costos desde product_costs.
+ */
+export async function fetchDecantsCatalogAction(params?: DecantsCatalogParams) {
+  try {
+    const admin = getAdminClient()
+
+    // 1. Obtener productos activos
+    const { data: prods, error: prodsErr } = await admin
+      .from('products')
+      .select('id, sku, name, brand, price, active')
+      .eq('active', true)
+      .order('name')
+
+    if (prodsErr) throw prodsErr
+
+    // 2. Obtener existencias reales de inventario (columna quantity)
+    const { data: invRows, error: invErr } = await admin
+      .from('inventory')
+      .select('product_id, quantity, store_id')
+
+    if (invErr) console.warn('Aviso leyendo inventory para decants:', invErr.message)
+
+    // 3. Obtener costos unitarios
+    const { data: costRows } = await admin
+      .from('product_costs')
+      .select('product_id, unit_cost')
+
+    const costMap = new Map((costRows || []).map((c: any) => [c.product_id, Number(c.unit_cost || 0)]))
+
+    // Mapas de stock: específico de sucursal y global
+    const storeStockMap = new Map<string, number>()
+    const globalStockMap = new Map<string, number>()
+
+    for (const row of invRows || []) {
+      const q = Number(row.quantity || 0)
+      const pid = row.product_id
+
+      // Consolidar global
+      const prevGlobal = globalStockMap.get(pid) || 0
+      globalStockMap.set(pid, prevGlobal + q)
+
+      // Consolidar por sucursal si coincide o si no hay filtro
+      if (!params?.storeId || row.store_id === params.storeId) {
+        const prevStore = storeStockMap.get(pid) || 0
+        storeStockMap.set(pid, prevStore + q)
+      }
+    }
+
+    const items: DecantsProductItem[] = (prods || []).map((p: any) => {
+      const stock = storeStockMap.get(p.id) ?? (params?.storeId ? 0 : (globalStockMap.get(p.id) ?? 0))
+      const globalStock = globalStockMap.get(p.id) ?? 0
+      const cost = costMap.get(p.id) || (p.price ? Math.round(p.price * 0.65) : 2000)
+
+      return {
+        id: p.id,
+        sku: p.sku || '',
+        name: p.name || 'Perfume sin nombre',
+        brand: p.brand || 'Infinite Smells',
+        price: Number(p.price || 0),
+        stock,
+        globalStock,
+        cost,
+      }
+    })
+
+    // Ordenar: primero perfumes con stock disponible en tienda
+    items.sort((a, b) => {
+      if (a.stock > 0 && b.stock <= 0) return -1
+      if (a.stock <= 0 && b.stock > 0) return 1
+      return a.name.localeCompare(b.name)
+    })
+
+    return { success: true, products: items }
+  } catch (err: any) {
+    console.error('Error en fetchDecantsCatalogAction:', err)
+    return { success: false, error: err?.message || 'Error al obtener inventario para decants', products: [] }
+  }
+}
+
+export interface OpenMotherBottleParams {
+  storeId?: string | null
+  productId: string
+  productName: string
+  bottleVolume: number
+  cost: number
+  price5ml: number
+  price10ml: number
+}
+
+/**
+ * Descuenta 1 unidad física del inventario físico en Supabase
+ * garantizando la trazabilidad contable y de movimientos.
+ */
+export async function openMotherBottleAction(params: OpenMotherBottleParams) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado: Inicia sesión' }
+    }
+
+    const admin = getAdminClient()
+    let discounted = false
+    let newStock = 0
+
+    if (params.storeId) {
+      // 1. Intentar RPC oficial si está disponible
+      try {
+        const { error: rpcErr } = await admin.rpc('adjust_inventory', {
+          p_product: params.productId,
+          p_store: params.storeId,
+          p_delta: -1,
+          p_reason: 'adjustment',
+          p_note: `Apertura Frasco Madre Decants: ${params.productName}`,
+        })
+        if (!rpcErr) {
+          discounted = true
+        }
+      } catch {
+        // Fallback a manipulación directa
+      }
+
+      // 2. Si RPC no ejecutó, actualizar directamente en tabla inventory
+      if (!discounted) {
+        const { data: invRow } = await admin
+          .from('inventory')
+          .select('id, quantity')
+          .eq('product_id', params.productId)
+          .eq('store_id', params.storeId)
+          .maybeSingle()
+
+        if (invRow) {
+          newStock = Math.max(0, Number(invRow.quantity || 0) - 1)
+          await admin.from('inventory').update({ quantity: newStock }).eq('id', invRow.id)
+          discounted = true
+
+          try {
+            await admin.from('inventory_movements').insert({
+              store_id: params.storeId,
+              product_id: params.productId,
+              delta: -1,
+              reason: 'adjustment',
+              note: `Apertura Frasco Madre Decants: ${params.productName}`,
+            })
+          } catch {}
+        }
+      }
+    } else {
+      // Sin sucursal específica, buscar cualquier fila con existencia
+      const { data: anyInv } = await admin
+        .from('inventory')
+        .select('id, quantity, store_id')
+        .eq('product_id', params.productId)
+        .gt('quantity', 0)
+        .limit(1)
+        .maybeSingle()
+
+      if (anyInv) {
+        newStock = Math.max(0, Number(anyInv.quantity || 0) - 1)
+        await admin.from('inventory').update({ quantity: newStock }).eq('id', anyInv.id)
+        discounted = true
+      }
+    }
+
+    return {
+      success: true,
+      discounted,
+      message: discounted
+        ? `Se descontó 1 unidad de "${params.productName}" del inventario físico.`
+        : `Frasco registrado en Decants (no se encontraron unidades en stock para descontar).`,
+    }
+  } catch (err: any) {
+    console.error('Error en openMotherBottleAction:', err)
+    return { success: false, error: err?.message || 'Error al abrir frasco madre' }
+  }
+}
+

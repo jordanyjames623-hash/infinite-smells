@@ -23,6 +23,7 @@ import {
 import { useAdmin } from '@/components/admin/AdminContext'
 import { useLoad, rows } from '@/components/admin/hooks'
 import { money } from '@/lib/format'
+import { fetchDecantsCatalogAction, openMotherBottleAction } from '@/actions/sales'
 
 export interface MotherBottle {
   id: string
@@ -57,23 +58,35 @@ export default function DecantsPage() {
     } catch {}
   }, [bottles])
 
-  // Cargar catálogo de productos activos disponibles en tienda
+  // Cargar catálogo de productos activos con su inventario real vinculado
   const productsLoad = useLoad(async () => {
+    const res = await fetchDecantsCatalogAction({ storeId })
+    if (res.success && res.products && res.products.length > 0) {
+      return res.products
+    }
+
+    // Fallback de contingencia directo a Supabase (usando columna quantity y product_costs)
     let q = supabase.from('products').select('id, sku, name, brand, price').eq('active', true).order('name')
     const prods = await rows<{ id: string; sku: string; name: string; brand: string; price: number }>(q)
 
-    let invQ = supabase.from('inventory').select('product_id, stock, unit_cost')
+    let invQ = supabase.from('inventory').select('product_id, quantity')
     if (storeId) invQ = invQ.eq('store_id', storeId)
-    const inv = await rows<{ product_id: string; stock: number; unit_cost: number }>(invQ).catch(() => [])
+    const inv = await rows<{ product_id: string; quantity: number }>(invQ).catch(() => [])
 
-    const invMap = new Map(inv.map((i) => [i.product_id, { stock: Number(i.stock || 0), cost: Number(i.unit_cost || 0) }]))
+    const invMap = new Map(inv.map((i) => [i.product_id, Number(i.quantity || 0)]))
+    const costs = await rows<{ product_id: string; unit_cost: number }>(
+      supabase.from('product_costs').select('product_id, unit_cost'),
+    ).catch(() => [])
+    const costMap = new Map(costs.map((c) => [c.product_id, Number(c.unit_cost || 0)]))
 
     return prods.map((p) => {
-      const i = invMap.get(p.id) || { stock: 0, cost: Math.round(p.price * 0.65) }
+      const stock = invMap.get(p.id) ?? 0
+      const cost = costMap.get(p.id) || Math.round(Number(p.price || 0) * 0.65)
       return {
         ...p,
-        stock: i.stock,
-        cost: i.cost,
+        stock,
+        globalStock: stock,
+        cost,
       }
     })
   }, [storeId])
@@ -83,6 +96,7 @@ export default function DecantsPage() {
   // Modal para abrir nuevo frasco madre
   const [showAddModal, setShowAddModal] = useState(false)
   const [selectedProductId, setSelectedProductId] = useState('')
+  const selectedProduct = products.find((x) => x.id === selectedProductId)
   const [bottleVolume, setBottleVolume] = useState<number>(100)
   const [price5ml, setPrice5ml] = useState<string>('')
   const [price10ml, setPrice10ml] = useState<string>('')
@@ -122,20 +136,16 @@ export default function DecantsPage() {
     const p10 = Number(price10ml) || 850
 
     try {
-      // 1. Descontar 1 unidad del inventario físico en Supabase
-      if (storeId) {
-        const { data: invRow } = await supabase
-          .from('inventory')
-          .select('id, stock')
-          .eq('product_id', product.id)
-          .eq('store_id', storeId)
-          .maybeSingle()
-
-        if (invRow) {
-          const newStock = Math.max(0, Number(invRow.stock || 0) - 1)
-          await supabase.from('inventory').update({ stock: newStock }).eq('id', invRow.id)
-        }
-      }
+      // 1. Descontar 1 unidad del inventario físico en Supabase con trazabilidad contable
+      const res = await openMotherBottleAction({
+        storeId,
+        productId: product.id,
+        productName: product.name,
+        bottleVolume,
+        cost,
+        price5ml: p5,
+        price10ml: p10,
+      })
 
       // 2. Crear frasco madre en el módulo de Decants
       const newBottle: MotherBottle = {
@@ -154,7 +164,7 @@ export default function DecantsPage() {
       setBottles((prev) => [newBottle, ...prev])
       setShowAddModal(false)
       setSelectedProductId('')
-      toast(`¡Frasco de ${product.name} abierto! Se descontó 1 unidad de tu stock físico.`)
+      toast(res.message || `¡Frasco de ${product.name} abierto! Se descontó 1 unidad de tu inventario.`)
       productsLoad.reload()
     } catch (err: any) {
       toast(err.message || 'Error al abrir frasco', 'err')
@@ -427,7 +437,12 @@ export default function DecantsPage() {
 
             <form onSubmit={handleOpenBottleFromCatalog} className="space-y-3.5 text-xs">
               <div>
-                <label className="text-sand-200/70 block mb-1">Selecciona el perfume del inventario</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-sand-200/70 block">Selecciona el perfume del inventario</label>
+                  <span className="text-[10px] text-emerald-400 font-mono">
+                    {products.filter((p) => (p.stock || 0) > 0).length} disponibles con stock
+                  </span>
+                </div>
                 <select
                   required
                   value={selectedProductId}
@@ -435,12 +450,58 @@ export default function DecantsPage() {
                   className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sand-50 outline-none cursor-pointer"
                 >
                   <option value="" className="bg-[#07130b]">-- Elegir perfume disponible --</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id} className="bg-[#07130b]">
-                      {p.name} ({p.brand}) · Stock: {p.stock} uds
-                    </option>
-                  ))}
+                  {products.map((p) => {
+                    const hasStock = (p.stock || 0) > 0
+                    const stockLabel = hasStock
+                      ? `Stock: ${p.stock} uds`
+                      : (p.globalStock ?? 0) > 0
+                      ? `0 uds aquí (${p.globalStock} en otra sucursal)`
+                      : 'Sin stock (0 uds)'
+                    return (
+                      <option key={p.id} value={p.id} className="bg-[#07130b]">
+                        {hasStock ? '🟢' : '⚪'} {p.name} ({p.brand}) · {stockLabel}
+                      </option>
+                    )
+                  })}
                 </select>
+
+                {selectedProduct && (
+                  <div
+                    className={`mt-2 rounded-2xl border p-3 text-[11px] leading-relaxed animate-fade-in ${
+                      (selectedProduct.stock || 0) > 0
+                        ? 'border-emerald-500/30 bg-emerald-950/25 text-emerald-200'
+                        : 'border-amber-500/30 bg-amber-950/25 text-amber-200'
+                    }`}
+                  >
+                    {(selectedProduct.stock || 0) > 0 ? (
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
+                        <div>
+                          <span className="font-bold text-emerald-300">
+                            Inventario vinculado: {selectedProduct.stock} {selectedProduct.stock === 1 ? 'unidad disponible' : 'unidades disponibles'}
+                          </span>
+                          <p className="text-[10px] text-emerald-400/80 mt-0.5">
+                            Al confirmar, se descontará automáticamente 1 unidad de tu stock general.
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle size={16} className="text-amber-400 shrink-0" />
+                        <div>
+                          <span className="font-bold text-amber-300">
+                            Sin existencias registradas en esta sucursal (0 uds)
+                          </span>
+                          <p className="text-[10px] text-sand-200/60 mt-0.5">
+                            {(selectedProduct.globalStock ?? 0) > 0
+                              ? `Hay ${selectedProduct.globalStock} uds en otra sucursal. Puedes abrir el frasco igualmente si lo tienes físicamente.`
+                              : 'Puedes registrarlo en Decants si tienes la botella física en mostrador.'}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -493,10 +554,6 @@ export default function DecantsPage() {
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-amber-500/30 bg-amber-950/20 p-3 text-[11px] text-amber-200/80 leading-relaxed">
-                ⚠️ <strong>Aviso de inventario:</strong> Al confirmar, se restará automáticamente <strong>1 unidad</strong> de este perfume de tu stock general para pasar a ser frasco de decantación.
-              </div>
-
               <div className="flex gap-2 pt-2">
                 <button
                   type="button"
@@ -509,7 +566,7 @@ export default function DecantsPage() {
                   type="submit"
                   className="w-1/2 rounded-xl bg-emerald-600 hover:bg-emerald-500 py-2.5 font-bold text-white shadow active:scale-95"
                 >
-                  Abrir y Descontar
+                  {selectedProduct && (selectedProduct.stock || 0) > 0 ? 'Abrir y Descontar (1 ud)' : 'Abrir Frasco Madre'}
                 </button>
               </div>
             </form>
