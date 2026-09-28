@@ -6,7 +6,13 @@ import { Badge, Field, LiquidCard, Loading, Modal, PageTitle, td, th } from '@/c
 import { rows, run, useLoad } from '@/components/admin/hooks'
 import { Check, Edit2, Plus, Shield, Trash2, X } from 'lucide-react'
 import type { CustomRole, RolePermission } from '@/lib/types'
-import { saveRoleAction, togglePermissionAction, toggleSensitivePermissionAction, deleteRoleAction } from '@/actions/roles'
+import {
+  saveRoleAction,
+  togglePermissionAction,
+  toggleSensitivePermissionAction,
+  deleteRoleAction,
+  fetchRolesDataAction,
+} from '@/actions/roles'
 
 const MODULES = [
   { key: 'sales', label: 'Ventas & POS' },
@@ -43,8 +49,13 @@ export default function RolesPage() {
   const [roleName, setRoleName] = useState('')
   const [roleDesc, setRoleDesc] = useState('')
 
-  // Carga de roles y permisos de la empresa
+  // Carga de roles y permisos de la empresa con cliente seguro
   const data = useLoad(async () => {
+    const res = await fetchRolesDataAction(companyId)
+    if (res.success && res.roles) {
+      return res.roles as (CustomRole & { permissions: RolePermission[] })[]
+    }
+
     const rList = await rows<CustomRole>(
       supabase
         .from('roles')

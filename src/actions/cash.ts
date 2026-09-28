@@ -7,6 +7,18 @@ export interface OpenShiftInput {
   companyId?: string | null
   storeId: string
   initialCash: number
+  userId?: string | null
+  cashierName?: string | null
+  notes?: string | null
+  denominations?: {
+    b2000?: number
+    b1000?: number
+    b500?: number
+    b200?: number
+    b100?: number
+    b50?: number
+    coins?: number
+  } | null
 }
 
 export async function openCashShiftAction(params: OpenShiftInput) {
@@ -24,7 +36,7 @@ export async function openCashShiftAction(params: OpenShiftInput) {
 
     const { data: profile } = await admin
       .from('profiles')
-      .select('id, role, default_company_id, active')
+      .select('id, role, default_company_id, active, full_name')
       .eq('id', user.id)
       .maybeSingle()
 
@@ -50,25 +62,48 @@ export async function openCashShiftAction(params: OpenShiftInput) {
 
     const init = Number(params.initialCash) || 0
 
+    // Formatear notas con desglose de billetes y cajero
+    const denom = params.denominations
+    const denomStr = denom
+      ? `[DESGLOSE:2000x${denom.b2000 || 0}:1000x${denom.b1000 || 0}:500x${denom.b500 || 0}:200x${denom.b200 || 0}:100x${denom.b100 || 0}:50x${denom.b50 || 0}:menudos=${denom.coins || 0}]`
+      : ''
+    const cashierName = params.cashierName || profile.full_name || 'Cajero'
+    const cashierTag = `Cajero: ${cashierName}`
+    const userNotes = params.notes?.trim() || ''
+    const fullNotes = [denomStr, cashierTag, userNotes].filter(Boolean).join(' · ')
+
     // Verificar si ya existe un turno abierto en esta sucursal
     const { data: existing } = await admin
       .from('cash_shifts')
-      .select('id')
+      .select('*')
       .eq('store_id', params.storeId)
       .eq('status', 'open')
+      .order('opened_at', { ascending: false })
       .limit(1)
 
     if (existing && existing.length > 0) {
-      return { success: false, error: 'Ya existe un turno de caja abierto en esta sucursal' }
+      // Actualizar con notas de apertura y cajero si no estaban
+      await admin
+        .from('cash_shifts')
+        .update({
+          notes: fullNotes || existing[0].notes,
+          user_id: params.userId || existing[0].user_id,
+        })
+        .eq('id', existing[0].id)
+
+      return { success: true, shift: existing[0], message: 'El turno ya se encontraba abierto en esta sucursal' }
     }
+
+    const targetUserId = params.userId || user.id
 
     const shiftPayload = {
       company_id: effectiveCompanyId,
       store_id: params.storeId,
-      user_id: user.id,
+      user_id: targetUserId,
       initial_cash: init,
       expected_cash: init,
       status: 'open',
+      notes: fullNotes || null,
     }
 
     let { data: shift, error } = await admin
@@ -101,6 +136,102 @@ export async function openCashShiftAction(params: OpenShiftInput) {
   } catch (err: any) {
     console.error('Excepción en openCashShiftAction:', err)
     return { success: false, error: err?.message || 'Error inesperado al abrir turno' }
+  }
+}
+
+export interface FetchCashShiftParams {
+  storeId: string
+  companyId?: string | null
+}
+
+/**
+ * Consulta de turno activo, movimientos e historial de arqueos con bypass seguro de RLS en servidor.
+ */
+export async function fetchCashShiftDataAction(params: FetchCashShiftParams) {
+  try {
+    if (!params.storeId) {
+      return { success: true, activeShift: null, movements: [], history: [], profiles: [] }
+    }
+
+    const admin = getAdminClient()
+
+    // 1. Turno abierto en la sucursal
+    let { data: shiftRows } = await admin
+      .from('cash_shifts')
+      .select('*, cashier:profiles!user_id(id, full_name, email, role)')
+      .eq('store_id', params.storeId)
+      .eq('status', 'open')
+      .order('opened_at', { ascending: false })
+      .limit(1)
+
+    if (!shiftRows || shiftRows.length === 0) {
+      const fallback = await admin
+        .from('cash_shifts')
+        .select('*')
+        .eq('store_id', params.storeId)
+        .eq('status', 'open')
+        .order('opened_at', { ascending: false })
+        .limit(1)
+      shiftRows = fallback.data
+    }
+
+    const activeShift = shiftRows && shiftRows.length > 0 ? shiftRows[0] : null
+
+    // 2. Movimientos del turno abierto
+    let movements: any[] = []
+    if (activeShift) {
+      const { data: movRows } = await admin
+        .from('cash_movements')
+        .select('*')
+        .eq('shift_id', activeShift.id)
+        .order('created_at', { ascending: false })
+      movements = movRows || []
+    }
+
+    // 3. Historial de turnos cerrados
+    let { data: histRows } = await admin
+      .from('cash_shifts')
+      .select('*, cashier:profiles!user_id(id, full_name, email, role)')
+      .eq('store_id', params.storeId)
+      .eq('status', 'closed')
+      .order('closed_at', { ascending: false })
+      .limit(15)
+
+    if (!histRows) {
+      const fallbackHist = await admin
+        .from('cash_shifts')
+        .select('*')
+        .eq('store_id', params.storeId)
+        .eq('status', 'closed')
+        .order('closed_at', { ascending: false })
+        .limit(15)
+      histRows = fallbackHist.data
+    }
+
+    // 4. Perfiles activos de la empresa para selección de cajero
+    const { data: profRows } = await admin
+      .from('profiles')
+      .select('id, full_name, email, role')
+      .eq('active', true)
+      .order('full_name')
+
+    return {
+      success: true,
+      activeShift,
+      movements,
+      history: histRows || [],
+      profiles: profRows || [],
+    }
+  } catch (err: any) {
+    console.error('Error en fetchCashShiftDataAction:', err)
+    return {
+      success: false,
+      error: err?.message,
+      activeShift: null,
+      movements: [],
+      history: [],
+      profiles: [],
+    }
   }
 }
 

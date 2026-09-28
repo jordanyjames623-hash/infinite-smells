@@ -413,3 +413,62 @@ export async function fetchPurchasesDataAction(params?: FetchPurchasesParams) {
     }
   }
 }
+
+// Eliminar un proveedor comercial
+export async function deleteSupplierAction(supplierId: string) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado' }
+    }
+
+    const admin = getAdminClient()
+
+    // Desasociar órdenes de compra asociadas a este suplidor para evitar error de clave foránea
+    await admin.from('purchase_orders').update({ supplier_id: null }).eq('supplier_id', supplierId)
+
+    const { error } = await admin.from('suppliers').delete().eq('id', supplierId)
+    if (error) {
+      const userRes = await userClient.from('suppliers').delete().eq('id', supplierId)
+      if (userRes.error) return { success: false, error: userRes.error.message }
+    }
+
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Error al eliminar proveedor' }
+  }
+}
+
+// Eliminar o anular una orden de compra
+export async function deletePurchaseOrderAction(orderId: string) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado' }
+    }
+
+    const admin = getAdminClient()
+
+    // Eliminar renglones vinculados en purchase_order_items si existen
+    await admin.from('purchase_order_items').delete().eq('purchase_id', orderId)
+
+    const { error } = await admin.from('purchase_orders').delete().eq('id', orderId)
+    if (error) {
+      const userRes = await userClient.from('purchase_orders').delete().eq('id', orderId)
+      if (userRes.error) return { success: false, error: userRes.error.message }
+    }
+
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Error al eliminar orden de compra' }
+  }
+}
+

@@ -91,6 +91,45 @@ export async function saveRoleAction(params: SaveRoleInput) {
     }
 
     // 2. Si es creación de nuevo rol
+    // Verificar si ya existe un rol con ese nombre para esta empresa (evitar error de restricción única)
+    const { data: existingRoles } = await admin
+      .from('roles')
+      .select('id, name, is_system')
+      .eq('company_id', effectiveCompanyId)
+      .ilike('name', cleanName)
+      .limit(1)
+
+    if (existingRoles && existingRoles.length > 0) {
+      const match = existingRoles[0]
+      // Si el rol ya existe para esta empresa, actualizarlo en vez de fallar con error de clave duplicada
+      const { data: updated, error: updErr } = await admin
+        .from('roles')
+        .update({
+          description: params.description?.trim() || null,
+        })
+        .eq('id', match.id)
+        .select()
+        .single()
+
+      if (updErr) return { success: false, error: updErr.message }
+      return { success: true, role: updated, message: `El rol "${match.name}" ya existía y fue actualizado.` }
+    }
+
+    // Verificar si es un rol de sistema
+    const { data: systemRole } = await admin
+      .from('roles')
+      .select('id, name')
+      .eq('is_system', true)
+      .ilike('name', cleanName)
+      .limit(1)
+
+    if (systemRole && systemRole.length > 0) {
+      return {
+        success: false,
+        error: `"${systemRole[0].name}" es un rol predeterminado del sistema. Elige otro nombre (ej: "${cleanName} de Tienda" o "${cleanName} Comercial").`,
+      }
+    }
+
     const { data: newRole, error } = await admin
       .from('roles')
       .insert({
@@ -129,6 +168,33 @@ export async function saveRoleAction(params: SaveRoleInput) {
   } catch (err: any) {
     console.error('Excepción en saveRoleAction:', err)
     return { success: false, error: err?.message || 'Error inesperado al guardar rol' }
+  }
+}
+
+// Cargar roles y permisos con cliente administrativo seguro
+export async function fetchRolesDataAction(companyId?: string | null) {
+  try {
+    const admin = getAdminClient()
+    const effectiveCompanyId = companyId || 'c0000000-0000-0000-0000-000000000001'
+
+    const { data: rList, error: rErr } = await admin
+      .from('roles')
+      .select('*')
+      .or(`company_id.eq.${effectiveCompanyId},is_system.eq.true,company_id.is.null`)
+      .order('created_at')
+
+    if (rErr) console.warn('Aviso cargando roles:', rErr.message)
+
+    const { data: permList } = await admin.from('role_permissions').select('*')
+
+    const fullRoles = (rList || []).map((r) => ({
+      ...r,
+      permissions: (permList || []).filter((p) => p.role_id === r.id),
+    }))
+
+    return { success: true, roles: fullRoles }
+  } catch (err: any) {
+    return { success: false, error: err?.message, roles: [] }
   }
 }
 

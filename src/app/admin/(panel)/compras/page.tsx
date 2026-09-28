@@ -5,13 +5,15 @@ import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, LiquidCard, Loading, Modal, PageTitle, Stat, td, th } from '@/components/admin/ui'
 import { rows, run, useLoad } from '@/components/admin/hooks'
 import { money } from '@/lib/format'
-import { CheckCircle2, Clock, PackageCheck, Plus, Search, Truck, Users, AlertCircle } from 'lucide-react'
+import { CheckCircle2, Clock, PackageCheck, Plus, Search, Truck, Users, AlertCircle, Trash2 } from 'lucide-react'
 import type { PurchaseOrder, Supplier } from '@/lib/types'
 import {
   createSupplierAction,
   createPurchaseOrderAction,
   receivePurchaseOrderAction,
   fetchPurchasesDataAction,
+  deleteSupplierAction,
+  deletePurchaseOrderAction,
 } from '@/actions/purchases'
 
 export default function ComprasPage() {
@@ -145,6 +147,30 @@ export default function ComprasPage() {
       data.reload()
     } catch (e: any) {
       toast(e?.message || 'Error al recibir orden', 'err')
+    }
+  }
+
+  async function handleDeleteSupplier(supplier: Supplier) {
+    if (!confirm(`¿Estás seguro de eliminar el proveedor "${supplier.name}" del directorio?`)) return
+    try {
+      const res = await deleteSupplierAction(supplier.id)
+      if (!res.success) return toast(res.error || 'Error al eliminar proveedor', 'err')
+      toast('Proveedor eliminado correctamente')
+      data.reload()
+    } catch (e: any) {
+      toast(e?.message || 'Error al eliminar proveedor', 'err')
+    }
+  }
+
+  async function handleDeleteOrder(order: PurchaseOrder) {
+    if (!confirm(`¿Estás seguro de eliminar la orden de compra #${order.order_number}?`)) return
+    try {
+      const res = await deletePurchaseOrderAction(order.id)
+      if (!res.success) return toast(res.error || 'Error al eliminar orden', 'err')
+      toast('Orden de compra eliminada')
+      data.reload()
+    } catch (e: any) {
+      toast(e?.message || 'Error al eliminar orden', 'err')
     }
   }
 
@@ -284,15 +310,25 @@ export default function ComprasPage() {
                       </td>
                       <td className={`${td} text-right font-mono font-bold text-sand-50`}>{money(o.total)}</td>
                       <td className={`${td} text-right`}>
-                        {o.status !== 'received' && (
+                        <div className="flex items-center justify-end gap-1.5">
+                          {o.status !== 'received' && (
+                            <button
+                              type="button"
+                              onClick={() => handleReceiveOrder(o)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20 transition cursor-pointer"
+                            >
+                              <PackageCheck size={13} /> Recibir mercancía
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => handleReceiveOrder(o)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20 transition cursor-pointer"
+                            onClick={() => handleDeleteOrder(o)}
+                            className="p-1.5 text-sand-200/50 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition"
+                            title="Eliminar orden de compra"
                           >
-                            <PackageCheck size={13} /> Recibir mercancía
+                            <Trash2 size={14} />
                           </button>
-                        )}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -312,12 +348,13 @@ export default function ComprasPage() {
                   <th className={th}>CONTACTO</th>
                   <th className={th}>TELÉFONO</th>
                   <th className={th}>CORREO</th>
+                  <th className={`${th} text-right`}>ACCIONES</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.04]">
                 {filteredSuppliers.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-12 text-center text-sm text-sand-200/40">
+                    <td colSpan={6} className="py-12 text-center text-sm text-sand-200/40">
                       No hay proveedores registrados en el directorio. Haz clic en "Nuevo Proveedor" para dar de alta uno.
                     </td>
                   </tr>
@@ -332,6 +369,16 @@ export default function ComprasPage() {
                       <td className={td}>{s.contact_name || '—'}</td>
                       <td className={td}>{s.phone || '—'}</td>
                       <td className={`${td} text-xs text-sand-200/60`}>{s.email || '—'}</td>
+                      <td className={`${td} text-right`}>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSupplier(s)}
+                          className="p-1.5 text-sand-200/50 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition"
+                          title="Eliminar proveedor del directorio"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
                     </tr>
                   ))
                 )}
