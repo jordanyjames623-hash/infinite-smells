@@ -34,29 +34,20 @@ interface BreakdownItem {
 export default function GananciaPage() {
   const { supabase, storeId, companyId, company } = useAdmin()
   const [loading, setLoading] = useState(true)
-  const [period, setPeriod] = useState<PeriodPreset>('daily')
+  const [period, setPeriod] = useState<PeriodPreset>('all')
   const [periodModalOpen, setPeriodModalOpen] = useState(false)
 
   const activeCompanyId = companyId || company?.id
 
-  const [startDate, setStartDate] = useState(() => {
-    const d = new Date()
-    d.setHours(0, 0, 0, 0)
-    return d.toISOString()
-  })
-  const [endDate, setEndDate] = useState(() => {
-    const d = new Date()
-    d.setHours(23, 59, 59, 999)
-    return d.toISOString()
-  })
+  const [startDate, setStartDate] = useState('2020-01-01T00:00:00.000Z')
+  const [endDate, setEndDate] = useState('2035-01-01T23:59:59.999Z')
 
   const recentDays = useMemo(() => {
     const list = []
-    // Opción Todo el historial
     list.push({
       label: 'Todo el Historial',
-      date: '2024-01-01T00:00:00.000Z',
-      endDate: '2030-01-01T23:59:59.999Z',
+      date: '2020-01-01T00:00:00.000Z',
+      endDate: '2035-01-01T23:59:59.999Z',
     })
     for (let i = 3; i >= 0; i--) {
       const d = new Date()
@@ -99,32 +90,31 @@ export default function GananciaPage() {
   const fetchData = useCallback(async () => {
     setLoading(true)
     try {
-      // 1. Consulta de Órdenes
+      // 1. Consulta de Órdenes usando solo columnas existentes en el esquema
       let q = supabase
         .from('orders')
-        .select('id, total, subtotal, payment_method, is_flash_sale, collaborator_id, created_at, store_id, notes, order_items(quantity, unit_cost)')
-        .gte('created_at', startDate)
-        .lte('created_at', endDate)
+        .select('id, total, subtotal, payment_method, created_at, store_id, notes, customer_name')
         .neq('status', 'cancelled')
-        .neq('status', 'quote')
 
-      if (activeCompanyId) {
-        q = q.eq('company_id', activeCompanyId)
-      } else if (storeId) {
-        q = q.eq('store_id', storeId)
+      if (period !== 'all') {
+        q = q.gte('created_at', startDate).lte('created_at', endDate)
       }
 
-      // 2. Consulta de Gastos (usando created_at)
+      if (activeCompanyId) {
+        q = q.or(`company_id.eq.${activeCompanyId},company_id.is.null`)
+      }
+
+      // 2. Consulta de Gastos
       let eqQuery = supabase
         .from('expenses')
         .select('id, amount, payment_method, category, concept, created_at, store_id, company_id')
-        .gte('created_at', startDate)
-        .lte('created_at', endDate)
+
+      if (period !== 'all') {
+        eqQuery = eqQuery.gte('created_at', startDate).lte('created_at', endDate)
+      }
 
       if (activeCompanyId) {
-        eqQuery = eqQuery.eq('company_id', activeCompanyId)
-      } else if (storeId) {
-        eqQuery = eqQuery.eq('store_id', storeId)
+        eqQuery = eqQuery.or(`company_id.eq.${activeCompanyId},company_id.is.null`)
       }
 
       const [{ data: orders }, { data: expenses }] = await Promise.all([
@@ -157,10 +147,6 @@ export default function GananciaPage() {
         vTotal += orderTotal
 
         let orderCost = 0
-        ;(ord.order_items || []).forEach((it: any) => {
-          orderCost += Number(it.quantity || 1) * Number(it.unit_cost || 0)
-        })
-
         // Si fue venta flash, extraer costo de inversión
         const flashMatch = ord.notes?.match(/\[VENTA_FLASH:inv=([\d.]+):sale=([\d.]+):profit=([\d.]+)\]/)
         if (flashMatch) {
@@ -171,11 +157,11 @@ export default function GananciaPage() {
 
         const pm = (ord.payment_method || '').toLowerCase()
 
-        if (ord.is_flash_sale || ord.notes?.includes('[VENTA_FLASH:')) {
+        if (ord.notes?.includes('[VENTA_FLASH:')) {
           bMap.flash.amount += orderTotal
           bMap.flash.cost += orderCost
           bMap.flash.count += 1
-        } else if (ord.collaborator_id) {
+        } else if (ord.notes?.includes('[COLABORADOR:') || ord.notes?.includes('B2B')) {
           bMap.collaborators.amount += orderTotal
           bMap.collaborators.cost += orderCost
           bMap.collaborators.count += 1
@@ -204,7 +190,7 @@ export default function GananciaPage() {
     } finally {
       setTimeout(() => setLoading(false), 200)
     }
-  }, [supabase, storeId, activeCompanyId, startDate, endDate])
+  }, [supabase, activeCompanyId, startDate, endDate, period])
 
   useEffect(() => {
     fetchData()
@@ -237,8 +223,8 @@ export default function GananciaPage() {
       setStartDate(s.toISOString())
       setEndDate(now.toISOString())
     } else if (type === 'all') {
-      setStartDate('2024-01-01T00:00:00.000Z')
-      setEndDate('2030-01-01T23:59:59.999Z')
+      setStartDate('2020-01-01T00:00:00.000Z')
+      setEndDate('2035-01-01T23:59:59.999Z')
     }
   }
 
@@ -316,7 +302,7 @@ export default function GananciaPage() {
       <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1 animate-fade-in">
         <div className="flex items-center gap-1.5">
           {recentDays.map((d) => {
-            const isSelected = startDate.split('T')[0] === d.date.split('T')[0]
+            const isSelected = period === 'all' ? d.label.includes('Historial') : startDate.split('T')[0] === d.date.split('T')[0]
             return (
               <button
                 key={d.label}
