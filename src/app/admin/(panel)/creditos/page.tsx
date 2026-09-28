@@ -510,6 +510,23 @@ export default function CreditosPage() {
       <PageTitle
         title="Cuentas por Cobrar & Pagar"
         sub="Control financiero de créditos otorgados a clientes y compromisos de pago con suplidores, préstamos, tarjetas y servicios"
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/admin/venta"
+              className="btn-primary btn-sm inline-flex items-center gap-1.5"
+            >
+              <Plus size={15} /> Nueva venta
+            </Link>
+            <button
+              type="button"
+              onClick={() => setModalNewPayable(true)}
+              className="btn-primary btn-sm !bg-rose-800 hover:!bg-rose-700 !border-rose-500/40 inline-flex items-center gap-1.5 text-white"
+            >
+              <Plus size={15} /> Registrar cuenta por pagar
+            </button>
+          </div>
+        }
       />
 
       {/* ================= TARJETAS KPI DE RESUMEN GLOBAL ================= */}
@@ -628,7 +645,7 @@ export default function CreditosPage() {
                 onClick={() => setTabCobrar('activos')}
                 className={`px-4 py-1.5 font-semibold rounded-lg transition-all ${
                   tabCobrar === 'activos'
-                    ? 'bg-army-700 text-sand-50 shadow-sm border border-white/10'
+                    ? 'bg-emerald-500/20 text-emerald-300 shadow-sm border border-emerald-500/40'
                     : 'text-sand-200/50 hover:text-sand-100'
                 }`}
               >
@@ -684,9 +701,9 @@ export default function CreditosPage() {
                           </p>
                           <Link
                             href="/admin/venta"
-                            className="inline-flex items-center gap-1.5 rounded-full bg-army-700 hover:bg-army-600 px-4 py-2 text-xs font-bold text-sand-50 transition"
+                            className="btn-primary inline-flex items-center gap-2 !px-5 !py-2.5 text-xs font-bold shadow-lift"
                           >
-                            <Plus size={14} /> Nueva venta
+                            <Plus size={15} /> Nueva venta
                           </Link>
                         </div>
                       </td>
@@ -836,11 +853,11 @@ export default function CreditosPage() {
                   onClick={() => setTabPagar('pendientes')}
                   className={`px-3.5 py-1.5 font-semibold rounded-lg transition ${
                     tabPagar === 'pendientes'
-                      ? 'bg-army-700 text-sand-50 shadow-sm border border-white/10'
+                      ? 'bg-emerald-500/20 text-emerald-300 shadow-sm border border-emerald-500/40'
                       : 'text-sand-200/50 hover:text-sand-100'
                   }`}
                 >
-                  Pendientes ({payablesPendientes.length})
+                  Al día ({payablesPendientes.length})
                 </button>
                 <button
                   type="button"
@@ -858,7 +875,7 @@ export default function CreditosPage() {
                   onClick={() => setTabPagar('pagados')}
                   className={`px-3.5 py-1.5 font-semibold rounded-lg transition ${
                     tabPagar === 'pagados'
-                      ? 'bg-emerald-950/60 text-emerald-300 shadow-sm border border-emerald-500/30'
+                      ? 'bg-emerald-500/20 text-emerald-300 shadow-sm border border-emerald-500/40'
                       : 'text-sand-200/50 hover:text-sand-100'
                   }`}
                 >
