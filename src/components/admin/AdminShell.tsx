@@ -215,6 +215,25 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   useEffect(() => setNavOpen(false), [pathname])
 
+  const isActive = useCallback(
+    (href: string) => (href === '/admin' ? pathname === '/admin' : pathname.startsWith(href)),
+    [pathname],
+  )
+
+  // Asegurar que si el usuario visita una página dentro de un grupo, ese grupo se mantenga abierto
+  useEffect(() => {
+    const activeGroup = NAV_GROUPS.find((g) => g.items.some((i) => isActive(i.href)))
+    if (activeGroup && collapsedGroups[activeGroup.title]) {
+      setCollapsedGroups((prev) => {
+        const next = { ...prev, [activeGroup.title]: false }
+        try {
+          localStorage.setItem('infinite_nav_collapsed', JSON.stringify(next))
+        } catch {}
+        return next
+      })
+    }
+  }, [pathname, isActive, collapsedGroups])
+
   const role: Role = profile?.role ?? 'employee'
   const isManager = RANK[role] >= 1
   const isAdmin = role === 'admin'
@@ -367,23 +386,6 @@ export function AdminShell({ children }: { children: ReactNode }) {
     canViewFinancials: isManager,
     permissions,
   }
-
-  const isActive = (href: string) => (href === '/admin' ? pathname === '/admin' : pathname.startsWith(href))
-
-  // Asegurar que si el usuario visita una página dentro de un grupo, ese grupo se mantenga abierto
-  useEffect(() => {
-    const activeGroup = NAV_GROUPS.find((g) => g.items.some((i) => isActive(i.href)))
-    if (activeGroup && collapsedGroups[activeGroup.title]) {
-      setCollapsedGroups((prev) => {
-        const next = { ...prev, [activeGroup.title]: false }
-        try {
-          localStorage.setItem('infinite_nav_collapsed', JSON.stringify(next))
-        } catch {}
-        return next
-      })
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname])
 
   const navList = (
     <nav className="space-y-4 overflow-y-auto pr-1">
