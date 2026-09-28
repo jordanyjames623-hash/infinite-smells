@@ -59,7 +59,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: 'Principal',
     items: [
       { href: '/admin', label: 'Inicio', icon: LayoutDashboard, min: 'employee' },
-      { href: '/admin/cartera', label: 'Cartera', icon: Wallet, min: 'employee' },
+      { href: '/admin/cartera', label: 'Cartera', icon: Wallet, min: 'employee' },\n      { href: '/admin/ganancias', label: 'Ganancia & Balance', icon: TrendingUp, min: 'manager' },
       { href: '/admin/venta', label: 'Crear venta / Gasto', icon: ShoppingCart, min: 'employee' },
       { href: '/admin/cotizaciones', label: 'Cotizaciones', icon: FileText, min: 'employee' },
       { href: '/admin/pedidos', label: 'Pedidos', icon: ClipboardList, min: 'employee' },
