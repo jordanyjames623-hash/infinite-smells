@@ -389,3 +389,80 @@ export async function savePlanConfigAction(input: SavePlanConfigInput) {
     return { success: false, error: err.message || 'Error al guardar configuración del plan' }
   }
 }
+
+export interface UpdateCompanyDetailsInput {
+  companyId: string
+  name: string
+  slug?: string
+  legalName?: string
+  rnc?: string
+  phone?: string
+  email?: string
+  planId: string
+  status: 'active' | 'suspended'
+  adminUserId?: string
+  adminFullName?: string
+  adminEmail?: string
+  customFeatures?: Record<string, boolean>
+}
+
+// 7. Actualizar Empresa, Usuario Administrador y Módulos Activos desde Super Admin
+export async function updateCompanyDetailsAction(input: UpdateCompanyDetailsInput) {
+  try {
+    const admin = getAdminClient()
+
+    const updatePayload: any = {
+      name: input.name.trim(),
+      plan_id: input.planId,
+      status: input.status,
+    }
+    if (input.legalName !== undefined) updatePayload.legal_name = input.legalName?.trim() || null
+    if (input.rnc !== undefined) updatePayload.rnc = input.rnc?.trim() || null
+    if (input.phone !== undefined) updatePayload.phone = input.phone?.trim() || null
+    if (input.email !== undefined) updatePayload.email = input.email?.trim() || null
+    if (input.slug !== undefined && input.slug.trim()) {
+      updatePayload.slug = input.slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '')
+    }
+
+    // Persistir módulos personalizados en settings.features
+    if (input.customFeatures) {
+      const { data: comp } = await admin.from('companies').select('settings').eq('id', input.companyId).maybeSingle()
+      const prevSettings = (comp?.settings as any) || {}
+      updatePayload.settings = {
+        ...prevSettings,
+        features: input.customFeatures,
+      }
+
+      // Sincronizar también con la tabla company_features si está habilitada
+      try {
+        const featureRows = Object.entries(input.customFeatures).map(([key, val]) => ({
+          company_id: input.companyId,
+          module_key: key,
+          enabled: Boolean(val),
+        }))
+        await admin.from('company_features').upsert(featureRows)
+      } catch {
+        // Ignorar si la tabla no está creada
+      }
+    }
+
+    const { error: compErr } = await admin.from('companies').update(updatePayload).eq('id', input.companyId)
+    if (compErr) return { success: false, error: compErr.message }
+
+    // Actualizar datos del usuario administrador de la empresa si se enviaron
+    if (input.adminUserId) {
+      const userUpdate: any = {}
+      if (input.adminFullName) userUpdate.full_name = input.adminFullName.trim()
+      if (input.adminEmail) userUpdate.email = input.adminEmail.trim().toLowerCase()
+
+      if (Object.keys(userUpdate).length > 0) {
+        await admin.from('profiles').update(userUpdate).eq('id', input.adminUserId)
+      }
+    }
+
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Error al actualizar empresa' }
+  }
+}
+

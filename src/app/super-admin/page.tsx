@@ -2,7 +2,7 @@
 
 export const dynamic = 'force-dynamic'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { getSupabase } from '@/lib/supabase/client'
@@ -11,6 +11,7 @@ import {
   savePlanConfigAction,
   toggleCompanyStatusServerAction,
   updateCompanyPlanServerAction,
+  updateCompanyDetailsAction,
 } from '@/actions/saas'
 import { Badge, Field, LiquidCard, Loading, Modal } from '@/components/admin/ui'
 import { rows, useLoad } from '@/components/admin/hooks'
@@ -18,45 +19,92 @@ import {
   ArrowLeft,
   Building2,
   Check,
+  CheckCheck,
   ChevronDown,
   ChevronRight,
+  Edit2,
   ExternalLink,
+  Filter,
   Globe,
   Lock,
   Mail,
   Phone,
   Plus,
   Power,
+  RotateCcw,
   Save,
   Search,
+  Settings2,
+  ShieldCheck,
   Sliders,
   Sparkles,
   Store,
   User,
   Users,
   X,
-  ShieldCheck,
-  Filter,
+  XCircle,
 } from 'lucide-react'
 import type { Company, SaaSPlan } from '@/lib/types'
 
-// Módulos que se pueden habilitar o restringir por plan
-const ALL_MODULES = [
-  { key: 'catalog_web', label: 'Catálogo Web & Tienda Online', desc: 'Acceso a la tienda virtual para clientes' },
-  { key: 'pos', label: 'Punto de Venta (POS)', desc: 'Facturación rápida de mostrador y cobro' },
-  { key: 'decants', label: 'Módulo de Decants & Mermas', desc: 'Deducción en ml por frascos y sprays' },
-  { key: 'price_health', label: 'Salud de Precios & Margen Dinámico', desc: 'Alertas de margen mínimo y costeo' },
-  { key: 'daily_closing', label: 'Cierre de Día (Arqueo Z)', desc: 'Conciliación de turnos y reporte diario' },
-  { key: 'commissions', label: 'Comisiones de Personal', desc: 'Porcentaje por venta a vendedores' },
-  { key: 'accounting_dgii', label: 'Panel Contador & DGII (606/607)', desc: 'Reportes tributarios e ITBIS' },
-  { key: 'shipments_containers', label: 'Cargas & Contenedores', desc: 'Prorrateo de fletes e importaciones' },
-  { key: 'flash_sale', label: 'Modo Venta Flash', desc: 'Promociones con temporizador' },
-  { key: 'credits', label: 'Cuentas por Cobrar & Créditos', desc: 'Gestión de fiados y clientes morosos' },
-  { key: 'purchases', label: 'Compras & Proveedores', desc: 'Órdenes de compra y recepción de stock' },
-  { key: 'audit', label: 'Auditoría & Trazabilidad', desc: 'Registro de cambios por empleado' },
+export interface ModuleItem {
+  key: string
+  label: string
+  desc: string
+  section: 'Principal' | 'Operaciones' | 'Comercial & Clientes' | 'Gestión & Empresa' | 'Tienda Web & Especiales'
+}
+
+// Todas las opciones disponibles en el panel lateral de la plataforma
+const ALL_MODULES: ModuleItem[] = [
+  // --- PRINCIPAL ---
+  { key: 'dashboard', label: 'Inicio', desc: 'Panel principal de resumen, accesos rápidos y métricas', section: 'Principal' },
+  { key: 'portfolio', label: 'Cartera', desc: 'Visualización de clientes, historial de consumo y filtros', section: 'Principal' },
+  { key: 'financials', label: 'Ganancia & Balance', desc: 'Estado de resultados, ingresos, costos y ganancia neta', section: 'Principal' },
+  { key: 'pos', label: 'Crear venta / Gasto', desc: 'Punto de venta POS de mostrador y registro de gastos', section: 'Principal' },
+  { key: 'quotations', label: 'Cotizaciones', desc: 'Presupuestos para clientes sin reservar ni alterar stock', section: 'Principal' },
+  { key: 'orders', label: 'Pedidos Omnicanal', desc: 'Control de órdenes web, pickup y mostrador', section: 'Principal' },
+  { key: 'daily_closing', label: 'Cierre de Día', desc: 'Conciliación de turnos de caja y reporte formal (Arqueo Z)', section: 'Principal' },
+
+  // --- OPERACIONES ---
+  { key: 'inventory', label: 'Inventario', desc: 'Existencias físicas por sucursal, kardex y ajustes', section: 'Operaciones' },
+  { key: 'products', label: 'Productos', desc: 'Catálogo de fragancias, marcas, precios y códigos de barras', section: 'Operaciones' },
+  { key: 'decants', label: 'Decants & Mililitros', desc: 'Deducción en ml por frascos, mermas y viales fraccionados', section: 'Operaciones' },
+  { key: 'price_health', label: 'Salud de Precios', desc: 'Alertas de margen mínimo, rentabilidad y costeo dinámico', section: 'Operaciones' },
+  { key: 'purchases', label: 'Compras & Proveedores', desc: 'Órdenes de compra, recepción de mercancía y suplidores', section: 'Operaciones' },
+  { key: 'shipments_containers', label: 'Cargas & Envíos', desc: 'Prorrateo de fletes marítimos/aéreos e importaciones', section: 'Operaciones' },
+  { key: 'cash', label: 'Caja & Turnos', desc: 'Apertura de turno, gaveta de efectivo y movimientos', section: 'Operaciones' },
+
+  // --- COMERCIAL & CLIENTES ---
+  { key: 'customers', label: 'Clientes & CRM', desc: 'Directorio de clientes, números de WhatsApp y saldos', section: 'Comercial & Clientes' },
+  { key: 'credits', label: 'Cuentas por Cobrar / Pagar', desc: 'Cobranza de créditos a clientes y deudas con proveedores', section: 'Comercial & Clientes' },
+  { key: 'commissions', label: 'Comisiones de Personal', desc: 'Liquidación de comisiones a empleados sobre ventas', section: 'Comercial & Clientes' },
+  { key: 'collaborators', label: 'Colaboradores & B2B', desc: 'Asignación de perfumes a vendedores externos y liquidación', section: 'Comercial & Clientes' },
+  { key: 'promotions', label: 'Ofertas & Precios', desc: 'Descuentos por volumen, paquetes y promociones temporales', section: 'Comercial & Clientes' },
+  { key: 'discounts', label: 'Cupones', desc: 'Generación de cupones de descuento para marketing', section: 'Comercial & Clientes' },
+  { key: 'categories', label: 'Categorías', desc: 'Familias olfativas, marcas y clasificación de productos', section: 'Comercial & Clientes' },
+
+  // --- GESTIÓN & EMPRESA ---
+  { key: 'stores', label: 'Sucursales', desc: 'Creación y administración de locales físicos y online', section: 'Gestión & Empresa' },
+  { key: 'users', label: 'Personal', desc: 'Cuentas de acceso, asignación a sucursales y estados', section: 'Gestión & Empresa' },
+  { key: 'roles', label: 'Roles & Permisos', desc: 'Matriz de privilegios granulares y restricción de costos', section: 'Gestión & Empresa' },
+  { key: 'reports', label: 'Reportes Financieros', desc: 'Gráficos avanzados, ventas por vendedor y exportaciones', section: 'Gestión & Empresa' },
+  { key: 'accounting_dgii', label: 'Panel de Contador', desc: 'Formatos 606/607, ITBIS fiscal y retenciones', section: 'Gestión & Empresa' },
+  { key: 'audit', label: 'Centro de Auditoría', desc: 'Historial de actividades, logs y trazabilidad de cambios', section: 'Gestión & Empresa' },
+  { key: 'data_export', label: 'Importar / Exportar', desc: 'Carga masiva por Excel/CSV y respaldo de información', section: 'Gestión & Empresa' },
+  { key: 'settings', label: 'Configuración', desc: 'RNC, moneda, tarifas de delivery y datos fiscales', section: 'Gestión & Empresa' },
+  { key: 'support', label: 'Soporte General', desc: 'Centro de ayuda, guías del sistema y tickets de asistencia', section: 'Gestión & Empresa' },
+
+  // --- TIENDA WEB & ESPECIALES ---
+  { key: 'catalog_web', label: 'Catálogo Web & Tienda Online', desc: 'Acceso a la tienda virtual pública para compradores', section: 'Tienda Web & Especiales' },
+  { key: 'flash_sale', label: 'Modo Venta Flash', desc: 'Cobro rápido sin requerir inventario previo', section: 'Tienda Web & Especiales' },
 ]
 
-// Planes estándar
+// Mapeo inicial de características para todos los módulos
+const ALL_ENABLED_MAP: Record<string, boolean> = ALL_MODULES.reduce(
+  (acc, m) => ({ ...acc, [m.key]: true }),
+  {} as Record<string, boolean>,
+)
+
+// Planes estándar con todos los módulos tipificados
 const DEFAULT_PLANS: Record<string, SaaSPlan> = {
   free: {
     id: 'free',
@@ -67,18 +115,38 @@ const DEFAULT_PLANS: Record<string, SaaSPlan> = {
     max_stores: 1,
     max_products: 25,
     features: {
-      catalog_web: true,
+      dashboard: true,
+      portfolio: true,
+      financials: false,
       pos: true,
+      quotations: true,
+      orders: true,
+      daily_closing: false,
+      inventory: true,
+      products: true,
       decants: false,
       price_health: false,
-      daily_closing: false,
-      commissions: false,
-      accounting_dgii: false,
-      shipments_containers: false,
-      flash_sale: false,
-      credits: false,
       purchases: false,
+      shipments_containers: false,
+      cash: false,
+      customers: true,
+      credits: false,
+      commissions: false,
+      collaborators: false,
+      promotions: false,
+      discounts: false,
+      categories: true,
+      stores: false,
+      users: false,
+      roles: false,
+      reports: false,
+      accounting_dgii: false,
       audit: false,
+      data_export: false,
+      settings: false,
+      support: true,
+      catalog_web: true,
+      flash_sale: false,
     },
     active: true,
   },
@@ -91,18 +159,38 @@ const DEFAULT_PLANS: Record<string, SaaSPlan> = {
     max_stores: 2,
     max_products: 400,
     features: {
-      catalog_web: true,
+      dashboard: true,
+      portfolio: true,
+      financials: true,
       pos: true,
+      quotations: true,
+      orders: true,
+      daily_closing: true,
+      inventory: true,
+      products: true,
       decants: true,
       price_health: true,
-      daily_closing: true,
-      commissions: true,
-      accounting_dgii: false,
-      shipments_containers: false,
-      flash_sale: true,
-      credits: true,
       purchases: true,
+      shipments_containers: false,
+      cash: true,
+      customers: true,
+      credits: true,
+      commissions: true,
+      collaborators: true,
+      promotions: true,
+      discounts: true,
+      categories: true,
+      stores: true,
+      users: true,
+      roles: false,
+      reports: true,
+      accounting_dgii: false,
       audit: true,
+      data_export: true,
+      settings: true,
+      support: true,
+      catalog_web: true,
+      flash_sale: true,
     },
     active: true,
   },
@@ -114,20 +202,7 @@ const DEFAULT_PLANS: Record<string, SaaSPlan> = {
     max_users: 999,
     max_stores: 999,
     max_products: 9999,
-    features: {
-      catalog_web: true,
-      pos: true,
-      decants: true,
-      price_health: true,
-      daily_closing: true,
-      commissions: true,
-      accounting_dgii: true,
-      shipments_containers: true,
-      flash_sale: true,
-      credits: true,
-      purchases: true,
-      audit: true,
-    },
+    features: { ...ALL_ENABLED_MAP },
     active: true,
   },
 }
@@ -161,6 +236,37 @@ export default function SuperAdminPage() {
     adminFullName: '',
   })
 
+  // Modal Editar Empresa y Usuario (con todos los módulos)
+  const [editingCompany, setEditingCompany] = useState<Company | null>(null)
+  const [busyEdit, setBusyEdit] = useState(false)
+  const [editCompForm, setEditCompForm] = useState<{
+    name: string
+    slug: string
+    legalName: string
+    rnc: string
+    phone: string
+    email: string
+    planId: string
+    status: 'active' | 'suspended'
+    adminUserId: string
+    adminFullName: string
+    adminEmail: string
+    customFeatures: Record<string, boolean>
+  }>({
+    name: '',
+    slug: '',
+    legalName: '',
+    rnc: '',
+    phone: '',
+    email: '',
+    planId: 'free',
+    status: 'active',
+    adminUserId: '',
+    adminFullName: '',
+    adminEmail: '',
+    customFeatures: {},
+  })
+
   function toast(msg: string, kind?: 'ok' | 'err') {
     setToastMsg({ msg, kind })
     setTimeout(() => setToastMsg(null), 3500)
@@ -170,6 +276,7 @@ export default function SuperAdminPage() {
   const data = useLoad(async () => {
     const companies = await rows<Company>(supabase.from('companies').select('*').order('created_at', { ascending: false }))
     const dbPlans = await rows<SaaSPlan>(supabase.from('saas_plans').select('*'))
+    const profs = await rows<any>(supabase.from('profiles').select('id, full_name, email, role, default_company_id'))
 
     // Mezclar planes de la base de datos con los default
     const mergedPlans: Record<string, SaaSPlan> = { ...DEFAULT_PLANS }
@@ -183,10 +290,11 @@ export default function SuperAdminPage() {
     }
     setPlanConfigs(mergedPlans)
 
-    return { companies, plans: Object.values(mergedPlans) }
+    return { companies, plans: Object.values(mergedPlans), profiles: profs }
   }, [])
 
   const companies = data.data?.companies ?? []
+  const profiles = data.data?.profiles ?? []
 
   // Conteo de métricas
   const totalCount = companies.length
@@ -260,6 +368,25 @@ export default function SuperAdminPage() {
     })
   }
 
+  // Activar o desactivar todos los módulos de un plan
+  function handleSetAllPlanFeatures(planKey: string, val: boolean) {
+    setPlanConfigs((prev) => {
+      const currentPlan = prev[planKey]
+      if (!currentPlan) return prev
+      const updated: Record<string, boolean> = {}
+      ALL_MODULES.forEach((m) => {
+        updated[m.key] = val
+      })
+      return {
+        ...prev,
+        [planKey]: {
+          ...currentPlan,
+          features: updated,
+        },
+      }
+    })
+  }
+
   // Cambiar límite de un plan
   function handleUpdatePlanLimit(planKey: string, field: 'max_products' | 'max_stores' | 'max_users' | 'price_monthly', val: number) {
     setPlanConfigs((prev) => {
@@ -297,6 +424,99 @@ export default function SuperAdminPage() {
       data.reload()
     } catch (e: any) {
       toast(e?.message || 'Error al cambiar estado', 'err')
+    }
+  }
+
+  // Abrir modal de edición completa para empresa y usuario
+  function handleOpenEditCompany(c: Company) {
+    const adminProf =
+      profiles.find((p) => p.default_company_id === c.id && p.role === 'admin') ||
+      profiles.find((p) => p.default_company_id === c.id)
+
+    const basePlanFeatures = planConfigs[c.plan_id || 'free']?.features || DEFAULT_PLANS.free.features
+    const companyCustomFeatures = (c.settings as any)?.features || {}
+    const merged = { ...basePlanFeatures, ...companyCustomFeatures }
+
+    setEditingCompany(c)
+    setEditCompForm({
+      name: c.name || '',
+      slug: c.slug || '',
+      legalName: c.legal_name || '',
+      rnc: c.rnc || '',
+      phone: c.phone || '',
+      email: c.email || '',
+      planId: c.plan_id || 'free',
+      status: (c.status as any) || 'active',
+      adminUserId: adminProf?.id || '',
+      adminFullName: adminProf?.full_name || '',
+      adminEmail: adminProf?.email || c.email || '',
+      customFeatures: merged,
+    })
+  }
+
+  function handleToggleEditFeature(moduleKey: string) {
+    setEditCompForm((prev) => ({
+      ...prev,
+      customFeatures: {
+        ...prev.customFeatures,
+        [moduleKey]: !prev.customFeatures[moduleKey],
+      },
+    }))
+  }
+
+  function handleSetAllEditFeatures(val: boolean) {
+    setEditCompForm((prev) => {
+      const updated: Record<string, boolean> = {}
+      ALL_MODULES.forEach((m) => {
+        updated[m.key] = val
+      })
+      return {
+        ...prev,
+        customFeatures: updated,
+      }
+    })
+  }
+
+  function handleResetEditFeaturesToPlan(planId: string) {
+    const planFeatures = planConfigs[planId]?.features || DEFAULT_PLANS[planId]?.features || {}
+    setEditCompForm((prev) => ({
+      ...prev,
+      customFeatures: { ...planFeatures },
+    }))
+  }
+
+  async function handleSaveCompanyEdit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!editingCompany) return
+    if (!editCompForm.name.trim()) return toast('El nombre de la empresa es obligatorio', 'err')
+
+    setBusyEdit(true)
+    try {
+      const res = await updateCompanyDetailsAction({
+        companyId: editingCompany.id,
+        name: editCompForm.name,
+        slug: editCompForm.slug,
+        legalName: editCompForm.legalName,
+        rnc: editCompForm.rnc,
+        phone: editCompForm.phone,
+        email: editCompForm.email,
+        planId: editCompForm.planId,
+        status: editCompForm.status,
+        adminUserId: editCompForm.adminUserId || undefined,
+        adminFullName: editCompForm.adminFullName || undefined,
+        adminEmail: editCompForm.adminEmail || undefined,
+        customFeatures: editCompForm.customFeatures,
+      })
+
+      if (!res.success) throw new Error(res.error)
+
+      toast('¡Empresa, usuario y módulos actualizados correctamente!')
+      setEditingCompany(null)
+      data.reload()
+    } catch (err: any) {
+      toast(err.message || 'Error al guardar cambios', 'err')
+    } finally {
+      setBusyEdit(false)
     }
   }
 
@@ -349,10 +569,21 @@ export default function SuperAdminPage() {
   function handleImpersonate(comp: Company) {
     try {
       localStorage.setItem('infinite_active_company_id', comp.id)
+      localStorage.setItem('ip_company', comp.id)
     } catch {}
     toast(`Ingresando al entorno de ${comp.name}...`)
     router.push('/admin')
   }
+
+  // Módulos agrupados por sección para navegación visual limpia
+  const groupedModules = useMemo(() => {
+    const map: Record<string, ModuleItem[]> = {}
+    ALL_MODULES.forEach((m) => {
+      if (!map[m.section]) map[m.section] = []
+      map[m.section].push(m)
+    })
+    return map
+  }, [])
 
   return (
     <div className="min-h-screen bg-[#07130b] text-sand-50 p-6 sm:p-10 relative isolate">
@@ -393,7 +624,7 @@ export default function SuperAdminPage() {
                 <Badge tone="green">Super Admin</Badge>
               </div>
               <p className="mt-1 text-xs text-sand-200/60">
-                Gestión centralizada de planes, empresas, suscripciones y alta directa de usuarios
+                Gestión centralizada de planes, empresas, suscripciones, usuarios y activación de módulos
               </p>
             </div>
           </div>
@@ -510,16 +741,16 @@ export default function SuperAdminPage() {
           </button>
         </div>
 
-        {/* SECCIÓN 1: PLANES DESPLEGABLES (FREE, PRO, ENTERPRISE) Y CONFIGURACIÓN MODULAR */}
+        {/* SECCIÓN 1: PLANES DESPLEGABLES CON TODAS LAS OPCIONES DEL PANEL LATERAL */}
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="font-display text-xl font-bold text-sand-50 flex items-center gap-2">
                 <Sliders size={20} className="text-emerald-400" />
-                Configuración de Planes & Opciones Desplegables
+                Configuración de Planes & Opciones Desplegables ({ALL_MODULES.length} módulos disponibles)
               </h2>
               <p className="text-xs text-sand-200/60 mt-0.5">
-                Despliega cada plan para activar o desactivar qué opciones y módulos le salen a cada cliente.
+                Configura exactamente cuáles de las {ALL_MODULES.length} opciones del panel izquierdo le salen a los clientes según su suscripción.
               </p>
             </div>
             {(filterPlan !== 'all' || filterStatus !== 'all') && (
@@ -551,7 +782,7 @@ export default function SuperAdminPage() {
                       : 'border-white/10 bg-white/[0.015] hover:bg-white/[0.03]'
                   }`}
                 >
-                  {/* Barra de cabecera del plan (click para colapsar/desplegar) */}
+                  {/* Barra de cabecera del plan */}
                   <div
                     onClick={() => setExpandedPlan(isExpanded ? null : planKey)}
                     className="flex cursor-pointer items-center justify-between p-5 select-none"
@@ -645,55 +876,81 @@ export default function SuperAdminPage() {
                         </div>
                       </div>
 
-                      {/* Matriz de Opciones y Módulos Visibles para este Plan */}
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold uppercase tracking-wider text-sand-200/70">
-                            Módulos y funciones visibles para clientes en {plan.name}:
+                      {/* Botones de acción rápida para selección en masa */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                        <div>
+                          <span className="text-xs font-bold uppercase tracking-wider text-sand-200/70 block">
+                            Opciones del panel izquierdo incluidas en {plan.name}:
                           </span>
                           <span className="text-[10px] text-sand-200/50">
-                            Marca las casillas que deseas activar para este plan
+                            Activa o desactiva qué secciones ve el cliente en su barra de navegación lateral.
                           </span>
                         </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                          {ALL_MODULES.map((m) => {
-                            const isEnabled = !!plan.features?.[m.key]
-                            return (
-                              <div
-                                key={m.key}
-                                onClick={() => handleTogglePlanFeature(planKey, m.key)}
-                                className={`flex cursor-pointer items-start justify-between rounded-2xl border p-3 transition select-none ${
-                                  isEnabled
-                                    ? 'border-emerald-500/40 bg-emerald-950/20'
-                                    : 'border-white/5 bg-black/20 opacity-60 hover:opacity-100'
-                                }`}
-                              >
-                                <div className="pr-2">
-                                  <p className="text-xs font-semibold text-sand-50">{m.label}</p>
-                                  <p className="text-[10px] text-sand-200/50 mt-0.5 leading-snug">{m.desc}</p>
-                                </div>
-                                <div
-                                  className={`grid h-6 w-6 shrink-0 place-items-center rounded-lg border transition ${
-                                    isEnabled
-                                      ? 'border-emerald-400 bg-emerald-500 text-black'
-                                      : 'border-white/20 bg-white/5 text-transparent'
-                                  }`}
-                                >
-                                  <Check size={14} className="stroke-[3]" />
-                                </div>
-                              </div>
-                            )
-                          })}
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleSetAllPlanFeatures(planKey, true)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition"
+                          >
+                            <CheckCheck size={13} /> Activar todos ({ALL_MODULES.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSetAllPlanFeatures(planKey, false)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-sand-200/70 hover:bg-white/10 transition"
+                          >
+                            <XCircle size={13} /> Desactivar todos
+                          </button>
                         </div>
                       </div>
 
-                      <div className="flex justify-end pt-2 border-t border-white/5">
+                      {/* Lista de Módulos agrupada por Sección */}
+                      <div className="space-y-5">
+                        {Object.entries(groupedModules).map(([sectionTitle, mods]) => (
+                          <div key={sectionTitle} className="space-y-2.5">
+                            <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-400 font-bold block border-b border-white/5 pb-1">
+                              📂 Sección: {sectionTitle}
+                            </span>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                              {mods.map((m) => {
+                                const isEnabled = !!plan.features?.[m.key]
+                                return (
+                                  <div
+                                    key={m.key}
+                                    onClick={() => handleTogglePlanFeature(planKey, m.key)}
+                                    className={`flex cursor-pointer items-start justify-between rounded-2xl border p-3.5 transition select-none ${
+                                      isEnabled
+                                        ? 'border-emerald-500/40 bg-emerald-950/20 shadow-sm'
+                                        : 'border-white/5 bg-black/25 opacity-55 hover:opacity-95'
+                                    }`}
+                                  >
+                                    <div className="pr-2">
+                                      <p className="text-xs font-semibold text-sand-50">{m.label}</p>
+                                      <p className="text-[10px] text-sand-200/50 mt-0.5 leading-snug">{m.desc}</p>
+                                    </div>
+                                    <div
+                                      className={`grid h-6 w-6 shrink-0 place-items-center rounded-lg border transition ${
+                                        isEnabled
+                                          ? 'border-emerald-400 bg-emerald-500 text-black'
+                                          : 'border-white/20 bg-white/5 text-transparent'
+                                      }`}
+                                    >
+                                      <Check size={14} className="stroke-[3]" />
+                                    </div>
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex justify-end pt-3 border-t border-white/10">
                         <button
                           type="button"
                           disabled={isSaving}
                           onClick={() => handleSavePlan(planKey)}
-                          className="flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 !text-black font-extrabold px-5 py-2.5 text-xs shadow-lift transition active:scale-95 disabled:opacity-50"
+                          className="flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 !text-black font-extrabold px-6 py-2.5 text-xs shadow-lift transition active:scale-95 disabled:opacity-50"
                         >
                           <Save size={15} className="!text-black" />
                           <span>{isSaving ? 'Guardando plan…' : `Guardar Cambios de ${plan.name}`}</span>
@@ -707,16 +964,16 @@ export default function SuperAdminPage() {
           </div>
         </div>
 
-        {/* SECCIÓN 2: DIRECTORIO DE CUENTAS / TENANTS CON FILTROS */}
+        {/* SECCIÓN 2: DIRECTORIO DE CUENTAS CON BOTÓN PARA EDITAR USUARIO & EMPRESA */}
         <div className="space-y-4 pt-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 className="font-display text-xl font-bold text-sand-50 flex items-center gap-2">
                 <Building2 size={20} className="text-emerald-400" />
-                Directorio de Empresas Registradas ({filteredCompanies.length})
+                Directorio de Empresas & Usuarios Registrados ({filteredCompanies.length})
               </h2>
               <p className="text-xs text-sand-200/60 mt-0.5">
-                Supervisa el estado, modifica el plan sobre la marcha o accede directamente al panel de cada negocio.
+                Toca <strong>Editar</strong> en cualquier cliente para personalizar directamente su usuario, contraseña, plan o habilitarle opciones específicas.
               </p>
             </div>
 
@@ -737,7 +994,7 @@ export default function SuperAdminPage() {
               <select
                 value={filterPlan}
                 onChange={(e) => setFilterPlan(e.target.value as any)}
-                className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-sand-100 outline-none"
+                className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-sand-100 outline-none cursor-pointer"
               >
                 <option value="all" className="bg-[#07130b]">Todos los planes</option>
                 <option value="free" className="bg-[#07130b]">Plan Free</option>
@@ -749,7 +1006,7 @@ export default function SuperAdminPage() {
               <select
                 value={filterStatus}
                 onChange={(e) => setFilterStatus(e.target.value as any)}
-                className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-sand-100 outline-none"
+                className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-sand-100 outline-none cursor-pointer"
               >
                 <option value="all" className="bg-[#07130b]">Todos los estados</option>
                 <option value="active" className="bg-[#07130b]">Solo Activas</option>
@@ -764,6 +1021,7 @@ export default function SuperAdminPage() {
               <thead className="border-b border-white/10 bg-white/[0.03] text-sand-200/60 uppercase font-mono text-[10px] tracking-wider">
                 <tr>
                   <th className="p-4">Empresa / Negocio</th>
+                  <th className="p-4">Usuario Admin</th>
                   <th className="p-4">Plan Actual</th>
                   <th className="p-4">Estado</th>
                   <th className="p-4">Contacto</th>
@@ -773,13 +1031,15 @@ export default function SuperAdminPage() {
               <tbody className="divide-y divide-white/5">
                 {filteredCompanies.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="p-8 text-center text-sand-200/40">
+                    <td colSpan={6} className="p-8 text-center text-sand-200/40">
                       No se encontraron empresas con los filtros seleccionados.
                     </td>
                   </tr>
                 ) : (
                   filteredCompanies.map((c) => {
                     const currentPlan = c.plan_id || 'free'
+                    const adminProf = profiles.find((p) => p.default_company_id === c.id && p.role === 'admin') || profiles.find((p) => p.default_company_id === c.id)
+
                     return (
                       <tr key={c.id} className="hover:bg-white/[0.02] transition">
                         <td className="p-4">
@@ -789,10 +1049,15 @@ export default function SuperAdminPage() {
                         </td>
 
                         <td className="p-4">
+                          <p className="font-semibold text-sand-100">{adminProf?.full_name || 'Sin asignar'}</p>
+                          <span className="text-[11px] text-sand-200/50 block">{adminProf?.email || c.email || '—'}</span>
+                        </td>
+
+                        <td className="p-4">
                           <select
                             value={currentPlan}
                             onChange={(e) => handleChangeCompanyPlan(c.id, e.target.value)}
-                            className={`rounded-xl border px-2.5 py-1 text-xs font-semibold outline-none transition ${
+                            className={`rounded-xl border px-2.5 py-1 text-xs font-semibold outline-none transition cursor-pointer ${
                               currentPlan === 'free' || currentPlan === 'basic'
                                 ? 'border-blue-500/40 bg-blue-500/15 text-blue-300'
                                 : currentPlan === 'pro'
@@ -829,6 +1094,16 @@ export default function SuperAdminPage() {
 
                         <td className="p-4 text-right">
                           <div className="flex items-center justify-end gap-2">
+                            {/* BOTÓN EDITAR USUARIO & EMPRESA */}
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditCompany(c)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-3 py-1.5 text-xs font-semibold text-sand-100 hover:bg-white/10 hover:text-white transition shadow-sm"
+                              title="Editar datos de empresa, usuario y módulos"
+                            >
+                              <Edit2 size={13} /> Editar
+                            </button>
+
                             <button
                               type="button"
                               onClick={() => handleImpersonate(c)}
@@ -855,7 +1130,259 @@ export default function SuperAdminPage() {
           </div>
         </div>
 
-        {/* MODAL: DAR DE ALTA EMPRESA CON USUARIO DIRECTO EN SUPABASE */}
+        {/* MODAL 1: EDITAR EMPRESA, USUARIO Y TODAS LAS OPCIONES DEL PANEL LATERAL */}
+        {editingCompany && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md animate-fade-in">
+            <div className="w-full max-w-4xl rounded-3xl border border-emerald-500/40 bg-[#07130b] p-7 shadow-2xl text-sand-50 space-y-6 animate-sheet-in max-h-[92vh] overflow-y-auto">
+              <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                <div className="flex items-center gap-3">
+                  <span className="grid h-10 w-10 place-items-center rounded-2xl bg-emerald-500/20 text-emerald-400 font-bold border border-emerald-500/30">
+                    <Settings2 size={20} />
+                  </span>
+                  <div>
+                    <h3 className="font-display text-xl font-bold text-sand-50">
+                      Editar Usuario, Empresa & Módulos Activos
+                    </h3>
+                    <p className="text-xs text-sand-200/60">
+                      {editingCompany.name} · Personaliza los accesos a las {ALL_MODULES.length} opciones del panel izquierdo
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingCompany(null)}
+                  className="rounded-full p-1.5 text-sand-200/50 hover:bg-white/10 hover:text-white transition"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveCompanyEdit} className="space-y-6">
+                {/* BLOQUE 1: DATOS GENERALES Y PLAN */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-white/[0.02] p-4 rounded-2xl border border-white/5">
+                  <div>
+                    <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                      Nombre de la Empresa *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editCompForm.name}
+                      onChange={(e) => setEditCompForm({ ...editCompForm, name: e.target.value })}
+                      className="field !h-10 text-xs !bg-black/40 !border-white/10"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                      Plan SaaS Asignado
+                    </label>
+                    <select
+                      value={editCompForm.planId}
+                      onChange={(e) => {
+                        const newPlan = e.target.value
+                        setEditCompForm({ ...editCompForm, planId: newPlan })
+                        handleResetEditFeaturesToPlan(newPlan)
+                      }}
+                      className="field !h-10 text-xs !bg-black/40 !border-white/10 cursor-pointer"
+                    >
+                      <option value="free" className="bg-[#07130b]">🎁 Plan Free</option>
+                      <option value="pro" className="bg-[#07130b]">⭐ Plan Pro</option>
+                      <option value="enterprise" className="bg-[#07130b]">💎 Plan Enterprise</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                      Estado de la Cuenta
+                    </label>
+                    <select
+                      value={editCompForm.status}
+                      onChange={(e) => setEditCompForm({ ...editCompForm, status: e.target.value as any })}
+                      className="field !h-10 text-xs !bg-black/40 !border-white/10 cursor-pointer"
+                    >
+                      <option value="active" className="bg-[#07130b]">Activa (Operación normal)</option>
+                      <option value="suspended" className="bg-[#07130b]">Suspendida (Acceso bloqueado)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                      RNC / Identificación Fiscal
+                    </label>
+                    <input
+                      type="text"
+                      value={editCompForm.rnc}
+                      onChange={(e) => setEditCompForm({ ...editCompForm, rnc: e.target.value })}
+                      placeholder="132-45678-9"
+                      className="field !h-10 text-xs !bg-black/40 !border-white/10"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                      Teléfono de Contacto
+                    </label>
+                    <input
+                      type="text"
+                      value={editCompForm.phone}
+                      onChange={(e) => setEditCompForm({ ...editCompForm, phone: e.target.value })}
+                      placeholder="809-555-1234"
+                      className="field !h-10 text-xs !bg-black/40 !border-white/10"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                      Slug / Identificador URL
+                    </label>
+                    <input
+                      type="text"
+                      value={editCompForm.slug}
+                      onChange={(e) => setEditCompForm({ ...editCompForm, slug: e.target.value })}
+                      className="field !h-10 text-xs font-mono !bg-black/40 !border-white/10 text-sand-200/80"
+                    />
+                  </div>
+                </div>
+
+                {/* BLOQUE 2: USUARIO ADMINISTRADOR */}
+                <div className="bg-emerald-950/20 p-4 rounded-2xl border border-emerald-500/20 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <User size={15} className="text-emerald-400" />
+                    <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                      Usuario Administrador Principal
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                        Nombre Completo del Usuario
+                      </label>
+                      <input
+                        type="text"
+                        value={editCompForm.adminFullName}
+                        onChange={(e) => setEditCompForm({ ...editCompForm, adminFullName: e.target.value })}
+                        className="field !h-10 text-xs !bg-black/40 !border-white/10"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                        Correo de Acceso en Supabase
+                      </label>
+                      <input
+                        type="email"
+                        value={editCompForm.adminEmail}
+                        onChange={(e) => setEditCompForm({ ...editCompForm, adminEmail: e.target.value })}
+                        className="field !h-10 text-xs font-mono !bg-black/40 !border-white/10"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* BLOQUE 3: TODAS LAS OPCIONES DEL PANEL IZQUIERDO ({ALL_MODULES.length}) */}
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+                    <div>
+                      <h4 className="text-sm font-bold text-sand-50 flex items-center gap-2">
+                        <Sliders size={16} className="text-emerald-400" />
+                        Opciones del Panel Izquierdo Habilitadas ({ALL_MODULES.length} módulos)
+                      </h4>
+                      <p className="text-[11px] text-sand-200/60 mt-0.5">
+                        Marca las casillas que este usuario o empresa verá activas en su barra lateral.
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleSetAllEditFeatures(true)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition"
+                      >
+                        <CheckCheck size={13} /> Habilitar Todos ({ALL_MODULES.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSetAllEditFeatures(false)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-sand-200/70 hover:bg-white/10 transition"
+                      >
+                        <XCircle size={13} /> Desactivar Todos
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleResetEditFeaturesToPlan(editCompForm.planId)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-sand-200/70 hover:bg-white/10 transition"
+                        title="Restablecer según su plan"
+                      >
+                        <RotateCcw size={13} /> Reset al Plan
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Agrupación de todos los módulos por sección */}
+                  <div className="space-y-5">
+                    {Object.entries(groupedModules).map(([sectionTitle, mods]) => (
+                      <div key={sectionTitle} className="space-y-2.5">
+                        <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-400 font-bold block border-b border-white/5 pb-1">
+                          📂 {sectionTitle}
+                        </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                          {mods.map((m) => {
+                            const isEnabled = !!editCompForm.customFeatures?.[m.key]
+                            return (
+                              <div
+                                key={m.key}
+                                onClick={() => handleToggleEditFeature(m.key)}
+                                className={`flex cursor-pointer items-start justify-between rounded-2xl border p-3.5 transition select-none ${
+                                  isEnabled
+                                    ? 'border-emerald-500/40 bg-emerald-950/20 shadow-sm'
+                                    : 'border-white/5 bg-black/25 opacity-55 hover:opacity-95'
+                                }`}
+                              >
+                                <div className="pr-2">
+                                  <p className="text-xs font-semibold text-sand-50">{m.label}</p>
+                                  <p className="text-[10px] text-sand-200/50 mt-0.5 leading-snug">{m.desc}</p>
+                                </div>
+                                <div
+                                  className={`grid h-6 w-6 shrink-0 place-items-center rounded-lg border transition ${
+                                    isEnabled
+                                      ? 'border-emerald-400 bg-emerald-500 text-black'
+                                      : 'border-white/20 bg-white/5 text-transparent'
+                                  }`}
+                                >
+                                  <Check size={14} className="stroke-[3]" />
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-3 pt-4 border-t border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setEditingCompany(null)}
+                    className="rounded-xl border border-white/10 px-5 py-2.5 text-xs font-semibold text-sand-200 hover:bg-white/5"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busyEdit}
+                    className="flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 !text-black font-extrabold px-6 py-2.5 text-xs shadow-lift transition active:scale-95 disabled:opacity-50"
+                  >
+                    <Save size={15} className="!text-black" />
+                    <span>{busyEdit ? 'Guardando cambios…' : 'Guardar Cambios de la Empresa'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL 2: DAR DE ALTA EMPRESA CON USUARIO DIRECTO EN SUPABASE */}
         {modalNewCompany && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md animate-fade-in">
             <div className="w-full max-w-xl rounded-3xl border border-emerald-500/40 bg-[#07130b] p-7 shadow-2xl text-sand-50 space-y-5 animate-sheet-in max-h-[90vh] overflow-y-auto">
@@ -899,36 +1426,36 @@ export default function SuperAdminPage() {
                       placeholder="Ej: Perfumería Royal"
                       value={newCompForm.name}
                       onChange={(e) => setNewCompForm({ ...newCompForm, name: e.target.value })}
-                      className="w-full rounded-2xl border border-white/10 bg-black/40 px-3.5 py-2.5 text-xs text-sand-50 outline-none focus:border-emerald-500"
+                      className="field !h-10 text-xs !bg-black/40 !border-white/10"
                     />
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
-                        Slug / Identificador (Opcional)
+                        RNC Fiscal (Opcional)
                       </label>
                       <input
                         type="text"
-                        placeholder="perfumeria-royal"
-                        value={newCompForm.slug}
-                        onChange={(e) => setNewCompForm({ ...newCompForm, slug: e.target.value })}
-                        className="w-full rounded-2xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-sand-50 outline-none focus:border-emerald-500"
+                        placeholder="Ej: 132-45678-9"
+                        value={newCompForm.rnc}
+                        onChange={(e) => setNewCompForm({ ...newCompForm, rnc: e.target.value })}
+                        className="field !h-10 text-xs !bg-black/40 !border-white/10"
                       />
                     </div>
 
                     <div>
                       <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
-                        Plan SaaS Asignado
+                        Plan Inicial Asignado
                       </label>
                       <select
                         value={newCompForm.planId}
                         onChange={(e) => setNewCompForm({ ...newCompForm, planId: e.target.value })}
-                        className="w-full rounded-2xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-sand-50 outline-none focus:border-emerald-500 font-semibold"
+                        className="field !h-10 text-xs !bg-black/40 !border-white/10 cursor-pointer"
                       >
-                        <option value="free" className="bg-[#07130b] text-white">🎁 Plan Free (RD$ 0)</option>
-                        <option value="pro" className="bg-[#07130b] text-white">⭐ Plan Pro (RD$ 1,950)</option>
-                        <option value="enterprise" className="bg-[#07130b] text-white">💎 Plan Enterprise (RD$ 3,950)</option>
+                        <option value="free" className="bg-[#07130b]">🎁 Plan Free</option>
+                        <option value="pro" className="bg-[#07130b]">⭐ Plan Pro</option>
+                        <option value="enterprise" className="bg-[#07130b]">💎 Plan Enterprise</option>
                       </select>
                     </div>
                   </div>
@@ -936,26 +1463,27 @@ export default function SuperAdminPage() {
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
-                        RNC / Identificación Fiscal
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="130-12345-6"
-                        value={newCompForm.rnc}
-                        onChange={(e) => setNewCompForm({ ...newCompForm, rnc: e.target.value })}
-                        className="w-full rounded-2xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-sand-50 outline-none focus:border-emerald-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
                         Teléfono / WhatsApp
                       </label>
                       <input
-                        type="tel"
-                        placeholder="809-555-1234"
+                        type="text"
+                        placeholder="809-555-0100"
                         value={newCompForm.phone}
                         onChange={(e) => setNewCompForm({ ...newCompForm, phone: e.target.value })}
-                        className="w-full rounded-2xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-sand-50 outline-none focus:border-emerald-500"
+                        className="field !h-10 text-xs !bg-black/40 !border-white/10"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                        Slug Personalizado (Opcional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="perfumeria-royal"
+                        value={newCompForm.slug}
+                        onChange={(e) => setNewCompForm({ ...newCompForm, slug: e.target.value })}
+                        className="field !h-10 text-xs font-mono !bg-black/40 !border-white/10 text-sand-200/80"
                       />
                     </div>
                   </div>
@@ -964,71 +1492,70 @@ export default function SuperAdminPage() {
                 {/* BLOQUE 2: CREDENCIALES DEL USUARIO DIRECTO EN SUPABASE */}
                 <div className="space-y-3 pt-3 border-t border-white/10">
                   <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-400 font-bold block">
-                    2. Cuenta de Acceso del Administrador (Supabase Auth)
+                    2. Cuenta de Acceso Directo (Supabase Auth)
                   </span>
 
                   <div>
                     <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
-                      Nombre del Administrador / Dueño
+                      Nombre Completo del Administrador
                     </label>
                     <input
                       type="text"
                       placeholder="Ej: Carlos Santana"
                       value={newCompForm.adminFullName}
                       onChange={(e) => setNewCompForm({ ...newCompForm, adminFullName: e.target.value })}
-                      className="w-full rounded-2xl border border-white/10 bg-black/40 px-3.5 py-2 text-xs text-sand-50 outline-none focus:border-emerald-500"
+                      className="field !h-10 text-xs !bg-black/40 !border-white/10"
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
-                        Correo de Acceso *
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        placeholder="admin@empresa.com"
-                        value={newCompForm.adminEmail}
-                        onChange={(e) => setNewCompForm({ ...newCompForm, adminEmail: e.target.value })}
-                        className="w-full rounded-2xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-sand-50 outline-none focus:border-emerald-500"
-                      />
-                    </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                      Correo Electrónico de Inicio de Sesión *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="admin@perfumeriaroyal.com"
+                      value={newCompForm.adminEmail}
+                      onChange={(e) => setNewCompForm({ ...newCompForm, adminEmail: e.target.value })}
+                      className="field !h-10 text-xs font-mono !bg-black/40 !border-white/10"
+                    />
+                  </div>
 
-                    <div>
-                      <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
-                        Contraseña de Acceso *
-                      </label>
-                      <input
-                        type="password"
-                        required
-                        placeholder="Mínimo 6 caracteres"
-                        value={newCompForm.adminPassword}
-                        onChange={(e) => setNewCompForm({ ...newCompForm, adminPassword: e.target.value })}
-                        className="w-full rounded-2xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-sand-50 outline-none focus:border-emerald-500"
-                      />
-                    </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                      Contraseña Directa * (mínimo 6 caracteres)
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      placeholder="••••••••••••"
+                      value={newCompForm.adminPassword}
+                      onChange={(e) => setNewCompForm({ ...newCompForm, adminPassword: e.target.value })}
+                      className="field !h-10 text-xs font-mono !bg-black/40 !border-white/10"
+                    />
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-emerald-500/20 bg-emerald-950/20 p-3 text-[11px] text-sand-200/70 space-y-1">
-                  <p className="font-semibold text-emerald-300">✓ Automatización del alta:</p>
+                <div className="rounded-2xl border border-emerald-500/25 bg-emerald-950/20 p-3 text-[11px] text-emerald-200/80 leading-relaxed space-y-1">
                   <p>1. Crea al usuario en Supabase Auth con confirmación automática inmediata.</p>
-                  <p>2. Crea la empresa vinculada con su sucursal inicial y rol de Administrador.</p>
+                  <p>2. Crea la empresa en companies vinculada al plan seleccionado.</p>
+                  <p>3. Asigna rol Dueño / Administrador y sucursal principal automáticamente.</p>
                 </div>
 
                 <div className="flex items-center justify-end gap-3 pt-3 border-t border-white/10">
                   <button
                     type="button"
                     onClick={() => setModalNewCompany(false)}
-                    className="rounded-2xl border border-white/10 px-4 py-2.5 text-xs font-semibold text-sand-200 hover:bg-white/5 transition"
+                    className="rounded-xl border border-white/10 px-4 py-2 text-xs font-semibold text-sand-200 hover:bg-white/5"
                   >
                     Cancelar
                   </button>
                   <button
                     type="submit"
                     disabled={busyCreate}
-                    className="flex items-center gap-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 !text-black font-extrabold px-6 py-2.5 text-xs shadow-lift transition active:scale-95 disabled:opacity-50"
+                    className="flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 !text-black font-extrabold px-5 py-2 text-xs shadow-lift transition active:scale-95 disabled:opacity-50"
                   >
                     <span>{busyCreate ? 'Creando empresa y usuario…' : '🚀 Guardar y Crear Usuario en Supabase'}</span>
                   </button>

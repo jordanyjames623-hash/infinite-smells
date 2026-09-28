@@ -67,51 +67,51 @@ const NAV_GROUPS: NavGroup[] = [
   {
     title: 'Principal',
     items: [
-      { href: '/admin', label: 'Inicio', icon: LayoutDashboard, min: 'employee' },
-      { href: '/admin/cartera', label: 'Cartera', icon: Wallet, min: 'employee' },
-      { href: '/admin/ganancias', label: 'Ganancia & Balance', icon: TrendingUp, min: 'manager' },
-      { href: '/admin/venta', label: 'Crear venta / Gasto', icon: ShoppingCart, min: 'employee' },
-      { href: '/admin/cotizaciones', label: 'Cotizaciones', icon: FileText, min: 'employee' },
-      { href: '/admin/pedidos', label: 'Pedidos', icon: ClipboardList, min: 'employee' },
-      { href: '/admin/cierre-dia', label: 'Cierre de Día', icon: FileCheck, min: 'employee' },
+      { href: '/admin', label: 'Inicio', icon: LayoutDashboard, min: 'employee', module: 'dashboard' },
+      { href: '/admin/cartera', label: 'Cartera', icon: Wallet, min: 'employee', module: 'portfolio' },
+      { href: '/admin/ganancias', label: 'Ganancia & Balance', icon: TrendingUp, min: 'manager', module: 'financials' },
+      { href: '/admin/venta', label: 'Crear venta / Gasto', icon: ShoppingCart, min: 'employee', module: 'pos' },
+      { href: '/admin/cotizaciones', label: 'Cotizaciones', icon: FileText, min: 'employee', module: 'quotations' },
+      { href: '/admin/pedidos', label: 'Pedidos', icon: ClipboardList, min: 'employee', module: 'orders' },
+      { href: '/admin/cierre-dia', label: 'Cierre de Día', icon: FileCheck, min: 'employee', module: 'daily_closing' },
     ],
   },
   {
     title: 'Operaciones',
     items: [
-      { href: '/admin/inventario', label: 'Inventario', icon: Boxes, min: 'employee' },
-      { href: '/admin/productos', label: 'Productos', icon: Package, min: 'employee' },
-      { href: '/admin/decants', label: 'Decants & Mililitros', icon: Pipette, min: 'employee' },
-      { href: '/admin/salud-precios', label: 'Salud de Precios', icon: Sliders, min: 'manager' },
-      { href: '/admin/compras', label: 'Compras & Proveedores', icon: Truck, min: 'manager' },
-      { href: '/admin/cargas', label: 'Cargas & Envíos', icon: Ship, min: 'manager' },
-      { href: '/admin/caja', label: 'Caja & Turnos', icon: Landmark, min: 'employee' },
+      { href: '/admin/inventario', label: 'Inventario', icon: Boxes, min: 'employee', module: 'inventory' },
+      { href: '/admin/productos', label: 'Productos', icon: Package, min: 'employee', module: 'products' },
+      { href: '/admin/decants', label: 'Decants & Mililitros', icon: Pipette, min: 'employee', module: 'decants' },
+      { href: '/admin/salud-precios', label: 'Salud de Precios', icon: Sliders, min: 'manager', module: 'price_health' },
+      { href: '/admin/compras', label: 'Compras & Proveedores', icon: Truck, min: 'manager', module: 'purchases' },
+      { href: '/admin/cargas', label: 'Cargas & Envíos', icon: Ship, min: 'manager', module: 'shipments_containers' },
+      { href: '/admin/caja', label: 'Caja & Turnos', icon: Landmark, min: 'employee', module: 'cash' },
     ],
   },
   {
     title: 'Comercial & Clientes',
     items: [
-      { href: '/admin/clientes', label: 'Clientes & CRM', icon: Users, min: 'employee' },
-      { href: '/admin/creditos', label: 'Cuentas por Cobrar / Pagar', icon: CreditCard, min: 'employee' },
-      { href: '/admin/comisiones', label: 'Comisiones', icon: Award, min: 'manager' },
-      { href: '/admin/colaboradores', label: 'Colaboradores & B2B', icon: Handshake, min: 'manager' },
-      { href: '/admin/ofertas', label: 'Ofertas & Precios', icon: Tag, min: 'manager' },
-      { href: '/admin/descuentos', label: 'Cupones', icon: Percent, min: 'manager' },
-      { href: '/admin/categorias', label: 'Categorías', icon: Tags, min: 'manager' },
+      { href: '/admin/clientes', label: 'Clientes & CRM', icon: Users, min: 'employee', module: 'customers' },
+      { href: '/admin/creditos', label: 'Cuentas por Cobrar / Pagar', icon: CreditCard, min: 'employee', module: 'credits' },
+      { href: '/admin/comisiones', label: 'Comisiones', icon: Award, min: 'manager', module: 'commissions' },
+      { href: '/admin/colaboradores', label: 'Colaboradores & B2B', icon: Handshake, min: 'manager', module: 'collaborators' },
+      { href: '/admin/ofertas', label: 'Ofertas & Precios', icon: Tag, min: 'manager', module: 'promotions' },
+      { href: '/admin/descuentos', label: 'Cupones', icon: Percent, min: 'manager', module: 'discounts' },
+      { href: '/admin/categorias', label: 'Categorías', icon: Tags, min: 'manager', module: 'categories' },
     ],
   },
   {
     title: 'Gestión & Empresa',
     items: [
-      { href: '/admin/puntos-de-venta', label: 'Sucursales', icon: StoreIcon, min: 'admin' },
-      { href: '/admin/usuarios', label: 'Personal', icon: UserCog, min: 'admin' },
-      { href: '/admin/roles', label: 'Roles & Permisos', icon: Shield, min: 'admin' },
-      { href: '/admin/reportes', label: 'Reportes Financieros', icon: BarChart3, min: 'manager' },
-      { href: '/admin/contador', label: 'Panel de Contador', icon: Calculator, min: 'manager' },
-      { href: '/admin/auditoria', label: 'Centro de Auditoría', icon: Activity, min: 'admin' },
-      { href: '/admin/datos', label: 'Importar / Exportar', icon: FileSpreadsheet, min: 'manager' },
-      { href: '/admin/configuracion', label: 'Configuración', icon: Settings, min: 'admin' },
-      { href: '/admin/soporte', label: 'Soporte General', icon: LifeBuoy, min: 'employee' },
+      { href: '/admin/puntos-de-venta', label: 'Sucursales', icon: StoreIcon, min: 'admin', module: 'stores' },
+      { href: '/admin/usuarios', label: 'Personal', icon: UserCog, min: 'admin', module: 'users' },
+      { href: '/admin/roles', label: 'Roles & Permisos', icon: Shield, min: 'admin', module: 'roles' },
+      { href: '/admin/reportes', label: 'Reportes Financieros', icon: BarChart3, min: 'manager', module: 'reports' },
+      { href: '/admin/contador', label: 'Panel de Contador', icon: Calculator, min: 'manager', module: 'accounting_dgii' },
+      { href: '/admin/auditoria', label: 'Centro de Auditoría', icon: Activity, min: 'admin', module: 'audit' },
+      { href: '/admin/datos', label: 'Importar / Exportar', icon: FileSpreadsheet, min: 'manager', module: 'data_export' },
+      { href: '/admin/configuracion', label: 'Configuración', icon: Settings, min: 'admin', module: 'settings' },
+      { href: '/admin/soporte', label: 'Soporte General', icon: LifeBuoy, min: 'employee', module: 'support' },
     ],
   },
   {
@@ -411,6 +411,13 @@ export function AdminShell({ children }: { children: ReactNode }) {
         const visibleItems = group.items.filter((item) => {
           if (item.superAdminOnly && !isSuperAdmin) return false
           if (item.min && RANK[role] < RANK[item.min]) return false
+          // Si la empresa tiene módulos restringidos en su plan o settings, ocultar los desactivados
+          if (!isSuperAdmin && item.module) {
+            const compFeatures = (company?.settings as any)?.features
+            if (compFeatures && compFeatures[item.module] === false) {
+              return false
+            }
+          }
           return true
         })
 
