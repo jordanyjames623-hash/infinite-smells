@@ -6,6 +6,7 @@ import { ArrowRight, Sparkles, ShieldCheck, Truck, RefreshCw } from 'lucide-reac
 import { getCatalog, getCategories, getPublicSettings } from '@/lib/data'
 import { ProductCard } from '@/components/site/ProductCard'
 import { optimizeImage } from '@/lib/image'
+import { LivePerfumeDemo } from '@/components/site/LivePerfumeDemo'
 
 
 export default async function HomePage() {
@@ -140,6 +141,38 @@ export default async function HomePage() {
           </div>
         </section>
       )}
+
+      {/* SECCIÓN INTERACTIVA: LIVE PERFUME DEMO */}
+      <section className="relative overflow-hidden bg-gradient-to-b from-[#09120c] via-ink to-[#060c07] py-16 text-sand-50 sm:py-24 border-t border-white/10">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <div className="grid items-center gap-10 lg:grid-cols-2">
+            <div className="space-y-4 text-center lg:text-left">
+              <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-mono font-bold uppercase tracking-wider text-emerald-300">
+                <Sparkles size={14} className="text-emerald-400" />
+                Experiencia en vivo
+              </div>
+              <h2 className="font-display text-3xl font-bold tracking-tight text-sand-50 sm:text-4xl lg:text-5xl">
+                Prueba cómo comprar tus decants favoritos
+              </h2>
+              <p className="max-w-lg text-sm sm:text-base text-sand-200/75 leading-relaxed mx-auto lg:mx-0">
+                Descubre nuestra experiencia de compra interactiva. Elige fragancias exclusivas, selecciona la medida que prefieras (5ml, 10ml o frasco completo de 100ml) y simula tu pedido en tiempo real.
+              </p>
+              <div className="pt-2 flex flex-wrap justify-center lg:justify-start gap-3">
+                <Link
+                  href="/catalogo"
+                  className="btn-light inline-flex items-center gap-2 px-6 py-3.5 text-sm font-medium"
+                >
+                  Ir al catálogo oficial <ArrowRight size={16} />
+                </Link>
+              </div>
+            </div>
+
+            <div className="flex justify-center">
+              <LivePerfumeDemo />
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* NOSOTROS */}
       <section id="nosotros" className="scroll-mt-20 bg-army-900 py-14 text-sand-100 sm:py-20">
