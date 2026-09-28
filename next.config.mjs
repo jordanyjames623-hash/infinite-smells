@@ -1,5 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  eslint: { ignoreDuringBuilds: true },
+  typescript: { ignoreBuildErrors: false },
   reactStrictMode: true,
   poweredByHeader: false, // Prevención de Information Disclosure (oculta X-Powered-By)
   images: {

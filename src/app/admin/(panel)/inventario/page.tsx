@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, Copy, MessageCircle, Share2, ExternalLink } from 'lucide-react'
+import { AlertTriangle, Check, Copy, DollarSign, ExternalLink, MessageCircle, Package, Percent, Share2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { BRAND, SITE_URL } from '@/lib/config'
 import { useAdmin } from '@/components/admin/AdminContext'
@@ -80,6 +80,18 @@ export default function InventarioPage() {
   const totalCost = (data.data?.products ?? []).reduce((n, p) => n + (stock.get(p.id) ?? 0) * (cost.get(p.id) ?? 0), 0)
   const totalValue = (data.data?.products ?? []).reduce((n, p) => n + (stock.get(p.id) ?? 0) * Number(p.price), 0)
 
+  const prods = data.data?.products ?? []
+  const activeProductsCount = prods.filter((p) => (stock.get(p.id) ?? 0) > 0).length
+  const lowStockCount = prods.filter((p) => (stock.get(p.id) ?? 0) <= 3).length
+  const activeWithCost = prods.filter((p) => Number(p.price) > 0 && (cost.get(p.id) ?? 0) > 0)
+  const avgMargin = activeWithCost.length > 0
+    ? activeWithCost.reduce((acc, p) => {
+        const c = cost.get(p.id) ?? 0
+        const pr = Number(p.price)
+        return acc + (((pr - c) / pr) * 100)
+      }, 0) / activeWithCost.length
+    : 0
+
   async function save() {
     if (!dlg) return
     let delta = Math.round(Number(qty))
@@ -127,10 +139,82 @@ export default function InventarioPage() {
         }
       />
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
-        <Stat label="Unidades" value={units} />
-        {isManager && <Stat label="Costo de la mercancía" value={money(totalCost)} />}
-        <Stat label="Valor a precio de venta" value={money(totalValue)} />
+      <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {/* 1. Valor del Inventario */}
+        <div className="rounded-3xl border border-emerald-500/25 bg-emerald-950/20 p-5 backdrop-blur-xl">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300/80 flex items-center gap-1.5">
+              <DollarSign size={14} className="text-emerald-400" />
+              Valor Inventario
+            </span>
+            <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-mono font-bold text-emerald-300">
+              Costo
+            </span>
+          </div>
+          <p className="font-display text-3xl font-extrabold tracking-tight text-emerald-100 mt-2 tabular-nums">
+            {money(totalCost)}
+          </p>
+          <span className="text-xs text-emerald-300/60 mt-1 block">
+            PVP est. {money(totalValue)}
+          </span>
+        </div>
+
+        {/* 2. Unidades Disponibles */}
+        <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-xl">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-sand-200/60 flex items-center gap-1.5">
+              <Package size={14} className="text-sand-200/70" />
+              Unidades Disponibles
+            </span>
+            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-mono font-bold text-sand-200">
+              Catálogo
+            </span>
+          </div>
+          <p className="font-display text-3xl font-extrabold tracking-tight text-sand-50 mt-2 tabular-nums">
+            {units.toLocaleString()} <span className="text-base font-normal text-sand-200/50">uds</span>
+          </p>
+          <span className="text-xs text-sand-200/60 mt-1 block">
+            En {activeProductsCount} referencias activas
+          </span>
+        </div>
+
+        {/* 3. Nivel Bajo */}
+        <div className="rounded-3xl border border-amber-500/25 bg-amber-950/15 p-5 backdrop-blur-xl">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300/80 flex items-center gap-1.5">
+              <AlertTriangle size={14} className="text-amber-400" />
+              Nivel Bajo
+            </span>
+            <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-mono font-bold text-amber-300">
+              Reorden
+            </span>
+          </div>
+          <p className="font-display text-3xl font-extrabold tracking-tight text-amber-100 mt-2 tabular-nums">
+            {lowStockCount} <span className="text-base font-normal text-amber-200/50">ref.</span>
+          </p>
+          <span className="text-xs text-amber-300/60 mt-1 block">
+            Stock crítico (≤ 3 unidades)
+          </span>
+        </div>
+
+        {/* 4. Margen Promedio */}
+        <div className="rounded-3xl border border-emerald-500/20 bg-emerald-950/15 p-5 backdrop-blur-xl">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300/80 flex items-center gap-1.5">
+              <Percent size={14} className="text-emerald-400" />
+              Margen Promedio
+            </span>
+            <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-mono font-bold text-emerald-300">
+              Comercial
+            </span>
+          </div>
+          <p className="font-display text-3xl font-extrabold tracking-tight text-emerald-200 mt-2 tabular-nums">
+            {avgMargin.toFixed(1)}%
+          </p>
+          <span className="text-xs text-emerald-300/60 mt-1 block">
+            Rentabilidad media sobre venta
+          </span>
+        </div>
       </div>
 
       <input className="field mb-4 max-w-md" placeholder="Buscar producto o SKU…" value={q} onChange={(e) => setQ(e.target.value)} />

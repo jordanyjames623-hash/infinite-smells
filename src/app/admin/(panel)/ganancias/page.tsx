@@ -220,7 +220,7 @@ export default function GananciaPage() {
         </div>
 
         <div className="flex items-center gap-2 overflow-x-hidden">
-          {.map((i) => (
+          {[1, 2, 3, 4].map((i) => (
             <div
               key={i}
               className="h-8 w-24 rounded-full bg-white/[0.05] animate-pulse shrink-0"
@@ -257,7 +257,7 @@ export default function GananciaPage() {
         </div>
 
         <div className="space-y-2.5">
-          {.map((i) => (
+          {[1, 2, 3, 4, 5].map((i) => (
             <div
               key={i}
               className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.03] p-4 backdrop-blur-xl"
@@ -409,7 +409,7 @@ export default function GananciaPage() {
         )}
       </div>
 
-      {/* 3. Desglose Canales con Venta Flash y Colaboradores */}
+      {/* 3. Desglose con Venta Flash y Colaboradores */}
       <div className="animate-fade-up [animation-delay:200ms] space-y-2.5">
         {channels.map(({ key, label, icon: Icon, amount, cost, count }) => {
           const isOpen = Boolean(openSections[key])
