@@ -1,4 +1,6 @@
-import { FirstStepsCard } from '@/components/admin/FirstStepsCard'\n'use client'
+'use client'
+
+import { FirstStepsCard } from '@/components/admin/FirstStepsCard'
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
