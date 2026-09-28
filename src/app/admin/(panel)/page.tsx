@@ -210,6 +210,9 @@ export default function DashboardHome() {
         </button>
       </div>
 
+      {/* BLOQUE DE PRIMEROS PASOS */}
+      <FirstStepsCard hasProducts={(tData?.ordersCount ?? 0) > 0} hasSales={salesToday > 0} />
+
       {/* 2. TARJETA PRINCIPAL: "TU NEGOCIO HOY" */}
       <div className="relative isolate overflow-hidden rounded-[32px] border border-white/15 bg-gradient-to-b from-white/[0.09] via-white/[0.04] to-black/40 p-6 sm:p-8 backdrop-blur-2xl shadow-lift">
         {/* Resplandor ambiental interno */}
