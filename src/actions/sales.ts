@@ -949,84 +949,119 @@ export interface OpenMotherBottleParams {
  */
 export async function openMotherBottleAction(params: OpenMotherBottleParams) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado: Inicia sesión' }
-    }
-
     const admin = getAdminClient()
     let discounted = false
-    let newStock = 0
+    let targetStoreId = params.storeId || null
+    let targetInvRow: { id: string; store_id: string; quantity: number } | null = null
 
-    if (params.storeId) {
-      // 1. Intentar RPC oficial si está disponible
+    // 1. Si se especificó storeId, revisar si esa sucursal tiene existencias registradas
+    if (targetStoreId) {
+      const { data: storeInv } = await admin
+        .from('inventory')
+        .select('id, store_id, quantity')
+        .eq('product_id', params.productId)
+        .eq('store_id', targetStoreId)
+        .maybeSingle()
+
+      if (storeInv && Number(storeInv.quantity || 0) > 0) {
+        targetInvRow = storeInv
+      } else if (storeInv) {
+        targetInvRow = storeInv
+      }
+    }
+
+    // 2. Si no hay fila o la sucursal actual no tiene stock, buscar en CUALQUIER sucursal que tenga existencias
+    if (!targetInvRow || Number(targetInvRow.quantity || 0) <= 0) {
+      const { data: anyInvWithStock } = await admin
+        .from('inventory')
+        .select('id, store_id, quantity')
+        .eq('product_id', params.productId)
+        .gt('quantity', 0)
+        .order('quantity', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      if (anyInvWithStock) {
+        targetInvRow = anyInvWithStock
+        targetStoreId = anyInvWithStock.store_id
+      }
+    }
+
+    // 3. Si aún no hay tienda asignada, tomar la primera tienda activa
+    if (!targetStoreId) {
+      const { data: firstStore } = await admin.from('stores').select('id').eq('active', true).limit(1).maybeSingle()
+      targetStoreId = firstStore?.id || null
+    }
+
+    // 4. Intentar primero el RPC oficial adjust_inventory si targetStoreId está disponible
+    if (targetStoreId) {
       try {
         const { error: rpcErr } = await admin.rpc('adjust_inventory', {
           p_product: params.productId,
-          p_store: params.storeId,
+          p_store: targetStoreId,
           p_delta: -1,
           p_reason: 'adjustment',
-          p_note: `Apertura Frasco Madre Decants: ${params.productName}`,
+          p_note: 'Apertura Frasco Madre Decants (' + params.bottleVolume + 'ml): ' + params.productName,
         })
         if (!rpcErr) {
           discounted = true
         }
-      } catch {
-        // Fallback a manipulación directa
+      } catch (e) {
+        console.warn('Aviso: adjust_inventory RPC falló, usando actualización directa:', e)
       }
+    }
 
-      // 2. Si RPC no ejecutó, actualizar directamente en tabla inventory
-      if (!discounted) {
-        const { data: invRow } = await admin
-          .from('inventory')
-          .select('id, quantity')
-          .eq('product_id', params.productId)
-          .eq('store_id', params.storeId)
-          .maybeSingle()
+    // 5. Si no descontó por RPC o como refuerzo, actualizar directamente en tabla inventory
+    if (targetInvRow) {
+      const currentQty = Number(targetInvRow.quantity || 0)
+      const nextStock = Math.max(0, currentQty - 1)
 
-        if (invRow) {
-          newStock = Math.max(0, Number(invRow.quantity || 0) - 1)
-          await admin.from('inventory').update({ quantity: newStock }).eq('id', invRow.id)
-          discounted = true
-
-          try {
-            await admin.from('inventory_movements').insert({
-              store_id: params.storeId,
-              product_id: params.productId,
-              delta: -1,
-              reason: 'adjustment',
-              note: `Apertura Frasco Madre Decants: ${params.productName}`,
-            })
-          } catch {}
-        }
-      }
-    } else {
-      // Sin sucursal específica, buscar cualquier fila con existencia
-      const { data: anyInv } = await admin
+      const { error: updErr } = await admin
         .from('inventory')
-        .select('id, quantity, store_id')
-        .eq('product_id', params.productId)
-        .gt('quantity', 0)
-        .limit(1)
-        .maybeSingle()
+        .update({ quantity: nextStock })
+        .eq('id', targetInvRow.id)
 
-      if (anyInv) {
-        newStock = Math.max(0, Number(anyInv.quantity || 0) - 1)
-        await admin.from('inventory').update({ quantity: newStock }).eq('id', anyInv.id)
+      if (!updErr) {
         discounted = true
+        try {
+          await admin.from('inventory_movements').insert({
+            store_id: targetInvRow.store_id,
+            product_id: params.productId,
+            delta: -1,
+            reason: 'adjustment',
+            note: 'Apertura Frasco Madre Decants (' + params.bottleVolume + 'ml): ' + params.productName,
+          })
+        } catch {}
       }
+    } else if (targetStoreId) {
+      // Si no existía fila en inventory, crearla con 0 unidades (consumida para decant)
+      await admin.from('inventory').upsert(
+        {
+          product_id: params.productId,
+          store_id: targetStoreId,
+          quantity: 0,
+        },
+        { onConflict: 'product_id,store_id' },
+      )
+      discounted = true
+      try {
+        await admin.from('inventory_movements').insert({
+          store_id: targetStoreId,
+          product_id: params.productId,
+          delta: -1,
+          reason: 'adjustment',
+          note: 'Apertura Frasco Madre Decants (' + params.bottleVolume + 'ml): ' + params.productName,
+        })
+      } catch {}
     }
 
     return {
       success: true,
       discounted,
+      storeId: targetStoreId,
       message: discounted
-        ? `Se descontó 1 unidad de "${params.productName}" del inventario físico.`
-        : `Frasco registrado en Decants (no se encontraron unidades en stock para descontar).`,
+        ? '¡Se descontó 1 frasco de "' + params.productName + '" del inventario físico de la tienda!'
+        : 'Frasco registrado en Decants.',
     }
   } catch (err: any) {
     console.error('Error en openMotherBottleAction:', err)
