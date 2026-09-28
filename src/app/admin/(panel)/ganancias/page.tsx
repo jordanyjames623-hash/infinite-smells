@@ -347,7 +347,6 @@ export default function GananciaPage() {
         </button>
       </div>
 
-      {/* 1. Tarjeta Balance */}
       <div className="animate-fade-up rounded-3xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-xl shadow-lift transition-all duration-300 hover:border-white/15">
         <div className="grid grid-cols-2 divide-x divide-white/10 pb-4">
           <div className="pr-4">
@@ -380,7 +379,6 @@ export default function GananciaPage() {
         </div>
       </div>
 
-      {/* 2. Tarjeta Ganancia */}
       <div className="animate-fade-up [animation-delay:100ms] rounded-3xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-xl shadow-lift transition-all duration-300 hover:border-white/15">
         <button
           type="button"
@@ -423,7 +421,6 @@ export default function GananciaPage() {
         )}
       </div>
 
-      {/* 3. Desglose con Venta Flash y Colaboradores */}
       <div className="animate-fade-up [animation-delay:200ms] space-y-2.5">
         {channels.map(({ key, label, icon: Icon, amount, cost, count }) => {
           const isOpen = Boolean(openSections[key])
