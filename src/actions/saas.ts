@@ -12,7 +12,7 @@ export interface CreateCompanyInput {
   planId?: string
 }
 
-// 1. Crear empresa desde Super Admin sin bloqueos de RLS
+// 1. Crear empresa desde Super Admin
 export async function createCompanyServerAction(input: CreateCompanyInput) {
   try {
     const admin = getAdminClient()
@@ -25,13 +25,11 @@ export async function createCompanyServerAction(input: CreateCompanyInput) {
       return { success: false, error: 'El identificador (slug) de la empresa no es válido' }
     }
 
-    // Verificar si el slug ya existe
     const { data: existing } = await admin.from('companies').select('id').eq('slug', cleanSlug).maybeSingle()
     if (existing) {
       return { success: false, error: 'Ya existe una empresa registrada con ese slug' }
     }
 
-    // Insertar la empresa con permisos elevados
     const { data: comp, error: compErr } = await admin
       .from('companies')
       .insert({
@@ -60,7 +58,6 @@ export async function createCompanyServerAction(input: CreateCompanyInput) {
       return { success: false, error: compErr.message }
     }
 
-    // Crear sucursal principal automática
     await admin.from('stores').insert({
       company_id: comp.id,
       name: 'Tienda Principal',
@@ -75,7 +72,142 @@ export async function createCompanyServerAction(input: CreateCompanyInput) {
   }
 }
 
-// 2. Registro público de nuevos clientes con Plan Free automático
+// 2. Dar de alta Empresa Y Usuario Directo en Supabase Auth desde Super Admin
+export interface CreateCompanyWithAdminInput {
+  name: string
+  slug?: string
+  legalName?: string
+  rnc?: string
+  phone?: string
+  planId: string
+  adminEmail: string
+  adminPassword: string
+  adminFullName?: string
+}
+
+export async function createCompanyWithAdminAction(input: CreateCompanyWithAdminInput) {
+  try {
+    const admin = getAdminClient()
+    const email = input.adminEmail.trim().toLowerCase()
+    const password = input.adminPassword
+    const companyName = input.name.trim()
+    const fullName = (input.adminFullName || companyName).trim()
+    const phone = input.phone?.trim() || null
+
+    if (!companyName || !email || !password) {
+      return { success: false, error: 'Nombre de empresa, correo y contraseña son obligatorios' }
+    }
+
+    if (password.length < 6) {
+      return { success: false, error: 'La contraseña debe tener al menos 6 caracteres' }
+    }
+
+    const baseSlug = (input.slug || companyName)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '')
+      .replace(/-+/g, '-')
+    const cleanSlug = baseSlug || `empresa-${Math.random().toString(36).substring(2, 6)}`
+
+    // 1. Crear usuario en Supabase Auth con confirmación automática
+    const { data: authData, error: authErr } = await admin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { full_name: fullName, phone },
+    })
+
+    if (authErr) {
+      return {
+        success: false,
+        error: authErr.message.includes('already')
+          ? 'Ya existe un usuario con este correo electrónico en Supabase'
+          : authErr.message,
+      }
+    }
+
+    const userId = authData.user.id
+
+    // 2. Crear empresa en companies
+    const { data: company, error: compErr } = await admin
+      .from('companies')
+      .insert({
+        name: companyName,
+        slug: cleanSlug,
+        legal_name: input.legalName?.trim() || null,
+        rnc: input.rnc?.trim() || null,
+        email,
+        phone,
+        plan_id: input.planId || 'free',
+        currency: 'DOP',
+        tax_percentage: 18,
+        status: 'active',
+        settings: {
+          business_name: companyName,
+          whatsapp_number: phone,
+          shipping_fee: 150,
+          shipping_fee_delivery: 150,
+          shipping_fee_sfm: 200,
+          shipping_fee_other_city: 300,
+        },
+      })
+      .select()
+      .single()
+
+    if (compErr) {
+      await admin.auth.admin.deleteUser(userId)
+      return { success: false, error: compErr.message }
+    }
+
+    // 3. Crear sucursal principal
+    const { data: store } = await admin
+      .from('stores')
+      .insert({
+        company_id: company.id,
+        name: 'Tienda Principal',
+        slug: `${cleanSlug}-principal`,
+        is_online: false,
+        active: true,
+      })
+      .select()
+      .single()
+
+    // 4. Perfil y permisos de Administrador / Dueño
+    await admin.from('profiles').upsert({
+      id: userId,
+      email,
+      full_name: fullName,
+      role: 'admin',
+      active: true,
+      default_company_id: company.id,
+    })
+
+    await admin.from('user_company_access').insert({
+      user_id: userId,
+      company_id: company.id,
+      is_owner: true,
+      is_super_admin: false,
+      active: true,
+    })
+
+    if (store) {
+      await admin.from('store_users').insert({
+        store_id: store.id,
+        user_id: userId,
+      })
+    }
+
+    return {
+      success: true,
+      company,
+      userId,
+    }
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Error al dar de alta empresa con usuario' }
+  }
+}
+
+// 3. Registro público con Plan Free
 export interface RegisterTenantInput {
   fullName: string
   businessName: string
@@ -104,7 +236,6 @@ export async function registerNewTenantAction(input: RegisterTenantInput) {
         .replace(/^-+|-+$/g, '') || 'empresa'
     const cleanSlug = `${baseSlug}-${Math.random().toString(36).substring(2, 6)}`
 
-    // Crear el usuario en Supabase Auth
     const { data: authData, error: authErr } = await admin.auth.admin.createUser({
       email,
       password: input.password,
@@ -123,7 +254,6 @@ export async function registerNewTenantAction(input: RegisterTenantInput) {
 
     const userId = authData.user.id
 
-    // Crear empresa con PLAN FREE
     const { data: company, error: compErr } = await admin
       .from('companies')
       .insert({
@@ -151,7 +281,6 @@ export async function registerNewTenantAction(input: RegisterTenantInput) {
       return { success: false, error: compErr.message }
     }
 
-    // Crear sucursal inicial
     const { data: store } = await admin
       .from('stores')
       .insert({
@@ -164,7 +293,6 @@ export async function registerNewTenantAction(input: RegisterTenantInput) {
       .select()
       .single()
 
-    // Crear o actualizar perfil
     await admin.from('profiles').upsert({
       id: userId,
       email,
@@ -174,7 +302,6 @@ export async function registerNewTenantAction(input: RegisterTenantInput) {
       default_company_id: company.id,
     })
 
-    // Vincular al usuario como dueño de la empresa
     await admin.from('user_company_access').insert({
       user_id: userId,
       company_id: company.id,
@@ -200,7 +327,7 @@ export async function registerNewTenantAction(input: RegisterTenantInput) {
   }
 }
 
-// 3. Cambiar de plan a una empresa
+// 4. Cambiar de plan a una empresa
 export async function updateCompanyPlanServerAction(companyId: string, planId: string) {
   try {
     const admin = getAdminClient()
@@ -209,5 +336,56 @@ export async function updateCompanyPlanServerAction(companyId: string, planId: s
     return { success: true }
   } catch (err: any) {
     return { success: false, error: err.message || 'Error al actualizar plan' }
+  }
+}
+
+// 5. Alternar estado (activo / suspendido) de una empresa
+export async function toggleCompanyStatusServerAction(companyId: string, nextStatus: 'active' | 'suspended') {
+  try {
+    const admin = getAdminClient()
+    const { error } = await admin.from('companies').update({ status: nextStatus }).eq('id', companyId)
+    if (error) return { success: false, error: error.message }
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Error al cambiar estado' }
+  }
+}
+
+// 6. Guardar configuración de módulos y límites de un Plan SaaS
+export interface SavePlanConfigInput {
+  planId: string
+  name?: string
+  priceMonthly?: number
+  maxProducts?: number
+  maxStores?: number
+  maxUsers?: number
+  features: Record<string, boolean>
+}
+
+export async function savePlanConfigAction(input: SavePlanConfigInput) {
+  try {
+    const admin = getAdminClient()
+    const { data, error } = await admin
+      .from('saas_plans')
+      .upsert({
+        id: input.planId,
+        name: input.name || input.planId.toUpperCase(),
+        price_monthly: input.priceMonthly ?? 0,
+        max_products: input.maxProducts ?? 25,
+        max_stores: input.maxStores ?? 1,
+        max_users: input.maxUsers ?? 1,
+        features: input.features,
+        active: true,
+      })
+      .select()
+      .single()
+
+    if (error) {
+      return { success: false, error: error.message }
+    }
+
+    return { success: true, plan: data }
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Error al guardar configuración del plan' }
   }
 }
