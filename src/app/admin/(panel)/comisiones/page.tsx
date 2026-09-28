@@ -1,0 +1,250 @@
+'use client'
+
+import { useState, useMemo } from 'react'
+import Link from 'next/link'
+import {
+  Award,
+  Users,
+  Calendar,
+  CheckCircle2,
+  DollarSign,
+  TrendingUp,
+  Sliders,
+  FileCheck,
+  Search,
+  Percent,
+} from 'lucide-react'
+import { useAdmin } from '@/components/admin/AdminContext'
+import { useLoad, rows } from '@/components/admin/hooks'
+import { money, todayStr } from '@/lib/format'
+
+interface EmployeeCommission {
+  userId: string
+  name: string
+  role: string
+  commissionPct: number
+  totalSales: number
+  salesCount: number
+  paid: boolean
+}
+
+export default function ComisionesPage() {
+  const { supabase, storeId, toast } = useAdmin()
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+  })
+
+  // Tasas de comisión personalizadas por vendedor
+  const [commissionRates, setCommissionRates] = useState<Record<string, number>>({})
+  const [paidStatus, setPaidStatus] = useState<Record<string, boolean>>({})
+
+  // Cargar perfiles de empleados
+  const profilesLoad = useLoad(async () => {
+    let q = supabase.from('profiles').select('id, full_name, email, role').eq('active', true)
+    return rows<{ id: string; full_name: string | null; email: string; role: string }>(q)
+  }, [])
+
+  // Cargar órdenes del mes
+  const ordersLoad = useLoad(async () => {
+    const [year, month] = selectedMonth.split('-').map(Number)
+    const startDate = new Date(year, month - 1, 1).toISOString()
+    const endDate = new Date(year, month, 0, 23, 59, 59, 999).toISOString()
+
+    let q = supabase
+      .from('orders')
+      .select('id, total, created_by, status, created_at')
+      .gte('created_at', startDate)
+      .lte('created_at', endDate)
+      .neq('status', 'cancelled')
+
+    if (storeId) q = q.eq('store_id', storeId)
+    return rows<{ id: string; total: number; created_by: string | null; status: string }>(q)
+  }, [selectedMonth, storeId])
+
+  const profiles = profilesLoad.data ?? []
+  const orders = ordersLoad.data ?? []
+
+  // Calcular comisiones agrupadas por empleado
+  const employeesData = useMemo(() => {
+    const map = new Map<string, { total: number; count: number }>()
+
+    orders.forEach((o) => {
+      const sellerId = o.created_by || 'store-generic'
+      const cur = map.get(sellerId) || { total: 0, count: 0 }
+      cur.total += Number(o.total || 0)
+      cur.count += 1
+      map.set(sellerId, cur)
+    })
+
+    const list: EmployeeCommission[] = profiles.map((p) => {
+      const sales = map.get(p.id) || { total: 0, count: 0 }
+      const defaultRate = p.role === 'admin' ? 2 : p.role === 'manager' ? 3 : 5
+      const pct = commissionRates[p.id] ?? defaultRate
+      const isPaid = Boolean(paidStatus[p.id])
+
+      return {
+        userId: p.id,
+        name: p.full_name || p.email.split('@')[0],
+        role: p.role,
+        commissionPct: pct,
+        totalSales: sales.total,
+        salesCount: sales.count,
+        paid: isPaid,
+      }
+    })
+
+    return list
+  }, [profiles, orders, commissionRates, paidStatus])
+
+  const totalCommissionsPool = employeesData.reduce(
+    (acc, emp) => acc + (emp.totalSales * emp.commissionPct) / 100,
+    0,
+  )
+  const totalSalesPool = employeesData.reduce((acc, emp) => acc + emp.totalSales, 0)
+
+  const handleTogglePaid = (userId: string, current: boolean) => {
+    setPaidStatus((prev) => ({ ...prev, [userId]: !current }))
+    toast(!current ? 'Comisión marcada como liquidada' : 'Comisión marcada como pendiente')
+  }
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6 pb-20 animate-fade-in">
+      {/* CABECERA */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-5">
+        <div>
+          <span className="text-xs font-mono font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+            <Award size={14} /> Equipo & Compensación
+          </span>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-sand-50 mt-1">
+            Comisiones de Empleados
+          </h1>
+          <p className="text-xs sm:text-sm text-sand-200/60 mt-1">
+            Cálculo automático de comisiones sobre ventas cerradas en mostrador y catálogo por colaborador.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.03] p-1.5 backdrop-blur-xl">
+          <Calendar size={15} className="text-emerald-400 ml-2" />
+          <input
+            type="month"
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            className="bg-transparent text-xs font-mono font-bold text-sand-50 outline-none cursor-pointer pr-2"
+          />
+        </div>
+      </div>
+
+      {/* TARJETAS RESUMEN DE COMISIONES */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4 backdrop-blur-xl">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-sand-200/50 block">
+            Ventas Totales del Personal
+          </span>
+          <p className="font-display text-2xl font-bold text-sand-50 mt-1 tabular-nums">
+            {money(totalSalesPool)}
+          </p>
+          <span className="text-[10px] text-sand-200/40">{orders.length} tickets cerrados</span>
+        </div>
+
+        <div className="rounded-3xl border border-emerald-500/30 bg-emerald-950/20 p-4 backdrop-blur-xl">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 block">
+            Fondo Total de Comisiones
+          </span>
+          <p className="font-display text-2xl font-bold text-emerald-200 mt-1 tabular-nums">
+            {money(totalCommissionsPool)}
+          </p>
+          <span className="text-[10px] text-emerald-400/80 font-mono">Liquidación del mes</span>
+        </div>
+
+        <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4 backdrop-blur-xl">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-sand-200/50 block">
+            Vendedores Activos
+          </span>
+          <p className="font-display text-2xl font-bold text-sand-50 mt-1 tabular-nums">
+            {employeesData.length}
+          </p>
+          <span className="text-[10px] text-sand-200/40">En plantilla comercial</span>
+        </div>
+      </div>
+
+      {/* TABLA DE VENDEDORES */}
+      <div className="overflow-x-auto rounded-3xl border border-white/10 bg-white/[0.02]">
+        <table className="w-full text-left text-xs">
+          <thead className="border-b border-white/10 bg-white/[0.03] text-sand-200/60">
+            <tr>
+              <th className="p-3.5">Colaborador / Vendedor</th>
+              <th className="p-3.5">Rol</th>
+              <th className="p-3.5">Ventas Cerradas</th>
+              <th className="p-3.5">% Comisión</th>
+              <th className="p-3.5">Total a Cobrar</th>
+              <th className="p-3.5">Estado</th>
+              <th className="p-3.5 text-right">Acción</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-white/5">
+            {employeesData.map((emp) => {
+              const commissionAmount = (emp.totalSales * emp.commissionPct) / 100
+
+              return (
+                <tr key={emp.userId} className="hover:bg-white/[0.02] transition">
+                  <td className="p-3.5 font-bold text-sand-50">{emp.name}</td>
+                  <td className="p-3.5 capitalize text-sand-200/60">{emp.role}</td>
+                  <td className="p-3.5">
+                    <span className="font-mono font-bold text-sand-100">{money(emp.totalSales)}</span>
+                    <span className="text-[10px] text-sand-200/40 block">({emp.salesCount} pedidos)</span>
+                  </td>
+                  <td className="p-3.5">
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        min="0"
+                        max="50"
+                        value={emp.commissionPct}
+                        onChange={(e) =>
+                          setCommissionRates((prev) => ({
+                            ...prev,
+                            [emp.userId]: Number(e.target.value) || 0,
+                          }))
+                        }
+                        className="w-12 rounded-lg border border-white/10 bg-black/40 px-1.5 py-1 text-center font-mono font-bold text-emerald-300 text-xs outline-none"
+                      />
+                      <span className="text-sand-200/50">%</span>
+                    </div>
+                  </td>
+                  <td className="p-3.5 font-mono font-extrabold text-emerald-300 text-sm">
+                    {money(commissionAmount)}
+                  </td>
+                  <td className="p-3.5">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        emp.paid
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                          : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                      }`}
+                    >
+                      {emp.paid ? '✓ Liquidado' : 'Pendiente'}
+                    </span>
+                  </td>
+                  <td className="p-3.5 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePaid(emp.userId, emp.paid)}
+                      className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition active:scale-95 ${
+                        emp.paid
+                          ? 'bg-white/[0.04] text-sand-200/60 hover:text-white'
+                          : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow'
+                      }`}
+                    >
+                      {emp.paid ? 'Desmarcar' : 'Liquidar pago'}
+                    </button>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
