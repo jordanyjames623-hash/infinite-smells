@@ -46,7 +46,7 @@ interface TodayOrder {
 }
 
 export default function DashboardHome() {
-  const { supabase, profile, company, stores, storeId, isManager, isAdmin, isSuperAdmin } = useAdmin()
+  const { supabase, company, stores, storeId, isManager, isAdmin, isSuperAdmin } = useAdmin()
   const [showHelp, setShowHelp] = useState(false)
 
   // Rol legible
@@ -56,7 +56,9 @@ export default function DashboardHome() {
     return 'Personal'
   }, [isSuperAdmin, isAdmin, isManager])
 
-  // Cargar datos del día de hoy y de ayer para la comparativa
+  const compId = company?.id
+
+  // Cargar datos del día de hoy y de ayer para la comparativa + Balance General
   const todayData = useLoad(async () => {
     const today = todayStr()
     const yesterday = daysAgoStr(1)
@@ -67,48 +69,64 @@ export default function DashboardHome() {
     const yesterdayStart = new Date(`${yesterday}T00:00:00`).toISOString()
     const yesterdayEnd = todayStart
 
-    // 1. Pedidos de hoy
+    // 1. Pedidos de hoy (de la tienda seleccionada o de la empresa)
     let qToday = supabase
       .from('orders')
-      .select('id, order_number, customer_name, total, status, created_at, source, store_id, notes')
+      .select('id, order_number, customer_name, total, status, created_at, source, store_id, notes, company_id')
       .gte('created_at', todayStart)
       .lt('created_at', todayEnd)
       .neq('status', 'cancelled')
       .order('created_at', { ascending: false })
 
     if (storeId) qToday = qToday.eq('store_id', storeId)
+    else if (compId) qToday = qToday.eq('company_id', compId)
 
     // 2. Pedidos de ayer
     let qYesterday = supabase
       .from('orders')
-      .select('id, total, status, created_at, store_id, notes')
+      .select('id, total, status, created_at, store_id, notes, company_id')
       .gte('created_at', yesterdayStart)
       .lt('created_at', yesterdayEnd)
       .neq('status', 'cancelled')
 
     if (storeId) qYesterday = qYesterday.eq('store_id', storeId)
+    else if (compId) qYesterday = qYesterday.eq('company_id', compId)
 
-    // 3. Gastos de hoy registrados en la tabla expenses o en orders
+    // 3. Gastos de hoy
     let qExpenses = supabase
       .from('expenses')
-      .select('id, amount, created_at, store_id')
+      .select('id, amount, created_at, store_id, company_id')
       .gte('created_at', todayStart)
       .lt('created_at', todayEnd)
 
     if (storeId) qExpenses = qExpenses.eq('store_id', storeId)
+    else if (compId) qExpenses = qExpenses.eq('company_id', compId)
 
-    const [todayOrders, yesterdayOrders, expensesResult] = await Promise.all([
+    // 4. BALANCE GENERAL ACUMULADO DEL NEGOCIO (Total ventas históricas - Total gastos)
+    let qAllOrders = supabase
+      .from('orders')
+      .select('id, total, notes')
+      .neq('status', 'cancelled')
+    if (compId) qAllOrders = qAllOrders.eq('company_id', compId)
+
+    let qAllExpenses = supabase
+      .from('expenses')
+      .select('id, amount')
+    if (compId) qAllExpenses = qAllExpenses.eq('company_id', compId)
+
+    const [todayOrders, yesterdayOrders, expensesResult, allOrdersRes, allExpensesRes] = await Promise.all([
       rows<TodayOrder>(qToday),
       rows<{ total: number; notes: string | null }>(qYesterday),
       rows<{ amount: number }>(qExpenses).catch(() => []),
+      rows<{ total: number; notes: string | null }>(qAllOrders).catch(() => []),
+      rows<{ amount: number }>(qAllExpenses).catch(() => []),
     ])
 
-    // Calcular ventas de hoy y gastos anotados en notas
+    // Calcular ventas de hoy y gastos de hoy
     let salesToday = 0
     let expensesToday = (expensesResult || []).reduce((acc, e) => acc + Number(e.amount || 0), 0)
 
     todayOrders.forEach((o) => {
-      // Si la orden fue una nota de gasto
       const expenseMatch = o.notes?.match(/\[GASTO:amount=([\d.]+):category=([^\]]+)\]/)
       if (expenseMatch) {
         expensesToday += Number(expenseMatch[1]) || 0
@@ -134,19 +152,34 @@ export default function DashboardHome() {
       pctVsYesterday = 100
     }
 
-    // Balance neto de hoy = Ventas - Gastos
-    const balanceToday = Math.max(0, salesToday - expensesToday)
+    // Calcular Balance Acumulado Real de la empresa (Ventas Totales - Gastos Totales)
+    let totalAllSales = 0
+    let totalAllExpenses = (allExpensesRes || []).reduce((acc, e) => acc + Number(e.amount || 0), 0)
+
+    ;(allOrdersRes || []).forEach((o) => {
+      const expenseMatch = o.notes?.match(/\[GASTO:amount=([\d.]+):category=([^\]]+)\]/)
+      if (expenseMatch) {
+        totalAllExpenses += Number(expenseMatch[1]) || 0
+      } else if (!o.notes?.includes('[COTIZACION:')) {
+        totalAllSales += Number(o.total || 0)
+      }
+    })
+
+    const cumulativeBalance = totalAllSales - totalAllExpenses
+    const balanceDisplay = cumulativeBalance !== 0 ? cumulativeBalance : (salesToday - expensesToday)
 
     return {
       salesToday,
       salesYesterday,
       pctVsYesterday,
       expensesToday,
-      balanceToday,
+      balanceDisplay,
       ordersToday: todayOrders,
       ordersCount: todayOrders.filter((o) => !o.notes?.includes('[GASTO:') && !o.notes?.includes('[COTIZACION:')).length,
+      totalOrdersAllTime: allOrdersRes?.length ?? 0,
+      totalSalesAllTime: totalAllSales,
     }
-  }, [storeId])
+  }, [storeId, compId])
 
   // Cargar pedidos recientes si hoy aún no hay suficientes
   const fallbackRecent = useLoad(async () => {
@@ -155,14 +188,15 @@ export default function DashboardHome() {
       .select('id, order_number, customer_name, total, status, created_at, source, store_id, notes')
       .order('created_at', { ascending: false })
       .limit(6)
-    if (storeId) q = q.eq('store_id', storeId)
+    if (compId) q = q.eq('company_id', compId)
+    else if (storeId) q = q.eq('store_id', storeId)
     return rows<TodayOrder>(q)
-  }, [storeId])
+  }, [storeId, compId])
 
   const tData = todayData.data
   const salesToday = tData?.salesToday ?? 0
   const expensesToday = tData?.expensesToday ?? 0
-  const balanceToday = tData ? tData.salesToday - tData.expensesToday : 0
+  const balanceDisplay = tData?.balanceDisplay ?? 0
   const pctVsYesterday = tData?.pctVsYesterday ?? 0
   const isUp = pctVsYesterday >= 0
 
@@ -210,17 +244,19 @@ export default function DashboardHome() {
         </button>
       </div>
 
-      {/* BLOQUE DE PRIMEROS PASOS */}
-      <FirstStepsCard hasProducts={(tData?.ordersCount ?? 0) > 0} hasSales={salesToday > 0} />
+      {/* BLOQUE DE PRIMEROS PASOS (Persistente con almacenamiento en localStorage) */}
+      <FirstStepsCard
+        hasProducts={(tData?.totalOrdersAllTime ?? 0) > 0}
+        hasSales={(tData?.totalSalesAllTime ?? 0) > 0 || salesToday > 0}
+        companyId={company?.id}
+      />
 
       {/* 2. TARJETA PRINCIPAL: "TU NEGOCIO HOY" */}
       <div className="relative isolate overflow-hidden rounded-[32px] border border-white/15 bg-gradient-to-b from-white/[0.09] via-white/[0.04] to-black/40 p-6 sm:p-8 backdrop-blur-2xl shadow-lift">
-        {/* Resplandor ambiental interno */}
         <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-emerald-500/10 blur-[80px]" />
         <div aria-hidden className="pointer-events-none absolute -left-16 -bottom-16 h-56 w-56 rounded-full bg-army-600/15 blur-[80px]" />
 
         <div className="relative z-10">
-          {/* Fila superior: Título y Comparativa vs ayer */}
           <div className="flex items-center justify-between">
             <span className="font-display text-base font-semibold tracking-wide text-sand-100 sm:text-lg">
               Tu negocio hoy
@@ -252,10 +288,10 @@ export default function DashboardHome() {
           <div className="mt-6 grid grid-cols-2 gap-4 border-t border-white/10 pt-5">
             <div>
               <p className="font-display text-2xl font-bold tracking-tight text-emerald-400 sm:text-3xl tabular-nums">
-                {todayData.loading ? '…' : money(balanceToday)}
+                {todayData.loading ? '…' : money(balanceDisplay)}
               </p>
               <p className="mt-1 text-xs font-semibold text-sand-200/60">
-                Balance
+                Balance Disponible
               </p>
             </div>
             <div>
@@ -268,7 +304,7 @@ export default function DashboardHome() {
             </div>
           </div>
 
-          {/* Botón de Acción Principal dentro de la tarjeta: Registrar Venta */}
+          {/* Botón de Acción Principal: Registrar Venta */}
           <Link
             href="/admin/venta"
             className="mt-6 flex w-full items-center justify-center gap-2.5 rounded-2xl bg-army-700 hover:bg-army-600 text-sand-50 font-bold py-3.5 px-4 shadow-lg border border-white/10 transition-all active:scale-[0.99] text-sm sm:text-base group"
@@ -290,9 +326,7 @@ export default function DashboardHome() {
           </Link>
         </div>
 
-        {/* Tarjetas de Acciones Rápidas */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {/* 1. Catálogo Virtual */}
           <Link
             href="/"
             target="_blank"
@@ -308,7 +342,6 @@ export default function DashboardHome() {
             <span className="text-[10px] text-sand-200/50 mt-0.5">Tienda web activa</span>
           </Link>
 
-          {/* 2. Deudas / Cuentas por Cobrar & Pagar */}
           <Link
             href="/admin/creditos"
             className="group relative flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03] p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-lift active:scale-95"
@@ -320,7 +353,6 @@ export default function DashboardHome() {
             <span className="text-[10px] text-sand-200/50 mt-0.5">Créditos y deudas</span>
           </Link>
 
-          {/* 3. Cotizaciones */}
           <Link
             href="/admin/cotizaciones"
             className="group relative flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03] p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-lift active:scale-95"
@@ -335,7 +367,6 @@ export default function DashboardHome() {
             <span className="text-[10px] text-sand-200/50 mt-0.5">Presupuestos sin stock</span>
           </Link>
 
-          {/* 4. Cartera (Dashboard anterior trasladado) */}
           <Link
             href="/admin/cartera"
             className="group relative flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03] p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-lift active:scale-95"
@@ -347,7 +378,6 @@ export default function DashboardHome() {
             <span className="text-[10px] text-sand-200/50 mt-0.5">Métricas & Filtros</span>
           </Link>
 
-          {/* 5. Inventario */}
           <Link
             href="/admin/inventario"
             className="group relative flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03] p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-lift active:scale-95"
@@ -359,7 +389,6 @@ export default function DashboardHome() {
             <span className="text-[10px] text-sand-200/50 mt-0.5">Stock de fragancias</span>
           </Link>
 
-          {/* 6. Caja & Turnos */}
           <Link
             href="/admin/caja"
             className="group relative flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03] p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-lift active:scale-95"
@@ -373,7 +402,7 @@ export default function DashboardHome() {
         </div>
       </div>
 
-      {/* 4. BANNER PROMO / HERRAMIENTA: "¡AGILIZA TUS VENTAS!" */}
+      {/* 4. BANNER PROMO: PUNTO DE VENTA INTEGRADO */}
       <div className="relative isolate overflow-hidden rounded-[32px] border border-emerald-500/30 bg-gradient-to-r from-emerald-950/70 via-army-900/60 to-black/60 p-6 sm:p-7 backdrop-blur-2xl shadow-lift">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
           <div className="space-y-2 max-w-md">
@@ -397,7 +426,6 @@ export default function DashboardHome() {
             </div>
           </div>
 
-          {/* Gráfico representativo estilo 3D phone */}
           <div className="flex justify-center sm:justify-end">
             <div className="relative flex h-28 w-28 items-center justify-center rounded-3xl bg-emerald-900/30 border border-emerald-500/40 p-4 shadow-lift">
               <Smartphone size={56} className="text-emerald-300" />
@@ -409,7 +437,7 @@ export default function DashboardHome() {
         </div>
       </div>
 
-      {/* 5. MOVIMIENTOS RECIENTES DEL DÍA */}
+      {/* 5. MOVIMIENTOS RECIENTES */}
       <div className="space-y-3 pt-2">
         <div className="flex items-center justify-between">
           <h3 className="font-display text-lg font-bold tracking-wide text-sand-50 sm:text-xl">
@@ -494,7 +522,7 @@ export default function DashboardHome() {
               </button>
             </div>
             <p className="text-xs text-sand-200/70 leading-relaxed">
-              Bienvenido al nuevo panel principal de <strong>Infinite Smells</strong>. Tu dashboard analítico completo con filtros por fecha, estado y empleado se encuentra ahora en la sección <strong className="text-sand-50">Cartera</strong>.
+              Bienvenido al panel principal de <strong>Infinite Smells</strong>. Tu dashboard analítico completo con filtros por fecha, estado y empleado se encuentra en la sección <strong className="text-sand-50">Cartera</strong>.
             </p>
             <div className="space-y-2 pt-2">
               <Link

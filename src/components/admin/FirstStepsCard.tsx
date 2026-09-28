@@ -1,17 +1,49 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { Sparkles, Package, Landmark, ShoppingCart, CheckCircle2, ChevronRight } from 'lucide-react'
+import { Sparkles, Package, Landmark, ShoppingCart, CheckCircle2, X } from 'lucide-react'
 
 export function FirstStepsCard({
   hasProducts = false,
   hasSales = false,
+  companyId,
 }: {
   hasProducts?: boolean
   hasSales?: boolean
+  companyId?: string | null
 }) {
-  const [closed, setClosed] = useState(false)
+  const [closed, setClosed] = useState(true)
+
+  useEffect(() => {
+    // Si ya no es un usuario nuevo (ya tiene productos registrados y ventas), no mostrar
+    if (hasProducts && hasSales) {
+      setClosed(true)
+      return
+    }
+
+    const storageKey = companyId
+      ? `infinite_onboarding_dismissed_${companyId}`
+      : 'infinite_onboarding_dismissed'
+
+    try {
+      const isDismissed = localStorage.getItem(storageKey) === 'true'
+      setClosed(isDismissed)
+    } catch {
+      setClosed(false)
+    }
+  }, [hasProducts, hasSales, companyId])
+
+  const handleDismiss = () => {
+    const storageKey = companyId
+      ? `infinite_onboarding_dismissed_${companyId}`
+      : 'infinite_onboarding_dismissed'
+    try {
+      localStorage.setItem(storageKey, 'true')
+    } catch {}
+    setClosed(true)
+  }
+
   if (closed) return null
 
   const completed = (hasProducts ? 1 : 0) + (hasSales ? 1 : 0)
@@ -33,10 +65,12 @@ export function FirstStepsCard({
           </span>
           <button
             type="button"
-            onClick={() => setClosed(true)}
-            className="text-xs text-sand-200/40 hover:text-sand-200 transition"
+            onClick={handleDismiss}
+            className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs text-sand-200/50 hover:bg-white/10 hover:text-sand-50 transition"
+            title="No volver a mostrar esta guía"
           >
-            Ocultar
+            <X size={12} />
+            <span>Ocultar</span>
           </button>
         </div>
       </div>

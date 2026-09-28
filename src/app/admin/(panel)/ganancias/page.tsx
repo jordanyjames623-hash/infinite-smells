@@ -15,11 +15,12 @@ import {
   Zap,
   Handshake,
   X,
+  TrendingDown,
 } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { money } from '@/lib/format'
 
-type PeriodPreset = 'daily' | 'weekly' | 'monthly' | 'yearly'
+type PeriodPreset = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'all'
 
 interface BreakdownItem {
   key: string
@@ -31,10 +32,12 @@ interface BreakdownItem {
 }
 
 export default function GananciaPage() {
-  const { supabase, storeId } = useAdmin()
+  const { supabase, storeId, companyId, company } = useAdmin()
   const [loading, setLoading] = useState(true)
   const [period, setPeriod] = useState<PeriodPreset>('daily')
   const [periodModalOpen, setPeriodModalOpen] = useState(false)
+
+  const activeCompanyId = companyId || company?.id
 
   const [startDate, setStartDate] = useState(() => {
     const d = new Date()
@@ -49,6 +52,12 @@ export default function GananciaPage() {
 
   const recentDays = useMemo(() => {
     const list = []
+    // Opción Todo el historial
+    list.push({
+      label: 'Todo el Historial',
+      date: '2024-01-01T00:00:00.000Z',
+      endDate: '2030-01-01T23:59:59.999Z',
+    })
     for (let i = 3; i >= 0; i--) {
       const d = new Date()
       d.setDate(d.getDate() - i)
@@ -56,8 +65,8 @@ export default function GananciaPage() {
       const monthShort = d.toLocaleString('es-DO', { month: 'short' }).replace('.', '')
       list.push({
         label: i === 0 ? `${dayNum} ${monthShort} (Hoy)` : `${dayNum} ${monthShort}`,
-        date: new Date(d.setHours(0, 0, 0, 0)).toISOString(),
-        endDate: new Date(d.setHours(23, 59, 59, 999)).toISOString(),
+        date: new Date(new Date(d).setHours(0, 0, 0, 0)).toISOString(),
+        endDate: new Date(new Date(d).setHours(23, 59, 59, 999)).toISOString(),
       })
     }
     return list
@@ -90,28 +99,42 @@ export default function GananciaPage() {
   const fetchData = useCallback(async () => {
     setLoading(true)
     try {
+      // 1. Consulta de Órdenes
       let q = supabase
         .from('orders')
-        .select('id, total, subtotal, payment_method, is_flash_sale, collaborator_id, created_at, order_items(quantity, unit_cost)')
+        .select('id, total, subtotal, payment_method, is_flash_sale, collaborator_id, created_at, store_id, notes, order_items(quantity, unit_cost)')
         .gte('created_at', startDate)
         .lte('created_at', endDate)
         .neq('status', 'cancelled')
         .neq('status', 'quote')
 
-      if (storeId) q = q.eq('store_id', storeId)
+      if (activeCompanyId) {
+        q = q.eq('company_id', activeCompanyId)
+      } else if (storeId) {
+        q = q.eq('store_id', storeId)
+      }
 
+      // 2. Consulta de Gastos (usando created_at)
       let eqQuery = supabase
         .from('expenses')
-        .select('amount')
-        .gte('date', startDate.split('T')[0])
-        .lte('date', endDate.split('T')[0])
+        .select('id, amount, payment_method, category, concept, created_at, store_id, company_id')
+        .gte('created_at', startDate)
+        .lte('created_at', endDate)
 
-      if (storeId) eqQuery = eqQuery.eq('store_id', storeId)
+      if (activeCompanyId) {
+        eqQuery = eqQuery.eq('company_id', activeCompanyId)
+      } else if (storeId) {
+        eqQuery = eqQuery.eq('store_id', storeId)
+      }
 
-      const [{ data: orders }, { data: expenses }] = await Promise.all([q, eqQuery])
+      const [{ data: orders }, { data: expenses }] = await Promise.all([
+        q,
+        eqQuery.catch(() => ({ data: [] })),
+      ])
 
       let vTotal = 0
       let cTotal = 0
+      let legacyExpensesTotal = 0
       const bMap = {
         cash: { amount: 0, cost: 0, count: 0 },
         card: { amount: 0, cost: 0, count: 0 },
@@ -121,6 +144,15 @@ export default function GananciaPage() {
       }
 
       ;(orders || []).forEach((ord: any) => {
+        // Detectar si fue un gasto registrado en notas
+        const expMatch = ord.notes?.match(/\[GASTO:amount=([\d.]+):category=([^\]]+)\]/)
+        if (expMatch) {
+          legacyExpensesTotal += Number(expMatch[1]) || 0
+          return
+        }
+
+        if (ord.notes?.includes('[COTIZACION:')) return
+
         const orderTotal = Number(ord.total || 0)
         vTotal += orderTotal
 
@@ -128,9 +160,18 @@ export default function GananciaPage() {
         ;(ord.order_items || []).forEach((it: any) => {
           orderCost += Number(it.quantity || 1) * Number(it.unit_cost || 0)
         })
+
+        // Si fue venta flash, extraer costo de inversión
+        const flashMatch = ord.notes?.match(/\[VENTA_FLASH:inv=([\d.]+):sale=([\d.]+):profit=([\d.]+)\]/)
+        if (flashMatch) {
+          orderCost = Number(flashMatch[1]) || 0
+        }
+
         cTotal += orderCost
 
-        if (ord.is_flash_sale) {
+        const pm = (ord.payment_method || '').toLowerCase()
+
+        if (ord.is_flash_sale || ord.notes?.includes('[VENTA_FLASH:')) {
           bMap.flash.amount += orderTotal
           bMap.flash.cost += orderCost
           bMap.flash.count += 1
@@ -138,11 +179,11 @@ export default function GananciaPage() {
           bMap.collaborators.amount += orderTotal
           bMap.collaborators.cost += orderCost
           bMap.collaborators.count += 1
-        } else if (ord.payment_method === 'card') {
+        } else if (pm === 'card' || pm === 'tarjeta') {
           bMap.card.amount += orderTotal
           bMap.card.cost += orderCost
           bMap.card.count += 1
-        } else if (ord.payment_method === 'transfer') {
+        } else if (pm === 'transfer' || pm === 'transferencia') {
           bMap.transfer.amount += orderTotal
           bMap.transfer.cost += orderCost
           bMap.transfer.count += 1
@@ -153,7 +194,8 @@ export default function GananciaPage() {
         }
       })
 
-      const eTotal = (expenses || []).reduce((acc: number, curr: any) => acc + Number(curr.amount || 0), 0)
+      const formalExpenses = (expenses || []).reduce((acc: number, curr: any) => acc + Number(curr.amount || 0), 0)
+      const eTotal = formalExpenses + legacyExpensesTotal
 
       setVentasTotal(vTotal)
       setCostoTotal(cTotal)
@@ -162,7 +204,7 @@ export default function GananciaPage() {
     } finally {
       setTimeout(() => setLoading(false), 200)
     }
-  }, [supabase, storeId, startDate, endDate])
+  }, [supabase, storeId, activeCompanyId, startDate, endDate])
 
   useEffect(() => {
     fetchData()
@@ -194,6 +236,9 @@ export default function GananciaPage() {
       const s = new Date(now.getFullYear(), 0, 1)
       setStartDate(s.toISOString())
       setEndDate(now.toISOString())
+    } else if (type === 'all') {
+      setStartDate('2024-01-01T00:00:00.000Z')
+      setEndDate('2030-01-01T23:59:59.999Z')
     }
   }
 
@@ -246,37 +291,6 @@ export default function GananciaPage() {
             <div className="h-7 w-32 rounded-lg bg-white/[0.08] animate-pulse" />
           </div>
         </div>
-
-        <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-xl space-y-3">
-          <div className="flex justify-between items-center">
-            <div className="h-5 w-24 rounded-md bg-white/[0.08] animate-pulse" />
-            <div className="h-4 w-4 rounded-full bg-white/[0.06] animate-pulse" />
-          </div>
-          <div className="h-3 w-full rounded bg-white/[0.04] animate-pulse" />
-          <div className="h-3 w-3/4 rounded bg-white/[0.04] animate-pulse" />
-        </div>
-
-        <div className="space-y-2.5">
-          {[1, 2, 3, 4, 5].map((i) => (
-            <div
-              key={i}
-              className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.03] p-4 backdrop-blur-xl"
-              style={{ animationDelay: `${i * 100}ms` }}
-            >
-              <div className="flex items-center gap-3">
-                <div className="h-8 w-8 rounded-xl bg-white/[0.06] animate-pulse" />
-                <div className="space-y-1.5">
-                  <div className="h-3.5 w-28 rounded bg-white/[0.08] animate-pulse" />
-                  <div className="h-2.5 w-16 rounded bg-white/[0.04] animate-pulse" />
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <div className="h-5 w-20 rounded bg-white/[0.08] animate-pulse" />
-                <div className="h-4 w-4 rounded bg-white/[0.04] animate-pulse" />
-              </div>
-            </div>
-          ))}
-        </div>
       </div>
     )
   }
@@ -298,6 +312,7 @@ export default function GananciaPage() {
         </div>
       </div>
 
+      {/* SELECTOR RÁPIDO DE FECHAS */}
       <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1 animate-fade-in">
         <div className="flex items-center gap-1.5">
           {recentDays.map((d) => {
@@ -309,7 +324,7 @@ export default function GananciaPage() {
                 onClick={() => {
                   setStartDate(d.date)
                   setEndDate(d.endDate)
-                  setPeriod('daily')
+                  setPeriod(d.label.includes('Historial') ? 'all' : 'daily')
                 }}
                 className={`rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition-all duration-200 ${
                   isSelected
@@ -409,7 +424,7 @@ export default function GananciaPage() {
         )}
       </div>
 
-      {/* 3. Desglose con Venta Flash y Colaboradores */}
+      {/* 3. Desglose por Formas de Pago */}
       <div className="animate-fade-up [animation-delay:200ms] space-y-2.5">
         {channels.map(({ key, label, icon: Icon, amount, cost, count }) => {
           const isOpen = Boolean(openSections[key])
@@ -489,24 +504,31 @@ export default function GananciaPage() {
             <div className="divide-y divide-white/[0.06] text-sm">
               <button
                 type="button"
+                onClick={() => selectPreset('all')}
+                className="flex w-full py-3.5 hover:text-emerald-300 active:translate-x-1 transition text-left font-semibold text-emerald-400"
+              >
+                Todo el Historial
+              </button>
+              <button
+                type="button"
                 onClick={() => selectPreset('daily')}
                 className="flex w-full py-3.5 hover:text-emerald-300 active:translate-x-1 transition text-left"
               >
-                Diario
+                Diario (Hoy)
               </button>
               <button
                 type="button"
                 onClick={() => selectPreset('weekly')}
                 className="flex w-full py-3.5 hover:text-emerald-300 active:translate-x-1 transition text-left"
               >
-                Semanal
+                Semanal (Últimos 7 días)
               </button>
               <button
                 type="button"
                 onClick={() => selectPreset('monthly')}
                 className="flex w-full py-3.5 hover:text-emerald-300 active:translate-x-1 transition text-left"
               >
-                Mensual
+                Mensual (Este mes)
               </button>
               <button
                 type="button"
