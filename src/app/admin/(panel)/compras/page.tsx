@@ -5,17 +5,23 @@ import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, LiquidCard, Loading, Modal, PageTitle, Stat, td, th } from '@/components/admin/ui'
 import { rows, run, useLoad } from '@/components/admin/hooks'
 import { money } from '@/lib/format'
-import { CheckCircle2, Clock, PackageCheck, Plus, Search, Truck, Users } from 'lucide-react'
+import { CheckCircle2, Clock, PackageCheck, Plus, Search, Truck, Users, AlertCircle } from 'lucide-react'
 import type { PurchaseOrder, Supplier } from '@/lib/types'
-import { createSupplierAction, createPurchaseOrderAction, receivePurchaseOrderAction } from '@/actions/purchases'
+import {
+  createSupplierAction,
+  createPurchaseOrderAction,
+  receivePurchaseOrderAction,
+  fetchPurchasesDataAction,
+} from '@/actions/purchases'
 
 export default function ComprasPage() {
   const { supabase, companyId, storeId, stores, toast } = useAdmin()
   const [tab, setTab] = useState<'orders' | 'suppliers'>('orders')
   const [search, setSearch] = useState('')
 
-  // Modales
+  // Modales y estados de guardado
   const [modalSupplier, setModalSupplier] = useState(false)
+  const [isSavingSupplier, setIsSavingSupplier] = useState(false)
   const [supplierForm, setSupplierForm] = useState({
     name: '',
     rnc: '',
@@ -23,9 +29,11 @@ export default function ComprasPage() {
     phone: '',
     email: '',
     address: '',
+    notes: '',
   })
 
   const [modalOrder, setModalOrder] = useState(false)
+  const [isSavingOrder, setIsSavingOrder] = useState(false)
   const [orderForm, setOrderForm] = useState({
     supplier_id: '',
     store_id: storeId || '',
@@ -33,8 +41,14 @@ export default function ComprasPage() {
     notes: '',
   })
 
-  // Carga de datos
+  // Carga de datos con acción en servidor para evitar bloqueos de RLS
   const data = useLoad(async () => {
+    const res = await fetchPurchasesDataAction({ companyId })
+    if (res.success) {
+      return { suppliers: res.suppliers as Supplier[], orders: res.orders as PurchaseOrder[] }
+    }
+
+    // Fallback a cliente
     const suppliers = await rows<Supplier>(
       supabase.from('suppliers').select('*').order('name'),
     )
@@ -42,7 +56,6 @@ export default function ComprasPage() {
       supabase
         .from('purchase_orders')
         .select('*, supplier:suppliers(name)')
-        .eq('company_id', companyId)
         .order('created_at', { ascending: false }),
     )
     return { suppliers, orders }
@@ -60,6 +73,7 @@ export default function ComprasPage() {
     e.preventDefault()
     if (!supplierForm.name.trim()) return toast('El nombre del proveedor es obligatorio', 'err')
 
+    setIsSavingSupplier(true)
     try {
       const res = await createSupplierAction({
         companyId,
@@ -69,16 +83,21 @@ export default function ComprasPage() {
         phone: supplierForm.phone.trim() || null,
         email: supplierForm.email.trim() || null,
         address: supplierForm.address.trim() || null,
+        notes: supplierForm.notes.trim() || null,
       })
+
       if (!res.success) {
         return toast(res.error || 'Error al guardar proveedor', 'err')
       }
+
       toast('Proveedor registrado con éxito')
       setModalSupplier(false)
-      setSupplierForm({ name: '', rnc: '', contact_name: '', phone: '', email: '', address: '' })
+      setSupplierForm({ name: '', rnc: '', contact_name: '', phone: '', email: '', address: '', notes: '' })
       data.reload()
     } catch (e: any) {
       toast(e?.message || 'Error al guardar proveedor', 'err')
+    } finally {
+      setIsSavingSupplier(false)
     }
   }
 
@@ -89,6 +108,7 @@ export default function ComprasPage() {
     const tot = Number(orderForm.total) || 0
     if (tot <= 0) return toast('El total estimado debe ser mayor a 0', 'err')
 
+    setIsSavingOrder(true)
     try {
       const res = await createPurchaseOrderAction({
         companyId,
@@ -97,15 +117,19 @@ export default function ComprasPage() {
         total: tot,
         notes: orderForm.notes.trim() || null,
       })
+
       if (!res.success) {
         return toast(res.error || 'Error al emitir orden de compra', 'err')
       }
-      toast('Orden de compra emitida')
+
+      toast('Orden de compra emitida y registrada exitosamente')
       setModalOrder(false)
       setOrderForm({ supplier_id: '', store_id: '', total: '', notes: '' })
       data.reload()
     } catch (e: any) {
       toast(e?.message || 'Error al emitir orden de compra', 'err')
+    } finally {
+      setIsSavingOrder(false)
     }
   }
 
@@ -139,25 +163,30 @@ export default function ComprasPage() {
   )
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 animate-fade-in">
       <PageTitle
         title="Compras & Proveedores"
         sub="Cadena de suministro, órdenes de compra, control de costos y recepción de mercancía"
         actions={
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2.5">
+            {/* BOTÓN PROVEEDOR EN AMARILLO CON EL MISMO ESTILO QUE LA ORDEN */}
             <button
               type="button"
               onClick={() => setModalSupplier(true)}
-              className="rounded-full border border-white/15 bg-white/[0.04] px-4 py-2 text-xs font-semibold text-sand-200 hover:bg-white/10 transition"
+              className="inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold tracking-wide border border-amber-400/50 bg-gradient-to-r from-amber-500/25 to-amber-600/15 text-amber-200 hover:from-amber-500/35 hover:to-amber-600/25 hover:border-amber-400/70 shadow-[0_4px_16px_rgba(217,119,6,0.25)] transition duration-200 active:scale-95 cursor-pointer"
             >
-              <Plus size={14} className="inline mr-1" /> Nuevo Proveedor
+              <Plus size={14} className="text-amber-300" />
+              <span>Nuevo Proveedor</span>
             </button>
+
+            {/* BOTÓN ORDEN DE COMPRA EN VERDE COMO LOS DEMÁS */}
             <button
               type="button"
               onClick={() => setModalOrder(true)}
-              className="btn-primary flex items-center gap-1.5"
+              className="btn-primary btn-sm inline-flex items-center gap-1.5 shadow-lift"
             >
-              <Truck size={15} /> Nueva Orden de Compra
+              <Truck size={14} />
+              <span>Nueva Orden de Compra</span>
             </button>
           </div>
         }
@@ -226,7 +255,7 @@ export default function ComprasPage() {
                 {filteredOrders.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-12 text-center text-sm text-sand-200/40">
-                      No hay órdenes de compra registradas.
+                      No hay órdenes de compra registradas. Haz clic en "Nueva Orden de Compra" para registrar una.
                     </td>
                   </tr>
                 ) : (
@@ -234,7 +263,7 @@ export default function ComprasPage() {
                     <tr key={o.id} className="hover:bg-white/[0.02] transition">
                       <td className={`${td} font-mono font-bold text-sand-50`}>#{o.order_number}</td>
                       <td className={td}>
-                        <p className="font-semibold text-sand-50">{o.supplier?.name || 'Proveedor General'}</p>
+                        <p className="font-semibold text-sand-50">{o.supplier?.name || 'Compra Directa / Proveedor General'}</p>
                         {o.notes && <p className="text-xs text-sand-200/50 truncate max-w-xs">{o.notes}</p>}
                       </td>
                       <td className={`${td} text-xs text-sand-200/60`}>
@@ -259,7 +288,7 @@ export default function ComprasPage() {
                           <button
                             type="button"
                             onClick={() => handleReceiveOrder(o)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20 transition"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20 transition cursor-pointer"
                           >
                             <PackageCheck size={13} /> Recibir mercancía
                           </button>
@@ -279,7 +308,7 @@ export default function ComprasPage() {
               <thead>
                 <tr className="border-b border-white/[0.08]">
                   <th className={th}>PROVEEDOR</th>
-                  <th className={th}>RNC</th>
+                  <th className={th}>RNC / IDENTIFICACIÓN</th>
                   <th className={th}>CONTACTO</th>
                   <th className={th}>TELÉFONO</th>
                   <th className={th}>CORREO</th>
@@ -289,13 +318,16 @@ export default function ComprasPage() {
                 {filteredSuppliers.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-12 text-center text-sm text-sand-200/40">
-                      No hay proveedores registrados en el directorio.
+                      No hay proveedores registrados en el directorio. Haz clic en "Nuevo Proveedor" para dar de alta uno.
                     </td>
                   </tr>
                 ) : (
                   filteredSuppliers.map((s) => (
                     <tr key={s.id} className="hover:bg-white/[0.02] transition">
-                      <td className={`${td} font-semibold text-sand-50`}>{s.name}</td>
+                      <td className={`${td} font-semibold text-sand-50`}>
+                        {s.name}
+                        {s.notes && <p className="text-[11px] text-sand-200/40 font-normal">{s.notes}</p>}
+                      </td>
                       <td className={`${td} font-mono text-xs text-sand-200/70`}>{s.rnc || '—'}</td>
                       <td className={td}>{s.contact_name || '—'}</td>
                       <td className={td}>{s.phone || '—'}</td>
@@ -312,7 +344,7 @@ export default function ComprasPage() {
       {/* Modal Nuevo Proveedor */}
       {modalSupplier && (
         <Modal
-          title="Registrar Nuevo Proveedor"
+          title="Registrar Nuevo Proveedor (Suplidor)"
           onClose={() => setModalSupplier(false)}
           footer={
             <div className="flex gap-2">
@@ -325,10 +357,11 @@ export default function ComprasPage() {
               </button>
               <button
                 type="button"
+                disabled={isSavingSupplier}
                 onClick={handleSaveSupplier}
-                className="btn-primary !px-5 !py-2 text-xs"
+                className="inline-flex items-center justify-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold tracking-wide border border-amber-400/50 bg-gradient-to-r from-amber-500/35 to-amber-600/25 text-amber-100 hover:from-amber-500/45 hover:to-amber-600/35 shadow-md active:scale-95 disabled:opacity-50"
               >
-                Guardar Proveedor
+                {isSavingSupplier ? 'Guardando...' : 'Guardar Proveedor'}
               </button>
             </div>
           }
@@ -340,7 +373,7 @@ export default function ComprasPage() {
                 required
                 value={supplierForm.name}
                 onChange={(e) => setSupplierForm({ ...supplierForm, name: e.target.value })}
-                placeholder="Ej: Distribuidora Aromas del Caribe"
+                placeholder="Ej: Distribuidora Aromas del Caribe SRL"
                 className="field !border-white/10 !bg-white/5 !text-sand-50 placeholder:text-sand-200/30"
               />
             </Field>
@@ -393,6 +426,15 @@ export default function ComprasPage() {
                 className="field !border-white/10 !bg-white/5 !text-sand-50 placeholder:text-sand-200/30"
               />
             </Field>
+            <Field label="Observaciones o Condiciones Comerciales">
+              <input
+                type="text"
+                value={supplierForm.notes}
+                onChange={(e) => setSupplierForm({ ...supplierForm, notes: e.target.value })}
+                placeholder="Ej: Descuento 5% pronto pago, entrega en 48 horas..."
+                className="field !border-white/10 !bg-white/5 !text-sand-50 placeholder:text-sand-200/30"
+              />
+            </Field>
           </form>
         </Modal>
       )}
@@ -413,23 +455,24 @@ export default function ComprasPage() {
               </button>
               <button
                 type="button"
+                disabled={isSavingOrder}
                 onClick={handleCreateOrder}
-                className="btn-primary !px-5 !py-2 text-xs"
+                className="btn-primary !px-5 !py-2 text-xs disabled:opacity-50"
               >
-                Emitir Orden
+                {isSavingOrder ? 'Emitiendo...' : 'Emitir Orden'}
               </button>
             </div>
           }
         >
           <form onSubmit={handleCreateOrder} className="space-y-4">
-            <Field label="Proveedor">
+            <Field label="Proveedor (Suplidor)">
               <select
                 value={orderForm.supplier_id}
                 onChange={(e) => setOrderForm({ ...orderForm, supplier_id: e.target.value })}
                 className="field !border-white/10 !bg-white/5 !text-sand-50"
               >
                 <option value="" className="bg-army-950 text-white">
-                  Seleccionar proveedor...
+                  {suppliers.length === 0 ? 'Sin proveedor asignado (Compra directa)' : 'Seleccionar proveedor (opcional)...'}
                 </option>
                 {suppliers.map((s) => (
                   <option key={s.id} value={s.id} className="bg-army-950 text-white">
@@ -437,6 +480,11 @@ export default function ComprasPage() {
                   </option>
                 ))}
               </select>
+              {suppliers.length === 0 && (
+                <p className="mt-1 text-[11px] text-amber-300/80">
+                  Tip: Puedes crear un proveedor con el botón amarillo "+ Nuevo Proveedor".
+                </p>
+              )}
             </Field>
 
             <Field label="Sucursal de Destino / Almacén">
@@ -470,7 +518,7 @@ export default function ComprasPage() {
                 rows={2}
                 value={orderForm.notes}
                 onChange={(e) => setOrderForm({ ...orderForm, notes: e.target.value })}
-                placeholder="Detalle de fragancias o condición comercial..."
+                placeholder="Detalle de fragancias, número de factura o condición comercial..."
                 className="field !border-white/10 !bg-white/5 !text-sand-50"
               />
             </Field>
