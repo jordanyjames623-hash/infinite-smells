@@ -132,6 +132,12 @@ export default function DecantsPage() {
     const product = products.find((p) => p.id === selectedProductId)
     if (!product) return toast('Selecciona un perfume del catálogo', 'err')
 
+    // VALIDACIÓN ESTRICTA: No permitir abrir frasco si no hay stock disponible
+    const availableStock = Math.max(Number(product.stock || 0), Number(product.globalStock || 0))
+    if (availableStock <= 0) {
+      return toast(`Stock insuficiente: No hay unidades de "${product.name}" en el catálogo para abrir y descontar.`, 'err')
+    }
+
     const cost = Number(customCost) || product.cost || 2000
     const p5 = Number(price5ml) || 450
     const p10 = Number(price10ml) || 850
@@ -227,7 +233,6 @@ export default function DecantsPage() {
 
   // Descontar manualmente 1 frasco de inventario para frascos ya abiertos
   const handleDiscountExistingBottle = async (b: MotherBottle) => {
-    if (!window.confirm('¿Confirmas descontar 1 unidad física de "' + b.name + '" del inventario de la tienda?')) return
     try {
       let clientDeducted = false
       let usedStoreId = storeId
@@ -236,15 +241,20 @@ export default function DecantsPage() {
         .from('inventory')
         .select('id, store_id, quantity')
         .eq('product_id', b.productId)
+        .gt('quantity', 0)
         .order('quantity', { ascending: false })
         .limit(1)
 
-      if (invRows && invRows.length > 0) {
-        usedStoreId = invRows[0].store_id
-        const nextQty = Math.max(0, Number(invRows[0].quantity || 0) - 1)
-        await supabase.from('inventory').update({ quantity: nextQty }).eq('id', invRows[0].id)
-        clientDeducted = true
+      if (!invRows || invRows.length === 0 || Number(invRows[0].quantity || 0) <= 0) {
+        return toast('Stock insuficiente: No hay unidades de "' + b.name + '" en inventario para descontar.', 'err')
       }
+
+      if (!window.confirm('¿Confirmas descontar 1 unidad física de "' + b.name + '" del inventario de la tienda?')) return
+
+      usedStoreId = invRows[0].store_id
+      const nextQty = Math.max(0, Number(invRows[0].quantity || 0) - 1)
+      await supabase.from('inventory').update({ quantity: nextQty }).eq('id', invRows[0].id)
+      clientDeducted = true
 
       const res = await openMotherBottleAction({
         storeId: usedStoreId || storeId,
@@ -544,7 +554,7 @@ export default function DecantsPage() {
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-sand-200/70 block">Selecciona el perfume del inventario</label>
                   <span className="text-[10px] text-emerald-400 font-mono">
-                    {products.filter((p) => (p.stock || 0) > 0).length} disponibles con stock
+                    {products.filter((p) => (p.stock || 0) > 0 || (p.globalStock || 0) > 0).length} disponibles con stock
                   </span>
                 </div>
                 <select
@@ -556,56 +566,81 @@ export default function DecantsPage() {
                   <option value="" className="bg-[#07130b]">-- Elegir perfume disponible --</option>
                   {products.map((p) => {
                     const hasStock = (p.stock || 0) > 0
+                    const hasGlobal = (p.globalStock || 0) > 0
                     const stockLabel = hasStock
                       ? `Stock: ${p.stock} uds`
-                      : (p.globalStock ?? 0) > 0
-                      ? `0 uds aquí (${p.globalStock} en otra sucursal)`
-                      : 'Sin stock (0 uds)'
+                      : hasGlobal
+                      ? `${p.globalStock} uds en otra sucursal`
+                      : 'Sin stock (0 uds) - Insuficiente'
                     return (
-                      <option key={p.id} value={p.id} className="bg-[#07130b]">
-                        {hasStock ? '🟢' : '⚪'} {p.name} ({p.brand}) · {stockLabel}
+                      <option
+                        key={p.id}
+                        value={p.id}
+                        className={!hasStock && !hasGlobal ? 'bg-[#180a0a] text-rose-300/60' : 'bg-[#07130b]'}
+                      >
+                        {hasStock ? '🟢' : hasGlobal ? '🟡' : '🔴'} {p.name} ({p.brand}) · {stockLabel}
                       </option>
                     )
                   })}
                 </select>
 
-                {selectedProduct && (
-                  <div
-                    className={`mt-2 rounded-2xl border p-3 text-[11px] leading-relaxed animate-fade-in ${
-                      (selectedProduct.stock || 0) > 0
-                        ? 'border-emerald-500/30 bg-emerald-950/25 text-emerald-200'
-                        : 'border-amber-500/30 bg-amber-950/25 text-amber-200'
-                    }`}
-                  >
-                    {(selectedProduct.stock || 0) > 0 ? (
+                {selectedProduct && (() => {
+                  const hasLocalStock = (selectedProduct.stock || 0) > 0
+                  const hasGlobalStock = (selectedProduct.globalStock || 0) > 0
+                  const canDiscount = hasLocalStock || hasGlobalStock
+
+                  if (hasLocalStock) {
+                    return (
+                      <div className="mt-2 rounded-2xl border border-emerald-500/30 bg-emerald-950/25 p-3 text-[11px] leading-relaxed animate-fade-in text-emerald-200">
+                        <div className="flex items-center gap-2">
+                          <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
+                          <div>
+                            <span className="font-bold text-emerald-300">
+                              Inventario vinculado: {selectedProduct.stock} {selectedProduct.stock === 1 ? 'unidad disponible' : 'unidades disponibles'}
+                            </span>
+                            <p className="text-[10px] text-emerald-400/80 mt-0.5">
+                              Al confirmar, se descontará automáticamente 1 unidad del stock de la tienda.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  }
+
+                  if (hasGlobalStock) {
+                    return (
+                      <div className="mt-2 rounded-2xl border border-amber-500/30 bg-amber-950/25 p-3 text-[11px] leading-relaxed animate-fade-in text-amber-200">
+                        <div className="flex items-center gap-2">
+                          <AlertTriangle size={16} className="text-amber-400 shrink-0" />
+                          <div>
+                            <span className="font-bold text-amber-300">
+                              Stock en otra sucursal: {selectedProduct.globalStock} {selectedProduct.globalStock === 1 ? 'unidad disponible' : 'unidades disponibles'}
+                            </span>
+                            <p className="text-[10px] text-amber-300/80 mt-0.5">
+                              Esta sucursal tiene 0 uds. Al confirmar, se descontará 1 unidad de la sucursal física con existencias.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  }
+
+                  return (
+                    <div className="mt-2 rounded-2xl border border-rose-500/40 bg-rose-950/30 p-3 text-[11px] leading-relaxed animate-fade-in text-rose-200">
                       <div className="flex items-center gap-2">
-                        <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
+                        <AlertTriangle size={16} className="text-rose-400 shrink-0" />
                         <div>
-                          <span className="font-bold text-emerald-300">
-                            Inventario vinculado: {selectedProduct.stock} {selectedProduct.stock === 1 ? 'unidad disponible' : 'unidades disponibles'}
+                          <span className="font-bold text-rose-300">
+                            Stock Insuficiente en Catálogo (0 unidades)
                           </span>
-                          <p className="text-[10px] text-emerald-400/80 mt-0.5">
-                            Al confirmar, se descontará automáticamente 1 unidad de tu stock general.
+                          <p className="text-[10px] text-rose-300/70 mt-0.5">
+                            No es posible abrir este perfume para decantar porque no hay frascos en inventario para descontar. Debes registrar existencias en Inventario primero.
                           </p>
                         </div>
                       </div>
-                    ) : (
-                      <div className="flex items-center gap-2">
-                        <AlertTriangle size={16} className="text-amber-400 shrink-0" />
-                        <div>
-                          <span className="font-bold text-amber-300">
-                            Sin existencias registradas en esta sucursal (0 uds)
-                          </span>
-                          <p className="text-[10px] text-sand-200/60 mt-0.5">
-                            {(selectedProduct.globalStock ?? 0) > 0
-                              ? `Hay ${selectedProduct.globalStock} uds en otra sucursal. Puedes abrir el frasco igualmente si lo tienes físicamente.`
-                              : 'Puedes registrarlo en Decants si tienes la botella física en mostrador.'}
-                          </p>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
+                    </div>
+                  )
+                })()}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -658,21 +693,38 @@ export default function DecantsPage() {
                 </div>
               </div>
 
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="w-1/2 rounded-xl py-2.5 font-semibold text-sand-200 hover:bg-white/10"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="w-1/2 rounded-xl bg-emerald-600 hover:bg-emerald-500 py-2.5 font-bold text-white shadow active:scale-95"
-                >
-                  {selectedProduct && (selectedProduct.stock || 0) > 0 ? 'Abrir y Descontar (1 ud)' : 'Abrir Frasco Madre'}
-                </button>
-              </div>
+              {(() => {
+                const hasLocalStock = (selectedProduct?.stock || 0) > 0
+                const hasGlobalStock = (selectedProduct?.globalStock || 0) > 0
+                const canDiscount = Boolean(selectedProduct && (hasLocalStock || hasGlobalStock))
+
+                return (
+                  <div className="flex gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddModal(false)}
+                      className="w-1/2 rounded-xl py-2.5 font-semibold text-sand-200 hover:bg-white/10"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={!canDiscount}
+                      className={`w-1/2 rounded-xl py-2.5 font-bold text-xs shadow transition active:scale-95 ${
+                        !canDiscount
+                          ? 'bg-rose-950/40 border border-rose-500/30 text-rose-300/60 cursor-not-allowed opacity-60'
+                          : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                      }`}
+                    >
+                      {!selectedProduct
+                        ? 'Selecciona perfume'
+                        : !canDiscount
+                        ? 'Stock Insuficiente (0 uds)'
+                        : 'Abrir y Descontar (1 ud)'}
+                    </button>
+                  </div>
+                )
+              })()}
             </form>
           </div>
         </div>
