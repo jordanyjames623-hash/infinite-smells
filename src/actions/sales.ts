@@ -745,3 +745,94 @@ export async function createQuotationOrder(params: QuotationInput) {
     return { success: false, error: err?.message || 'Error inesperado al crear cotización' }
   }
 }
+
+export interface FinancialOverviewParams {
+  companyId?: string | null
+  storeId?: string | null
+  startDate?: string | null
+  endDate?: string | null
+}
+
+/**
+ * Consulta de datos financieros en el servidor con cliente administrativo.
+ * Se salta el RLS de Supabase garantizando que los gastos y órdenes siempre se muestren.
+ */
+export async function fetchFinancialOverviewAction(params?: FinancialOverviewParams) {
+  try {
+    const admin = getAdminClient()
+
+    // 1. Órdenes
+    let qOrders = admin
+      .from('orders')
+      .select('id, order_number, total, subtotal, created_at, source, status, notes, payment_method, customer_name, store_id, company_id')
+      .neq('status', 'cancelled')
+      .order('created_at', { ascending: false })
+
+    if (params?.startDate) qOrders = qOrders.gte('created_at', params.startDate)
+    if (params?.endDate) qOrders = qOrders.lte('created_at', params.endDate)
+    if (params?.storeId) qOrders = qOrders.eq('store_id', params.storeId)
+    if (params?.companyId) qOrders = qOrders.or(`company_id.eq.${params.companyId},company_id.is.null`)
+
+    // 2. Gastos
+    let qExpenses = admin
+      .from('expenses')
+      .select('*')
+      .order('created_at', { ascending: false })
+
+    if (params?.startDate) qExpenses = qExpenses.gte('created_at', params.startDate)
+    if (params?.endDate) qExpenses = qExpenses.lte('created_at', params.endDate)
+    if (params?.storeId) qExpenses = qExpenses.eq('store_id', params.storeId)
+    if (params?.companyId) qExpenses = qExpenses.or(`company_id.eq.${params.companyId},company_id.is.null`)
+
+    // 3. Colaboradores
+    let qCollabs = admin.from('collaborator_sales').select('id, total_amount, total_commission, created_at')
+    if (params?.startDate) qCollabs = qCollabs.gte('created_at', params.startDate)
+    if (params?.endDate) qCollabs = qCollabs.lte('created_at', params.endDate)
+
+    const [ordersRes, expensesRes, collabsRes] = await Promise.all([qOrders, qExpenses, qCollabs])
+
+    const rawOrders = (ordersRes.data || []) as any[]
+    const expensesDb = (expensesRes.data || []) as any[]
+    const collabSales = (collabsRes.data || []) as any[]
+
+    // Extraer gastos legados si quedaron en notes de órdenes previas
+    const legacyExpenses: typeof expensesDb = []
+    rawOrders.forEach((o) => {
+      const match = o.notes?.match(/\[GASTO:amount=([\d.]+):category=([^\]]+)\]/)
+      if (match) {
+        legacyExpenses.push({
+          id: o.id,
+          amount: Number(match[1]) || 0,
+          category: match[2] || 'General',
+          concept: o.customer_name || 'Gasto General',
+          created_at: o.created_at,
+          payment_method: o.payment_method,
+          beneficiary: null,
+          reference: null,
+          notes: o.notes,
+          store_id: o.store_id,
+        })
+      }
+    })
+
+    const allOrders = rawOrders.filter((o) => !o.notes?.includes('[GASTO:') && !o.notes?.includes('[COTIZACION:'))
+    const allExpenses = [...expensesDb, ...legacyExpenses]
+
+    return {
+      success: true,
+      orders: allOrders,
+      expenses: allExpenses,
+      collabSales: collabSales,
+    }
+  } catch (err: any) {
+    console.error('Error en fetchFinancialOverviewAction:', err)
+    return {
+      success: false,
+      error: err?.message || 'Error al obtener datos financieros',
+      orders: [],
+      expenses: [],
+      collabSales: [],
+    }
+  }
+}
+

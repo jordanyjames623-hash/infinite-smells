@@ -204,12 +204,12 @@ export default function DatosImportExportPage() {
   // 4. Exportar Gastos
   const handleExportExpenses = async () => {
     try {
-      const { data, error } = await supabase.from('expenses').select('*').order('date', { ascending: false })
+      const { data, error } = await supabase.from('expenses').select('*').order('created_at', { ascending: false })
       if (error) throw error
       if (!data || data.length === 0) return toast('No hay gastos registrados', 'err')
 
       const headers = ['Fecha', 'Categoría', 'Monto (RD$)', 'Descripción']
-      const rows = data.map((ex: any) => [ex.date || '', ex.category || 'General', ex.amount || 0, ex.notes || ''])
+      const rows = data.map((ex: any) => [ex.created_at?.split('T')[0] || '', ex.category || 'General', ex.amount || 0, ex.concept || ex.notes || ''])
       exportToCSV('Reporte_Gastos', headers, rows)
     } catch (e: any) {
       toast(e.message || 'Error al exportar gastos', 'err')

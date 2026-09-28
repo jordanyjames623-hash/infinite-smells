@@ -131,7 +131,15 @@ export default function DashboardHome() {
       if (expenseMatch) {
         expensesToday += Number(expenseMatch[1]) || 0
       } else if (!o.notes?.includes('[COTIZACION:')) {
-        salesToday += Number(o.total || 0)
+        const isFlash = o.notes?.includes('[VENTA_FLASH:')
+        const flashMatch = o.notes?.match(/\[VENTA_FLASH:inv=([\d.]+):sale=([\d.]+):profit=([\d.]+)/)
+        if (isFlash) {
+          const inv = flashMatch ? Number(flashMatch[1]) || 0 : 0
+          const sale = flashMatch ? Number(flashMatch[2]) || Number(o.total || 0) : Number(o.total || 0)
+          salesToday += flashMatch ? Number(flashMatch[3]) || (sale - inv) : (sale - inv)
+        } else {
+          salesToday += Number(o.total || 0)
+        }
       }
     })
 
@@ -140,7 +148,15 @@ export default function DashboardHome() {
     yesterdayOrders.forEach((o) => {
       const expenseMatch = o.notes?.match(/\[GASTO:amount=([\d.]+):category=([^\]]+)\]/)
       if (!expenseMatch && !o.notes?.includes('[COTIZACION:')) {
-        salesYesterday += Number(o.total || 0)
+        const isFlash = o.notes?.includes('[VENTA_FLASH:')
+        const flashMatch = o.notes?.match(/\[VENTA_FLASH:inv=([\d.]+):sale=([\d.]+):profit=([\d.]+)/)
+        if (isFlash) {
+          const inv = flashMatch ? Number(flashMatch[1]) || 0 : 0
+          const sale = flashMatch ? Number(flashMatch[2]) || Number(o.total || 0) : Number(o.total || 0)
+          salesYesterday += flashMatch ? Number(flashMatch[3]) || (sale - inv) : (sale - inv)
+        } else {
+          salesYesterday += Number(o.total || 0)
+        }
       }
     })
 
@@ -161,7 +177,15 @@ export default function DashboardHome() {
       if (expenseMatch) {
         totalAllExpenses += Number(expenseMatch[1]) || 0
       } else if (!o.notes?.includes('[COTIZACION:')) {
-        totalAllSales += Number(o.total || 0)
+        const isFlash = o.notes?.includes('[VENTA_FLASH:')
+        const flashMatch = o.notes?.match(/\[VENTA_FLASH:inv=([\d.]+):sale=([\d.]+):profit=([\d.]+)/)
+        if (isFlash) {
+          const inv = flashMatch ? Number(flashMatch[1]) || 0 : 0
+          const sale = flashMatch ? Number(flashMatch[2]) || Number(o.total || 0) : Number(o.total || 0)
+          totalAllSales += flashMatch ? Number(flashMatch[3]) || (sale - inv) : (sale - inv)
+        } else {
+          totalAllSales += Number(o.total || 0)
+        }
       }
     })
 

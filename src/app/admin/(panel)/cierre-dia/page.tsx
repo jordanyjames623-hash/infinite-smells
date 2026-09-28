@@ -50,10 +50,14 @@ export default function CierreDiaPage() {
 
   // Cargar gastos del día
   const expensesData = useLoad(async () => {
+    const start = new Date(`${selectedDate}T00:00:00`).toISOString()
+    const end = new Date(new Date(`${selectedDate}T00:00:00`).getTime() + 86400000).toISOString()
+
     let q = supabase
       .from('expenses')
-      .select('id, amount, category, notes, date')
-      .eq('date', selectedDate)
+      .select('id, amount, category, notes, created_at')
+      .gte('created_at', start)
+      .lt('created_at', end)
 
     if (storeId) q = q.eq('store_id', storeId)
     return rows<any>(q)
@@ -66,9 +70,26 @@ export default function CierreDiaPage() {
     let cashSales = 0
     let cardSales = 0
     let transferSales = 0
+    let legacyExpensesTotal = 0
 
     orders.forEach((o) => {
+      const expMatch = o.notes?.match(/\[GASTO:amount=([\d.]+):category=([^\]]+)\]/)
+      if (expMatch) {
+        legacyExpensesTotal += Number(expMatch[1]) || 0
+        return
+      }
+      if (o.notes?.includes('[COTIZACION:')) return
+
       const tot = Number(o.total || 0)
+
+      // Si fue venta flash, en efectivo solo entra la ganancia neta
+      if (o.notes?.includes('[VENTA_FLASH:')) {
+        const flashMatch = o.notes?.match(/\[VENTA_FLASH:inv=([\d.]+):sale=([\d.]+):profit=([\d.]+)/)
+        const profit = flashMatch ? Number(flashMatch[3]) || (tot - (Number(flashMatch[1]) || 0)) : tot
+        cashSales += profit
+        return
+      }
+
       const m = (o.payment_method || '').toLowerCase()
       if (m.includes('card') || m.includes('tarjeta')) {
         cardSales += tot
@@ -79,7 +100,8 @@ export default function CierreDiaPage() {
       }
     })
 
-    const totalExpenses = expenses.reduce((acc, e) => acc + Number(e.amount || 0), 0)
+    const formalExpenses = expenses.reduce((acc: number, e: any) => acc + Number(e.amount || 0), 0)
+    const totalExpenses = formalExpenses + legacyExpensesTotal
     const expectedCash = initialFund + cashSales - totalExpenses
     const cashDiff = countedCash - expectedCash
     const cardDiff = countedCards - cardSales

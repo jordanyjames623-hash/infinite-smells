@@ -62,15 +62,15 @@ export default function ContadorPage() {
   // Cargar gastos del mes seleccionado
   const expensesQuery = useLoad(async () => {
     const [year, month] = selectedMonth.split('-').map(Number)
-    const startDate = `${year}-${String(month).padStart(2, '0')}-01`
-    const endDate = `${year}-${String(month).padStart(2, '0')}-${new Date(year, month, 0).getDate()}`
+    const startDate = new Date(year, month - 1, 1).toISOString()
+    const endDate = new Date(year, month, 0, 23, 59, 59, 999).toISOString()
 
     let q = supabase
       .from('expenses')
-      .select('id, category, amount, notes, date, created_at')
-      .gte('date', startDate)
-      .lte('date', endDate)
-      .order('date', { ascending: false })
+      .select('id, category, amount, notes, created_at')
+      .gte('created_at', startDate)
+      .lte('created_at', endDate)
+      .order('created_at', { ascending: false })
 
     if (storeId) q = q.eq('store_id', storeId)
     return rows<any>(q)
@@ -208,7 +208,7 @@ export default function ContadorPage() {
         '101000000',
         '02', // 02 = Gastos por trabajos, suministros y servicios
         `B01${String(idx + 1).padStart(8, '0')}`,
-        e.date?.replace(/-/g, '') || '',
+        e.created_at?.split('T')[0]?.replace(/-/g, '') || '',
         base,
         itbis,
         e.category || 'General',
@@ -256,7 +256,7 @@ export default function ContadorPage() {
       rows.push([
         'GASTO',
         `EXP-${idx + 1}`,
-        e.date || '',
+        e.created_at?.split('T')[0] || '',
         'Proveedor / Acreedor',
         base,
         itbis,

@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { money } from '@/lib/format'
+import { fetchFinancialOverviewAction } from '@/actions/sales'
 
 type PeriodPreset = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'all'
 
@@ -76,6 +77,11 @@ export default function GananciaPage() {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }))
   }
 
+  const [ventasRegulares, setVentasRegulares] = useState(0)
+  const [flashGananciaTotal, setFlashGananciaTotal] = useState(0)
+  const [flashVentaBruta, setFlashVentaBruta] = useState(0)
+  const [flashInversionTotal, setFlashInversionTotal] = useState(0)
+  const [flashCount, setFlashCount] = useState(0)
   const [ventasTotal, setVentasTotal] = useState(0)
   const [costoTotal, setCostoTotal] = useState(0)
   const [egresosTotal, setEgresosTotal] = useState(0)
@@ -90,39 +96,21 @@ export default function GananciaPage() {
   const fetchData = useCallback(async () => {
     setLoading(true)
     try {
-      // 1. Consulta de Órdenes usando solo columnas existentes en el esquema
-      let q = supabase
-        .from('orders')
-        .select('id, total, subtotal, payment_method, created_at, store_id, notes, customer_name')
-        .neq('status', 'cancelled')
+      const res = await fetchFinancialOverviewAction({
+        companyId: activeCompanyId,
+        storeId: storeId || undefined,
+        startDate: period !== 'all' ? startDate : undefined,
+        endDate: period !== 'all' ? endDate : undefined,
+      })
 
-      if (period !== 'all') {
-        q = q.gte('created_at', startDate).lte('created_at', endDate)
-      }
+      const orders = res.orders || []
+      const expenses = res.expenses || []
 
-      if (activeCompanyId) {
-        q = q.or(`company_id.eq.${activeCompanyId},company_id.is.null`)
-      }
-
-      // 2. Consulta de Gastos
-      let eqQuery = supabase
-        .from('expenses')
-        .select('id, amount, payment_method, category, concept, created_at, store_id, company_id')
-
-      if (period !== 'all') {
-        eqQuery = eqQuery.gte('created_at', startDate).lte('created_at', endDate)
-      }
-
-      if (activeCompanyId) {
-        eqQuery = eqQuery.or(`company_id.eq.${activeCompanyId},company_id.is.null`)
-      }
-
-      const [{ data: orders }, { data: expenses }] = await Promise.all([
-        q,
-        eqQuery,
-      ])
-
-      let vTotal = 0
+      let regSales = 0
+      let fProfit = 0
+      let fGross = 0
+      let fInv = 0
+      let fCount = 0
       let cTotal = 0
       let legacyExpensesTotal = 0
       const bMap = {
@@ -144,38 +132,48 @@ export default function GananciaPage() {
         if (ord.notes?.includes('[COTIZACION:')) return
 
         const orderTotal = Number(ord.total || 0)
-        vTotal += orderTotal
 
-        let orderCost = 0
-        // Si fue venta flash, extraer costo de inversión
-        const flashMatch = ord.notes?.match(/\[VENTA_FLASH:inv=([\d.]+):sale=([\d.]+):profit=([\d.]+)\]/)
-        if (flashMatch) {
-          orderCost = Number(flashMatch[1]) || 0
+        // Si fue venta flash, extraer costo de inversión y ganancia
+        const isFlash = ord.notes?.includes('[VENTA_FLASH:')
+        const flashMatch = ord.notes?.match(/\[VENTA_FLASH:inv=([\d.]+):sale=([\d.]+):profit=([\d.]+)/)
+
+        if (isFlash) {
+          const inv = flashMatch ? Number(flashMatch[1]) || 0 : 0
+          const sale = flashMatch ? Number(flashMatch[2]) || orderTotal : orderTotal
+          const profit = flashMatch ? Number(flashMatch[3]) || (sale - inv) : (sale - inv)
+
+          // REGLA CLAVE: En Venta Flash SOLO entra a ingresos/balance la GANANCIA NETA
+          fProfit += profit
+          fGross += sale
+          fInv += inv
+          fCount += 1
+
+          bMap.flash.amount += profit
+          bMap.flash.cost += inv
+          bMap.flash.count += 1
+          return
         }
 
-        cTotal += orderCost
+        // Venta regular de catálogo o POS
+        regSales += orderTotal
 
         const pm = (ord.payment_method || '').toLowerCase()
 
-        if (ord.notes?.includes('[VENTA_FLASH:')) {
-          bMap.flash.amount += orderTotal
-          bMap.flash.cost += orderCost
-          bMap.flash.count += 1
-        } else if (ord.notes?.includes('[COLABORADOR:') || ord.notes?.includes('B2B')) {
+        if (ord.notes?.includes('[COLABORADOR:') || ord.notes?.includes('B2B')) {
           bMap.collaborators.amount += orderTotal
-          bMap.collaborators.cost += orderCost
+          bMap.collaborators.cost += 0
           bMap.collaborators.count += 1
         } else if (pm === 'card' || pm === 'tarjeta') {
           bMap.card.amount += orderTotal
-          bMap.card.cost += orderCost
+          bMap.card.cost += 0
           bMap.card.count += 1
         } else if (pm === 'transfer' || pm === 'transferencia') {
           bMap.transfer.amount += orderTotal
-          bMap.transfer.cost += orderCost
+          bMap.transfer.cost += 0
           bMap.transfer.count += 1
         } else {
           bMap.cash.amount += orderTotal
-          bMap.cash.cost += orderCost
+          bMap.cash.cost += 0
           bMap.cash.count += 1
         }
       })
@@ -183,7 +181,12 @@ export default function GananciaPage() {
       const formalExpenses = (expenses || []).reduce((acc: number, curr: any) => acc + Number(curr.amount || 0), 0)
       const eTotal = formalExpenses + legacyExpensesTotal
 
-      setVentasTotal(vTotal)
+      setVentasRegulares(regSales)
+      setFlashGananciaTotal(fProfit)
+      setFlashVentaBruta(fGross)
+      setFlashInversionTotal(fInv)
+      setFlashCount(fCount)
+      setVentasTotal(regSales + fProfit)
       setCostoTotal(cTotal)
       setEgresosTotal(eTotal)
       setBreakdown(bMap)
@@ -335,15 +338,18 @@ export default function GananciaPage() {
       </div>
 
       {/* 1. Tarjeta Balance */}
-      <div className="animate-fade-up rounded-3xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-xl shadow-lift transition-all duration-300 hover:border-white/15">
-        <div className="grid grid-cols-2 divide-x divide-white/10 pb-4">
+      <div className="animate-fade-up rounded-3xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-xl shadow-lift transition-all duration-300 hover:border-white/15 space-y-3.5">
+        <div className="grid grid-cols-2 divide-x divide-white/10 pb-3">
           <div className="pr-4">
             <span className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-sand-200/50">
-              <ArrowUpRight size={14} className="text-emerald-400" /> Ingresos
+              <ArrowUpRight size={14} className="text-emerald-400" /> Ingresos Reales
             </span>
             <p className="font-display text-2xl font-bold tracking-tight text-sand-50 mt-1 tabular-nums">
               {money(ventasTotal)}
             </p>
+            <span className="text-[10px] text-sand-200/50 block mt-0.5">
+              {flashCount > 0 ? `Ventas regulares + ganancia flash` : 'Ventas facturadas'}
+            </span>
           </div>
           <div className="pl-4">
             <span className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-sand-200/50">
@@ -352,11 +358,32 @@ export default function GananciaPage() {
             <p className="font-display text-2xl font-bold tracking-tight text-rose-300 mt-1 tabular-nums">
               -{money(egresosTotal)}
             </p>
+            <span className="text-[10px] text-sand-200/50 block mt-0.5">
+              Gastos y caja chica
+            </span>
           </div>
         </div>
 
-        <div className="flex items-center justify-between border-t border-white/10 pt-4">
-          <span className="font-medium text-sm text-sand-200/80">Balance</span>
+        {/* APARTADO DESTACADO DE VENTA FLASH EN EL BALANCE */}
+        {flashCount > 0 && (
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-950/25 p-3.5 space-y-1.5 text-xs animate-fade-in">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-amber-300 flex items-center gap-1.5">
+                <Zap size={13} className="fill-amber-400 text-amber-400" /> Apartado Venta Flash ({flashCount} venta{flashCount > 1 ? 's' : ''})
+              </span>
+              <span className="font-mono font-bold text-emerald-300 tabular-nums">
+                +{money(flashGananciaTotal)} <span className="text-[9px] uppercase font-semibold text-emerald-400/80">Ganancia Real</span>
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-sand-200/60 border-t border-amber-500/15 pt-1.5">
+              <span>Venta pactada con cliente: <strong className="text-sand-100 font-mono">{money(flashVentaBruta)}</strong></span>
+              <span>Inversión externa: <strong className="text-rose-300 font-mono">-{money(flashInversionTotal)}</strong></span>
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between border-t border-white/10 pt-3">
+          <span className="font-medium text-sm text-sand-200/80">Balance Disponible</span>
           <span
             className={`font-display text-xl font-extrabold tabular-nums ${
               balance >= 0 ? 'text-emerald-400' : 'text-rose-400'
@@ -374,7 +401,7 @@ export default function GananciaPage() {
           onClick={() => setGananciaOpen((prev) => !prev)}
           className="flex w-full items-center justify-between text-left cursor-pointer active:scale-[0.99] transition-transform"
         >
-          <span className="font-display text-lg font-bold text-sand-50">Ganancia</span>
+          <span className="font-display text-lg font-bold text-sand-50">Desglose de Ganancia</span>
           <div className="grid h-7 w-7 place-items-center rounded-full bg-white/[0.04]">
             {gananciaOpen ? (
               <ChevronUp size={16} className="text-sand-200/70" />
@@ -387,21 +414,30 @@ export default function GananciaPage() {
         {gananciaOpen && (
           <div className="mt-4 space-y-3 pt-2 text-xs border-t border-white/[0.08] animate-fade-in">
             <p className="text-sand-200/60 leading-relaxed">
-              Se calcula restando de tus ventas el costo que tienes registrado en los productos.
+              En ventas regulares se deduce el costo de inventario propio. En ventas flash solo se computa la ganancia neta sin inflar el costo.
             </p>
 
             <div className="flex items-center justify-between pt-2">
-              <span className="text-sand-200/80">Ventas</span>
-              <span className="font-semibold text-sand-50 tabular-nums">{money(ventasTotal)}</span>
+              <span className="text-sand-200/80">Ventas regulares (tienda física & web)</span>
+              <span className="font-semibold text-sand-50 tabular-nums">{money(ventasRegulares)}</span>
             </div>
 
             <div className="flex items-center justify-between">
-              <span className="text-sand-200/80">Costo de productos que vendiste</span>
+              <span className="text-sand-200/80">Costo de productos que vendiste (inventario propio)</span>
               <span className="font-semibold text-rose-400 tabular-nums">-{money(costoTotal)}</span>
             </div>
 
+            {flashCount > 0 && (
+              <div className="flex items-center justify-between text-amber-300">
+                <span className="flex items-center gap-1 font-medium">
+                  <Zap size={12} className="fill-amber-400 text-amber-400" /> (+) Ganancia neta Venta Flash ({flashCount})
+                </span>
+                <span className="font-semibold font-mono tabular-nums text-emerald-300">+{money(flashGananciaTotal)}</span>
+              </div>
+            )}
+
             <div className="flex items-center justify-between border-t border-white/10 pt-3 text-sm">
-              <span className="font-bold text-sand-50">Ganancia estimada</span>
+              <span className="font-bold text-sand-50">Ganancia neta estimada</span>
               <span className="font-display font-extrabold text-base text-emerald-300 tabular-nums">
                 {money(gananciaEstimada)}
               </span>
@@ -414,7 +450,6 @@ export default function GananciaPage() {
       <div className="animate-fade-up [animation-delay:200ms] space-y-2.5">
         {channels.map(({ key, label, icon: Icon, amount, cost, count }) => {
           const isOpen = Boolean(openSections[key])
-          const profit = amount - cost
 
           return (
             <div
@@ -432,13 +467,15 @@ export default function GananciaPage() {
                   </div>
                   <div>
                     <span className="font-semibold text-sm text-sand-100 block">{label}</span>
-                    <span className="text-[11px] text-sand-200/40">{count} transacciones</span>
+                    <span className="text-[11px] text-sand-200/40">
+                      {key === 'flash' ? `${count} transacciones (ganancia neta)` : `${count} transacciones`}
+                    </span>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-3">
-                  <span className="font-display font-bold text-sand-50 text-sm tabular-nums">
-                    {money(amount)}
+                  <span className={`font-display font-bold text-sm tabular-nums ${key === 'flash' ? 'text-emerald-300' : 'text-sand-50'}`}>
+                    {key === 'flash' ? `+${money(amount)}` : money(amount)}
                   </span>
                   <div className="grid h-6 w-6 place-items-center rounded-full bg-white/[0.03]">
                     <ChevronDown
@@ -454,16 +491,16 @@ export default function GananciaPage() {
               {isOpen && (
                 <div className="border-t border-white/[0.08] bg-black/20 p-4 space-y-2 text-xs animate-fade-in">
                   <div className="flex justify-between text-sand-200/70">
-                    <span>Venta bruta</span>
-                    <span className="text-sand-100 font-medium tabular-nums">{money(amount)}</span>
+                    <span>{key === 'flash' ? 'Venta pactada con cliente' : 'Venta bruta'}</span>
+                    <span className="text-sand-100 font-medium tabular-nums">{money(key === 'flash' ? (amount + cost) : amount)}</span>
                   </div>
                   <div className="flex justify-between text-sand-200/70">
-                    <span>Costo asignado</span>
+                    <span>{key === 'flash' ? 'Inversión en mercancía externa' : 'Costo asignado'}</span>
                     <span className="text-rose-300 font-medium tabular-nums">-{money(cost)}</span>
                   </div>
                   <div className="flex justify-between border-t border-white/10 pt-2 font-bold">
-                    <span className="text-sand-50">Margen neto de canal</span>
-                    <span className="text-emerald-400 tabular-nums">{money(profit)}</span>
+                    <span className="text-sand-50">{key === 'flash' ? 'Ganancia neta (ingreso real)' : 'Margen neto de canal'}</span>
+                    <span className="text-emerald-400 tabular-nums">{money(amount)}</span>
                   </div>
                 </div>
               )}
