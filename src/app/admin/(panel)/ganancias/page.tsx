@@ -98,9 +98,7 @@ export default function GananciaPage() {
         .neq('status', 'cancelled')
         .neq('status', 'quote')
 
-      if (storeId) {
-        q = q.eq('store_id', storeId)
-      }
+      if (storeId) q = q.eq('store_id', storeId)
 
       let eqQuery = supabase
         .from('expenses')
@@ -108,9 +106,7 @@ export default function GananciaPage() {
         .gte('date', startDate.split('T')[0])
         .lte('date', endDate.split('T')[0])
 
-      if (storeId) {
-        eqQuery = eqQuery.eq('store_id', storeId)
-      }
+      if (storeId) eqQuery = eqQuery.eq('store_id', storeId)
 
       const [{ data: orders }, { data: expenses }] = await Promise.all([q, eqQuery])
 
@@ -258,16 +254,6 @@ export default function GananciaPage() {
           </div>
           <div className="h-3 w-full rounded bg-white/[0.04] animate-pulse" />
           <div className="h-3 w-3/4 rounded bg-white/[0.04] animate-pulse" />
-          <div className="space-y-2 pt-2 border-t border-white/[0.06]">
-            <div className="flex justify-between">
-              <div className="h-3 w-16 rounded bg-white/[0.05] animate-pulse" />
-              <div className="h-3 w-20 rounded bg-white/[0.05] animate-pulse" />
-            </div>
-            <div className="flex justify-between">
-              <div className="h-3 w-36 rounded bg-white/[0.05] animate-pulse" />
-              <div className="h-3 w-20 rounded bg-white/[0.05] animate-pulse" />
-            </div>
-          </div>
         </div>
 
         <div className="space-y-2.5">
@@ -347,6 +333,7 @@ export default function GananciaPage() {
         </button>
       </div>
 
+      {/* 1. Tarjeta Balance */}
       <div className="animate-fade-up rounded-3xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-xl shadow-lift transition-all duration-300 hover:border-white/15">
         <div className="grid grid-cols-2 divide-x divide-white/10 pb-4">
           <div className="pr-4">
@@ -379,6 +366,7 @@ export default function GananciaPage() {
         </div>
       </div>
 
+      {/* 2. Tarjeta Ganancia */}
       <div className="animate-fade-up [animation-delay:100ms] rounded-3xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-xl shadow-lift transition-all duration-300 hover:border-white/15">
         <button
           type="button"
@@ -421,6 +409,7 @@ export default function GananciaPage() {
         )}
       </div>
 
+      {/* 3. Desglose Canales con Venta Flash y Colaboradores */}
       <div className="animate-fade-up [animation-delay:200ms] space-y-2.5">
         {channels.map(({ key, label, icon: Icon, amount, cost, count }) => {
           const isOpen = Boolean(openSections[key])
