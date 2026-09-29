@@ -73,7 +73,6 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/venta', label: 'Crear venta / Gasto', icon: ShoppingCart, min: 'employee', module: 'pos' },
       { href: '/admin/cotizaciones', label: 'Cotizaciones', icon: FileText, min: 'employee', module: 'quotations' },
       { href: '/admin/pedidos', label: 'Pedidos', icon: ClipboardList, min: 'employee', module: 'orders' },
-      { href: '/admin/cierre-dia', label: 'Cierre de Día', icon: FileCheck, min: 'employee', module: 'daily_closing' },
     ],
   },
   {
