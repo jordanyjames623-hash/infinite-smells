@@ -18,10 +18,10 @@ import {
   TrendingDown,
 } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
-import { money } from '@/lib/format'
+import { money, todayStr, daysAgoStr } from '@/lib/format'
 import { fetchFinancialOverviewAction } from '@/actions/sales'
 
-type PeriodPreset = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'all'
+type PeriodPreset = 'daily' | 'yesterday' | 'weekly' | 'monthly' | 'yearly' | 'all' | 'custom_day' | 'custom_range'
 
 interface BreakdownItem {
   key: string
@@ -37,6 +37,13 @@ export default function GananciaPage() {
   const [loading, setLoading] = useState(true)
   const [period, setPeriod] = useState<PeriodPreset>('all')
   const [periodModalOpen, setPeriodModalOpen] = useState(false)
+  const [modalTab, setModalTab] = useState<'presets' | 'specific_day' | 'date_range'>('presets')
+
+  // Estados para selección manual de fechas
+  const [customDay, setCustomDay] = useState(() => todayStr())
+  const [rangeStart, setRangeStart] = useState(() => daysAgoStr(7))
+  const [rangeEnd, setRangeEnd] = useState(() => todayStr())
+  const [customLabel, setCustomLabel] = useState('')
 
   const activeCompanyId = companyId || company?.id
 
@@ -199,36 +206,72 @@ export default function GananciaPage() {
     fetchData()
   }, [fetchData])
 
-  const selectPreset = (type: PeriodPreset) => {
-    setPeriod(type)
+  const selectPreset = (type: 'all' | 'daily' | 'yesterday' | 'weekly' | 'monthly' | 'yearly') => {
+    setPeriod(type === 'yesterday' ? 'daily' : type)
     setPeriodModalOpen(false)
+    setCustomLabel('')
     const now = new Date()
 
     if (type === 'daily') {
-      const s = new Date(now)
-      s.setHours(0, 0, 0, 0)
-      const e = new Date(now)
-      e.setHours(23, 59, 59, 999)
+      const s = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0)
+      const e = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999)
       setStartDate(s.toISOString())
       setEndDate(e.toISOString())
+    } else if (type === 'yesterday') {
+      const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0, 0)
+      const e = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999)
+      setStartDate(y.toISOString())
+      setEndDate(e.toISOString())
+      setPeriod('custom_day')
+      setCustomLabel('Ayer')
     } else if (type === 'weekly') {
-      const s = new Date(now)
-      s.setDate(s.getDate() - 7)
-      s.setHours(0, 0, 0, 0)
+      const s = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7, 0, 0, 0, 0)
       setStartDate(s.toISOString())
       setEndDate(now.toISOString())
     } else if (type === 'monthly') {
-      const s = new Date(now.getFullYear(), now.getMonth(), 1)
+      const s = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0)
       setStartDate(s.toISOString())
       setEndDate(now.toISOString())
     } else if (type === 'yearly') {
-      const s = new Date(now.getFullYear(), 0, 1)
+      const s = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0)
       setStartDate(s.toISOString())
       setEndDate(now.toISOString())
     } else if (type === 'all') {
       setStartDate('2020-01-01T00:00:00.000Z')
       setEndDate('2035-01-01T23:59:59.999Z')
     }
+  }
+
+  const applySpecificDay = () => {
+    if (!customDay) return
+    const [y, m, d] = customDay.split('-').map(Number)
+    const s = new Date(y, m - 1, d, 0, 0, 0, 0)
+    const e = new Date(y, m - 1, d, 23, 59, 59, 999)
+    setStartDate(s.toISOString())
+    setEndDate(e.toISOString())
+    setPeriod('custom_day')
+    const monthShort = s.toLocaleString('es-DO', { month: 'short' }).replace('.', '')
+    setCustomLabel(`${d} ${monthShort} ${y}`)
+    setPeriodModalOpen(false)
+  }
+
+  const applyDateRange = () => {
+    if (!rangeStart || !rangeEnd) return
+    const [y1, m1, d1] = rangeStart.split('-').map(Number)
+    const [y2, m2, d2] = rangeEnd.split('-').map(Number)
+    const s = new Date(y1, m1 - 1, d1, 0, 0, 0, 0)
+    const e = new Date(y2, m2 - 1, d2, 23, 59, 59, 999)
+    if (s.getTime() > e.getTime()) {
+      alert('La fecha inicial debe ser anterior o igual a la fecha final')
+      return
+    }
+    setStartDate(s.toISOString())
+    setEndDate(e.toISOString())
+    setPeriod('custom_range')
+    const m1Short = s.toLocaleString('es-DO', { month: 'short' }).replace('.', '')
+    const m2Short = e.toLocaleString('es-DO', { month: 'short' }).replace('.', '')
+    setCustomLabel(`${d1} ${m1Short} - ${d2} ${m2Short}`)
+    setPeriodModalOpen(false)
   }
 
   const gananciaEstimada = ventasTotal - costoTotal
@@ -305,7 +348,10 @@ export default function GananciaPage() {
       <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1 animate-fade-in">
         <div className="flex items-center gap-1.5">
           {recentDays.map((d) => {
-            const isSelected = period === 'all' ? d.label.includes('Historial') : startDate.split('T')[0] === d.date.split('T')[0]
+            const isSelected =
+              period === 'all'
+                ? d.label.includes('Historial')
+                : period === 'daily' && startDate.split('T')[0] === d.date.split('T')[0]
             return (
               <button
                 key={d.label}
@@ -314,9 +360,10 @@ export default function GananciaPage() {
                   setStartDate(d.date)
                   setEndDate(d.endDate)
                   setPeriod(d.label.includes('Historial') ? 'all' : 'daily')
+                  setCustomLabel('')
                 }}
                 className={`rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition-all duration-200 ${
-                  isSelected
+                  isSelected && (period === 'all' || period === 'daily')
                     ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
                     : 'bg-white/[0.04] text-sand-200/70 hover:bg-white/[0.08] hover:text-white border border-white/10'
                 }`}
@@ -325,13 +372,28 @@ export default function GananciaPage() {
               </button>
             )
           })}
+
+          {/* Píldora activa de día específico o rango personalizado */}
+          {(period === 'custom_day' || period === 'custom_range') && (
+            <button
+              type="button"
+              onClick={() => setPeriodModalOpen(true)}
+              className="rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>📅 {customLabel || 'Personalizado'}</span>
+            </button>
+          )}
         </div>
 
         <button
           type="button"
           onClick={() => setPeriodModalOpen(true)}
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/15 bg-white/[0.05] text-sand-100 hover:bg-white/10 active:scale-90 transition-all duration-200"
-          title="Elegir período"
+          className={`grid h-9 w-9 shrink-0 place-items-center rounded-full border transition-all duration-200 cursor-pointer ${
+            period === 'custom_day' || period === 'custom_range'
+              ? 'border-emerald-500/40 bg-emerald-500/20 text-emerald-300'
+              : 'border-white/15 bg-white/[0.05] text-sand-100 hover:bg-white/10 active:scale-90'
+          }`}
+          title="Elegir período o fecha manual"
         >
           <Calendar size={15} />
         </button>
@@ -509,58 +571,175 @@ export default function GananciaPage() {
         })}
       </div>
 
+      {/* MODAL DE PERÍODO CON OPCIONES MANUALES: DÍA EN ESPECÍFICO Y RANGO ENTRE FECHAS */}
       {periodModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 animate-fade-in">
           <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={() => setPeriodModalOpen(false)} />
-          <div className="relative w-full max-w-sm rounded-3xl border border-white/15 bg-[#0e1711] p-6 shadow-lift text-sand-50 z-10 animate-sheet-in">
-            <div className="flex items-center justify-between pb-4 border-b border-white/10">
-              <h3 className="font-display font-bold text-base">Elige el periodo que quieres ver:</h3>
+          <div className="relative w-full max-w-md rounded-3xl border border-white/15 bg-[#0e1711] p-6 shadow-lift text-sand-50 z-10 animate-sheet-in space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-white/10">
+              <h3 className="font-display font-bold text-base text-sand-50">Elige el periodo que quieres ver:</h3>
               <button
                 type="button"
                 onClick={() => setPeriodModalOpen(false)}
-                className="grid h-7 w-7 place-items-center rounded-full text-sand-200/60 hover:bg-white/10 active:scale-90 transition"
+                className="grid h-7 w-7 place-items-center rounded-full text-sand-200/60 hover:bg-white/10 active:scale-90 transition cursor-pointer"
               >
                 <X size={16} />
               </button>
             </div>
 
-            <div className="divide-y divide-white/[0.06] text-sm">
+            {/* Pestañas de modo de filtro */}
+            <div className="grid grid-cols-3 gap-1 rounded-2xl bg-black/40 p-1 border border-white/10 text-xs">
               <button
                 type="button"
-                onClick={() => selectPreset('all')}
-                className="flex w-full py-3.5 hover:text-emerald-300 active:translate-x-1 transition text-left font-semibold text-emerald-400"
+                onClick={() => setModalTab('presets')}
+                className={`py-2 px-2 rounded-xl font-bold transition text-center cursor-pointer ${
+                  modalTab === 'presets'
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'text-sand-200/60 hover:text-sand-50'
+                }`}
               >
-                Todo el Historial
+                Preajustes
               </button>
               <button
                 type="button"
-                onClick={() => selectPreset('daily')}
-                className="flex w-full py-3.5 hover:text-emerald-300 active:translate-x-1 transition text-left"
+                onClick={() => setModalTab('specific_day')}
+                className={`py-2 px-2 rounded-xl font-bold transition text-center cursor-pointer ${
+                  modalTab === 'specific_day'
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'text-sand-200/60 hover:text-sand-50'
+                }`}
               >
-                Diario (Hoy)
+                Día Específico
               </button>
               <button
                 type="button"
-                onClick={() => selectPreset('weekly')}
-                className="flex w-full py-3.5 hover:text-emerald-300 active:translate-x-1 transition text-left"
+                onClick={() => setModalTab('date_range')}
+                className={`py-2 px-2 rounded-xl font-bold transition text-center cursor-pointer ${
+                  modalTab === 'date_range'
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'text-sand-200/60 hover:text-sand-50'
+                }`}
               >
-                Semanal (Últimos 7 días)
-              </button>
-              <button
-                type="button"
-                onClick={() => selectPreset('monthly')}
-                className="flex w-full py-3.5 hover:text-emerald-300 active:translate-x-1 transition text-left"
-              >
-                Mensual (Este mes)
-              </button>
-              <button
-                type="button"
-                onClick={() => selectPreset('yearly')}
-                className="flex w-full py-3.5 hover:text-emerald-300 active:translate-x-1 transition text-left"
-              >
-                Anual
+                Entre Fechas
               </button>
             </div>
+
+            {/* 1. MODO PREAJUSTES */}
+            {modalTab === 'presets' && (
+              <div className="divide-y divide-white/[0.06] text-sm pt-1">
+                <button
+                  type="button"
+                  onClick={() => selectPreset('all')}
+                  className={`flex w-full py-3 hover:text-emerald-300 active:translate-x-1 transition text-left font-semibold ${
+                    period === 'all' ? 'text-emerald-400' : 'text-sand-100'
+                  }`}
+                >
+                  Todo el Historial
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectPreset('daily')}
+                  className="flex w-full py-3 hover:text-emerald-300 active:translate-x-1 transition text-left text-sand-100"
+                >
+                  Diario (Hoy)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectPreset('yesterday')}
+                  className="flex w-full py-3 hover:text-emerald-300 active:translate-x-1 transition text-left text-sand-100"
+                >
+                  Ayer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectPreset('weekly')}
+                  className="flex w-full py-3 hover:text-emerald-300 active:translate-x-1 transition text-left text-sand-100"
+                >
+                  Semanal (Últimos 7 días)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectPreset('monthly')}
+                  className="flex w-full py-3 hover:text-emerald-300 active:translate-x-1 transition text-left text-sand-100"
+                >
+                  Mensual (Este mes)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectPreset('yearly')}
+                  className="flex w-full py-3 hover:text-emerald-300 active:translate-x-1 transition text-left text-sand-100"
+                >
+                  Anual
+                </button>
+              </div>
+            )}
+
+            {/* 2. MODO DÍA EN ESPECÍFICO */}
+            {modalTab === 'specific_day' && (
+              <div className="space-y-4 pt-1 animate-fade-in text-xs">
+                <p className="text-sand-200/70 leading-relaxed">
+                  Selecciona una fecha exacta pasada o presente para ver las ventas, gastos y balance neto de ese día:
+                </p>
+                <div>
+                  <label className="text-sand-200/60 block mb-1.5 font-medium">Fecha a auditar</label>
+                  <input
+                    type="date"
+                    value={customDay}
+                    max={todayStr()}
+                    onChange={(e) => setCustomDay(e.target.value)}
+                    className="w-full rounded-2xl border border-white/15 bg-black/40 px-4 py-3 text-sand-50 font-mono text-sm outline-none focus:border-emerald-500 cursor-pointer"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={applySpecificDay}
+                  className="w-full rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 text-sm shadow-lift transition active:scale-95 cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <Calendar size={16} />
+                  <span>Filtrar este día</span>
+                </button>
+              </div>
+            )}
+
+            {/* 3. MODO ENTRE FECHAS (RANGO PERSONALIZADO) */}
+            {modalTab === 'date_range' && (
+              <div className="space-y-4 pt-1 animate-fade-in text-xs">
+                <p className="text-sand-200/70 leading-relaxed">
+                  Filtra un rango manual entre fechas pasadas para comparar el flujo financiero de cualquier período:
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-sand-200/60 block mb-1.5 font-medium">Desde (Inicio)</label>
+                    <input
+                      type="date"
+                      value={rangeStart}
+                      max={rangeEnd || todayStr()}
+                      onChange={(e) => setRangeStart(e.target.value)}
+                      className="w-full rounded-2xl border border-white/15 bg-black/40 px-3 py-2.5 text-sand-50 font-mono text-xs outline-none focus:border-emerald-500 cursor-pointer"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sand-200/60 block mb-1.5 font-medium">Hasta (Fin)</label>
+                    <input
+                      type="date"
+                      value={rangeEnd}
+                      min={rangeStart}
+                      max={todayStr()}
+                      onChange={(e) => setRangeEnd(e.target.value)}
+                      className="w-full rounded-2xl border border-white/15 bg-black/40 px-3 py-2.5 text-sand-50 font-mono text-xs outline-none focus:border-emerald-500 cursor-pointer"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={applyDateRange}
+                  className="w-full rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 text-sm shadow-lift transition active:scale-95 cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <Calendar size={16} />
+                  <span>Aplicar Rango entre Fechas</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

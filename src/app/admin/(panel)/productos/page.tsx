@@ -90,6 +90,13 @@ export default function ProductosPage() {
   const stockOf = useMemo(() => new Map((data.data?.inv ?? []).map((i) => [i.product_id, i.quantity])), [data.data])
   const catName = (id: string | null) => data.data?.categories.find((c) => c.id === id)?.name ?? '—'
 
+  const decantCount = useMemo(() => {
+    const decantCatId = data.data?.categories.find((c) => c.slug === 'decants' || c.slug === 'decant')?.id
+    return (data.data?.products ?? []).filter(
+      (p) => (decantCatId && p.category_id === decantCatId) || p.sku?.startsWith('DEC') || p.name.toLowerCase().includes('decant'),
+    ).length
+  }, [data.data])
+
   // Lista filtrada y organizada por los criterios del administrador
   const filteredList = useMemo(() => {
     const term = q.trim().toLowerCase()
@@ -406,7 +413,9 @@ export default function ProductosPage() {
           Todos ({data.data?.products.length ?? 0})
         </button>
 
-        {(data.data?.categories ?? []).map((c) => {
+        {(data.data?.categories ?? [])
+          .filter((c) => !c.name.toLowerCase().includes('decant') && !c.slug.toLowerCase().includes('decant'))
+          .map((c) => {
           const count = (data.data?.products ?? []).filter((p) => p.category_id === c.id).length
           const isSelected = selectedCat === c.id
           return (
@@ -425,7 +434,7 @@ export default function ProductosPage() {
           )
         })}
 
-        {/* Píldora Decants */}
+        {/* Píldora Decants (Verde - única para decants) */}
         <button
           type="button"
           onClick={() => setSelectedCat(selectedCat === 'decants' ? '' : 'decants')}
@@ -435,7 +444,7 @@ export default function ProductosPage() {
               : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
           }`}
         >
-          <span>🧪</span> Decants
+          <span>🧪</span> Decants ({decantCount})
         </button>
 
         {/* Filtros de Stock y Estado */}
