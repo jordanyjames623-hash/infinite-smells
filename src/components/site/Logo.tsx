@@ -1,9 +1,9 @@
 import Link from 'next/link'
 
-export function LogoMark({ className = "h-11 w-11" }: { className?: string }) {
+export function LogoMark({ className = "h-11 w-11", src }: { className?: string; src?: string }) {
   return (
     <img
-      src="/logo.png"
+      src={src || "/logo.png"}
       alt="Infinite Smells"
       className={`${className} rounded-full object-cover border border-army-400/30 shadow-md`}
     />

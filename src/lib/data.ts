@@ -158,9 +158,20 @@ export async function getPublicSettings(): Promise<PublicSettings> {
     ? Number(map.get('shipping_fee_otra_ciudad'))
     : 300
 
+  const logoUrl = map.get('logo_url') ? String(map.get('logo_url')) : undefined
+  const slogan = map.get('catalog_slogan') ? String(map.get('catalog_slogan')) : undefined
+  const instagramUrl = map.get('instagram_url') ? String(map.get('instagram_url')) : undefined
+  const tiktokUrl = map.get('tiktok_url') ? String(map.get('tiktok_url')) : undefined
+  const facebookUrl = map.get('facebook_url') ? String(map.get('facebook_url')) : undefined
+
   return {
     name: String(map.get('business_name') ?? BRAND),
     whatsapp: wa || FALLBACK_WHATSAPP,
+    logoUrl,
+    slogan,
+    instagramUrl,
+    tiktokUrl,
+    facebookUrl,
     shippingFee: feeDelivery,
     shippingRates: {
       delivery: feeDelivery,

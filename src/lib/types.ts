@@ -363,6 +363,11 @@ export interface ShippingRates {
 export interface PublicSettings {
   name: string
   whatsapp: string
+  logoUrl?: string
+  slogan?: string
+  instagramUrl?: string
+  tiktokUrl?: string
+  facebookUrl?: string
   shippingFee: number
   shippingRates: ShippingRates
 }

@@ -4,6 +4,9 @@ import { Instagram, Facebook } from 'lucide-react'
 interface FooterProps {
   name?: string
   whatsapp?: string
+  instagram?: string
+  tiktok?: string
+  facebook?: string
 }
 
 function TikTokIcon({ size = 18, className = '' }: { size?: number; className?: string }) {
@@ -36,26 +39,26 @@ function WhatsAppIcon({ size = 18, className = '' }: { size?: number; className?
   )
 }
 
-export function Footer({ name = 'Infinite Smells', whatsapp }: FooterProps) {
+export function Footer({ name = 'Infinite Smells', whatsapp, instagram, tiktok, facebook }: FooterProps) {
   const socialLinks = [
     {
       name: 'Instagram',
-      href: 'https://www.instagram.com/infinitesmells_jc?stkn=MWsyazFuaWo3MDNwcg%3D%3D&utm_source=qr',
+      href: instagram || 'https://www.instagram.com/infinitesmells_jc?stkn=MWsyazFuaWo3MDNwcg%3D%3D&utm_source=qr',
       icon: Instagram,
     },
     {
       name: 'TikTok',
-      href: 'https://www.tiktok.com/@infinite.smells?_r=1&_t=ZT-99xYwq5OHsb',
+      href: tiktok || 'https://www.tiktok.com/@infinite.smells?_r=1&_t=ZT-99xYwq5OHsb',
       icon: TikTokIcon,
     },
     {
       name: 'Facebook',
-      href: 'https://www.facebook.com/share/1d2icEcQhn/?mibextid=wwXIfr',
+      href: facebook || 'https://www.facebook.com/share/1d2icEcQhn/?mibextid=wwXIfr',
       icon: Facebook,
     },
     {
       name: 'WhatsApp',
-      href: whatsapp ? `https://wa.me/${whatsapp.replace(/\D/g, '')}` : 'https://wa.me/18090000000',
+      href: whatsapp ? `https://wa.me/${whatsapp.replace(/\D/g, '')}` : 'https://wa.me/18092498196',
       icon: WhatsAppIcon,
     },
   ]

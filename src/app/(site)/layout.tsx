@@ -26,7 +26,13 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
       <main>{children}
       <CatalogSettingsModal />
     </main>
-      <Footer name={settings.name} whatsapp={settings.whatsapp} />
+      <Footer
+        name={settings.name}
+        whatsapp={settings.whatsapp}
+        instagram={settings.instagramUrl}
+        tiktok={settings.tiktokUrl}
+        facebook={settings.facebookUrl}
+      />
     </CartProvider>
   )
 }

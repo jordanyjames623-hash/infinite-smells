@@ -1,234 +1,1112 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { useAdmin } from '@/components/admin/AdminContext'
-import { Field, Loading, PageTitle } from '@/components/admin/ui'
+import { Field, LiquidCard, Loading, PageTitle } from '@/components/admin/ui'
 import { rows, useLoad } from '@/components/admin/hooks'
 import { waNumber } from '@/lib/format'
-import Link from 'next/link'
-import { AlertTriangle, Trash2, Lock, X, FileSpreadsheet, Layers } from 'lucide-react'
-import { saveSettingsAction, resetSalesAndHistoryAction } from '@/actions/settings'
+import {
+  AlertTriangle,
+  Building2,
+  Check,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  FileSpreadsheet,
+  Globe,
+  Instagram,
+  Facebook,
+  Key,
+  Layers,
+  Lock,
+  Moon,
+  Palette,
+  RotateCcw,
+  Save,
+  ShieldAlert,
+  Sun,
+  Trash2,
+  Truck,
+  User,
+  X,
+} from 'lucide-react'
+import {
+  saveSettingsAction,
+  updateCompanySettingsAction,
+  updateUserProfileSettingsAction,
+  getUserDangerPinStatusAction,
+  saveUserDangerPinAction,
+  resetSalesAndHistoryAction,
+} from '@/actions/settings'
 
 export default function ConfiguracionPage() {
-  const { supabase, toast } = useAdmin()
-  const [name, setName] = useState('')
-  const [wa, setWa] = useState('')
+  const { company, companyId, profile, supabase, toast, reloadCompany } = useAdmin()
+
+  // Control de Pestañas
+  const [activeTab, setActiveTab] = useState<'perfil' | 'empresa' | 'apariencia' | 'tienda' | 'envios' | 'seguridad'>('perfil')
+
+  // Estado 1: Mi Perfil
+  const [fullName, setFullName] = useState('')
+  const [userEmail, setUserEmail] = useState('')
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [showPass, setShowPass] = useState(false)
+  const [savingProfile, setSavingProfile] = useState(false)
+
+  // Estado 2: Datos de Empresa
+  const [compName, setCompName] = useState('')
+  const [compLegalName, setCompLegalName] = useState('')
+  const [compRnc, setCompRnc] = useState('')
+  const [compPhone, setCompPhone] = useState('')
+  const [compEmail, setCompEmail] = useState('')
+  const [compAddress, setCompAddress] = useState('')
+  const [compTax, setCompTax] = useState('18')
+  const [compCurrency, setCompCurrency] = useState('DOP')
+  const [savingCompany, setSavingCompany] = useState(false)
+
+  // Estado 3: Apariencia
+  const [theme, setTheme] = useState<'dark' | 'light' | 'system'>('dark')
+
+  // Estado 4: Tienda Online & Redes Sociales
+  const [storeName, setStoreName] = useState('')
+  const [storeLogoUrl, setStoreLogoUrl] = useState('')
+  const [storeSlogan, setStoreSlogan] = useState('')
+  const [storeWa, setStoreWa] = useState('')
+  const [storeInstagram, setStoreInstagram] = useState('')
+  const [storeTiktok, setStoreTiktok] = useState('')
+  const [storeFacebook, setStoreFacebook] = useState('')
+  const [savingStore, setSavingStore] = useState(false)
+
+  // Estado 5: Envíos
   const [feeDelivery, setFeeDelivery] = useState('150')
   const [feeSfm, setFeeSfm] = useState('200')
   const [feeOtherCity, setFeeOtherCity] = useState('300')
-  const [busy, setBusy] = useState(false)
+  const [savingShipping, setSavingShipping] = useState(false)
 
+  // Estado 6: Seguridad & Zona de Peligro
+  const [hasCustomDangerPin, setHasCustomDangerPin] = useState(false)
+  const [newDangerPin, setNewDangerPin] = useState('')
+  const [authForDangerPin, setAuthForDangerPin] = useState('')
+  const [savingPin, setSavingPin] = useState(false)
+
+  // Modal para Borrar Todo
   const [showResetModal, setShowResetModal] = useState(false)
-  const [resetPassword, setResetPassword] = useState('')
-  const [resetting, setResetting] = useState(false)
+  const [resetAuthKey, setResetAuthKey] = useState('')
+  const [resettingHistory, setResettingHistory] = useState(false)
 
-  const data = useLoad(() => rows<{ key: string; value: unknown }>(supabase.from('settings').select('key,value')), [])
+  // Carga de configuración de settings y estado del PIN
+  const settingsData = useLoad(async () => {
+    const [settRes, pinRes] = await Promise.all([
+      rows<{ key: string; value: unknown }>(supabase.from('settings').select('key,value')),
+      getUserDangerPinStatusAction(),
+    ])
+    return {
+      settings: settRes,
+      pinStatus: pinRes,
+    }
+  }, [supabase])
 
+  // Cargar tema desde localStorage
   useEffect(() => {
-    if (!data.data) return
-    const m = new Map(data.data.map((r) => [r.key, r.value]))
-    setName(String(m.get('business_name') ?? 'Infinite Smells'))
-    setWa(String(m.get('whatsapp_number') ?? ''))
-    const baseFee = String(m.get('shipping_fee') ?? '150')
-    setFeeDelivery(String(m.get('shipping_fee_delivery') ?? baseFee))
-    setFeeSfm(String(m.get('shipping_fee_sfm') ?? '200'))
-    setFeeOtherCity(String(m.get('shipping_fee_other_city') ?? m.get('shipping_fee_otra_ciudad') ?? '300'))
-  }, [data.data])
-
-  async function save() {
-    const number = wa.trim() ? waNumber(wa) : ''
-    if (number && number.length < 10) return toast('El número de WhatsApp parece incompleto', 'err')
-    setBusy(true)
     try {
+      const savedTheme = (localStorage.getItem('infinite_admin_theme') as any) || 'dark'
+      setTheme(savedTheme)
+    } catch {}
+  }, [])
+
+  // Inicializar campos de Perfil y Empresa
+  useEffect(() => {
+    if (profile) {
+      setFullName(profile.full_name || '')
+      setUserEmail(profile.email || '')
+    }
+    if (company) {
+      setCompName(company.name || '')
+      setCompLegalName(company.legal_name || '')
+      setCompRnc(company.rnc || '')
+      setCompPhone(company.phone || '')
+      setCompEmail(company.email || '')
+      setCompAddress(company.address || '')
+      setCompTax(String(company.tax_percentage ?? 18))
+      setCompCurrency(company.currency || 'DOP')
+    }
+  }, [profile, company])
+
+  // Sincronizar datos de settings de la tienda
+  useEffect(() => {
+    if (!settingsData.data?.settings) return
+    const map = new Map(settingsData.data.settings.map((r) => [r.key, r.value]))
+
+    setStoreName(String(map.get('business_name') ?? 'Infinite Smells'))
+    setStoreLogoUrl(String(map.get('logo_url') ?? ''))
+    setStoreSlogan(String(map.get('catalog_slogan') ?? 'Fragancias exclusivas 100% originales'))
+    setStoreWa(String(map.get('whatsapp_number') ?? '18092498196'))
+    setStoreInstagram(String(map.get('instagram_url') ?? 'https://www.instagram.com/infinitesmells_jc'))
+    setStoreTiktok(String(map.get('tiktok_url') ?? 'https://www.tiktok.com/@infinite.smells'))
+    setStoreFacebook(String(map.get('facebook_url') ?? 'https://www.facebook.com/share/1d2icEcQhn/'))
+
+    const baseFee = String(map.get('shipping_fee') ?? '150')
+    setFeeDelivery(String(map.get('shipping_fee_delivery') ?? baseFee))
+    setFeeSfm(String(map.get('shipping_fee_sfm') ?? '200'))
+    setFeeOtherCity(String(map.get('shipping_fee_other_city') ?? map.get('shipping_fee_otra_ciudad') ?? '300'))
+
+    if (settingsData.data.pinStatus) {
+      setHasCustomDangerPin(Boolean(settingsData.data.pinStatus.hasCustomPin))
+    }
+  }, [settingsData.data])
+
+  // Acción 1: Guardar Perfil de Usuario
+  async function handleSaveProfile(e: React.FormEvent) {
+    e.preventDefault()
+    if (!fullName.trim()) return toast('El nombre no puede estar vacío', 'err')
+
+    setSavingProfile(true)
+    try {
+      const res = await updateUserProfileSettingsAction({
+        fullName: fullName.trim(),
+        currentPassword: currentPassword.trim() || undefined,
+        newPassword: newPassword.trim() || undefined,
+      })
+
+      if (!res.success) {
+        return toast(res.error || 'Error al actualizar perfil', 'err')
+      }
+
+      toast('Perfil actualizado correctamente')
+      setCurrentPassword('')
+      setNewPassword('')
+      setShowPass(false)
+    } catch (e: any) {
+      toast(e?.message || 'Error al guardar perfil', 'err')
+    } finally {
+      setSavingProfile(false)
+    }
+  }
+
+  // Acción 2: Guardar Datos de la Empresa
+  async function handleSaveCompany(e: React.FormEvent) {
+    e.preventDefault()
+    if (!compName.trim()) return toast('El nombre de la empresa es obligatorio', 'err')
+
+    setSavingCompany(true)
+    try {
+      const res = await updateCompanySettingsAction({
+        companyId: company?.id || companyId,
+        name: compName.trim(),
+        legalName: compLegalName.trim() || undefined,
+        rnc: compRnc.trim() || undefined,
+        phone: compPhone.trim() || undefined,
+        email: compEmail.trim() || undefined,
+        address: compAddress.trim() || undefined,
+        currency: compCurrency.trim() || 'DOP',
+        taxPercentage: Number(compTax) || 18,
+      })
+
+      if (!res.success) {
+        return toast(res.error || 'Error al actualizar empresa', 'err')
+      }
+
+      toast('Datos corporativos y fiscales actualizados')
+      reloadCompany()
+    } catch (e: any) {
+      toast(e?.message || 'Error al guardar datos de la empresa', 'err')
+    } finally {
+      setSavingCompany(false)
+    }
+  }
+
+  // Acción 3: Cambiar Tema Visual
+  function handleSelectTheme(newTheme: 'dark' | 'light' | 'system') {
+    setTheme(newTheme)
+    try {
+      localStorage.setItem('infinite_admin_theme', newTheme)
+      if (newTheme === 'dark') {
+        document.documentElement.classList.add('dark')
+        localStorage.setItem('infinite_theme', 'dark')
+      } else if (newTheme === 'light') {
+        document.documentElement.classList.remove('dark')
+        localStorage.setItem('infinite_theme', 'light')
+      } else {
+        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+        if (prefersDark) {
+          document.documentElement.classList.add('dark')
+        } else {
+          document.documentElement.classList.remove('dark')
+        }
+      }
+      toast(`Tema visual cambiado a: ${newTheme === 'dark' ? 'Modo Oscuro' : newTheme === 'light' ? 'Modo Claro' : 'Automático'}`)
+    } catch (e) {
+      console.warn('Error guardando tema:', e)
+    }
+  }
+
+  // Acción 4: Guardar Ajustes de Tienda Online & Redes Sociales
+  async function handleSaveStoreSettings(e: React.FormEvent) {
+    e.preventDefault()
+    setSavingStore(true)
+    try {
+      const formattedWa = storeWa.trim() ? waNumber(storeWa) : ''
       const res = await saveSettingsAction({
-        businessName: name.trim() || 'Infinite Smells',
-        whatsappNumber: number,
+        businessName: storeName.trim() || 'Infinite Smells',
+        logoUrl: storeLogoUrl.trim() || undefined,
+        slogan: storeSlogan.trim() || undefined,
+        whatsappNumber: formattedWa,
+        instagramUrl: storeInstagram.trim() || undefined,
+        tiktokUrl: storeTiktok.trim() || undefined,
+        facebookUrl: storeFacebook.trim() || undefined,
         shippingFeeDelivery: Number(feeDelivery) || 0,
         shippingFeeSfm: Number(feeSfm) || 0,
         shippingFeeOtherCity: Number(feeOtherCity) || 0,
       })
+
       if (!res.success) {
-        return toast(res.error || 'Error al guardar configuración', 'err')
+        return toast(res.error || 'Error al guardar tienda', 'err')
       }
-      setWa(number)
-      toast('Configuración guardada exitosamente')
-      data.reload()
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : (e as { message?: string })?.message || String(e)
-      toast(msg, 'err')
+
+      toast('Identidad de la tienda online y redes guardadas con éxito')
+      settingsData.reload()
+    } catch (e: any) {
+      toast(e?.message || 'Error al guardar tienda', 'err')
     } finally {
-      setBusy(false)
+      setSavingStore(false)
     }
   }
 
-  async function handleResetHistory() {
-    if (!resetPassword.trim()) {
-      return toast('Debes ingresar la contraseña de seguridad', 'err')
-    }
-    if (resetPassword !== 'James161423') {
-      return toast('Contraseña incorrecta. Acción denegada.', 'err')
-    }
-
-    setResetting(true)
+  // Acción 5: Guardar Tarifas de Envío
+  async function handleSaveShipping(e: React.FormEvent) {
+    e.preventDefault()
+    setSavingShipping(true)
     try {
-      const res = await resetSalesAndHistoryAction(resetPassword)
+      const res = await saveSettingsAction({
+        businessName: storeName.trim() || 'Infinite Smells',
+        logoUrl: storeLogoUrl.trim() || undefined,
+        slogan: storeSlogan.trim() || undefined,
+        whatsappNumber: storeWa.trim() || '18092498196',
+        instagramUrl: storeInstagram.trim() || undefined,
+        tiktokUrl: storeTiktok.trim() || undefined,
+        facebookUrl: storeFacebook.trim() || undefined,
+        shippingFeeDelivery: Number(feeDelivery) || 0,
+        shippingFeeSfm: Number(feeSfm) || 0,
+        shippingFeeOtherCity: Number(feeOtherCity) || 0,
+      })
+
       if (!res.success) {
-        throw new Error(res.error || 'Error al ejecutar en la base de datos')
+        return toast(res.error || 'Error al guardar tarifas', 'err')
       }
 
-      toast(res.message || 'Historial de ventas, pedidos y movimientos eliminado con éxito')
-      setShowResetModal(false)
-      setResetPassword('')
-      data.reload()
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : (e as { message?: string })?.message || 'Error al eliminar historial'
-      toast(msg, 'err')
+      toast('Tarifas de envío actualizadas')
+      settingsData.reload()
+    } catch (e: any) {
+      toast(e?.message || 'Error al guardar tarifas', 'err')
     } finally {
-      setResetting(false)
+      setSavingShipping(false)
+    }
+  }
+
+  // Acción 6: Asignar / Personalizar Clave de Peligro del Usuario
+  async function handleSaveDangerPin(e: React.FormEvent) {
+    e.preventDefault()
+    if (!newDangerPin.trim() || newDangerPin.trim().length < 4) {
+      return toast('La clave de autorización debe tener al menos 4 caracteres', 'err')
+    }
+    if (!authForDangerPin.trim()) {
+      return toast('Ingresa tu contraseña actual de acceso o clave maestra para confirmar', 'err')
+    }
+
+    setSavingPin(true)
+    try {
+      const res = await saveUserDangerPinAction({
+        newPin: newDangerPin.trim(),
+        authorizationPass: authForDangerPin.trim(),
+      })
+
+      if (!res.success) {
+        return toast(res.error || 'No se pudo guardar la clave', 'err')
+      }
+
+      toast('¡Clave de autorización personalizada guardada con éxito para tu usuario!')
+      setHasCustomDangerPin(true)
+      setNewDangerPin('')
+      setAuthForDangerPin('')
+      settingsData.reload()
+    } catch (e: any) {
+      toast(e?.message || 'Error al guardar clave de autorización', 'err')
+    } finally {
+      setSavingPin(false)
+    }
+  }
+
+  // Acción 7: Ejecutar Borrado Total en Zona de Peligro
+  async function handleExecuteResetHistory() {
+    if (!resetAuthKey.trim()) {
+      return toast('Debes ingresar tu contraseña de autorización para continuar', 'err')
+    }
+
+    setResettingHistory(true)
+    try {
+      const res = await resetSalesAndHistoryAction(resetAuthKey.trim())
+      if (!res.success) {
+        throw new Error(res.error || 'Acción rechazada por el servidor')
+      }
+
+      toast(res.message || 'Historial de ventas, pedidos y movimientos de caja reseteado exitosamente')
+      setShowResetModal(false)
+      setResetAuthKey('')
+      settingsData.reload()
+    } catch (e: any) {
+      toast(e?.message || 'Error al resetear historial', 'err')
+    } finally {
+      setResettingHistory(false)
     }
   }
 
   return (
-    <>
-      <PageTitle title="Configuración" sub="Ajustes generales de la tienda y mantenimiento del sistema" />
-      {data.loading && !data.data ? (
-        <Loading error={data.error} />
+    <div className="space-y-6 pb-20 animate-fade-in">
+      {/* CABECERA PRINCIPAL */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-5">
+        <div>
+          <span className="text-xs font-mono font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+            <Building2 size={14} /> Panel Integral de Configuración
+          </span>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-sand-50 mt-1">
+            Configuración del Sistema
+          </h1>
+          <p className="text-xs sm:text-sm text-sand-200/60 mt-1">
+            Gestiona tu perfil, datos fiscales de la empresa, apariencia, tienda online y seguridad.
+          </p>
+        </div>
+
+        <Link
+          href="/catalogo"
+          target="_blank"
+          className="flex items-center gap-2 rounded-2xl bg-white/[0.05] hover:bg-white/10 border border-white/10 px-4 py-2.5 text-xs font-bold text-sand-100 transition shadow-sm active:scale-95 shrink-0"
+        >
+          <Globe size={15} className="text-emerald-400" />
+          <span>Ver Catálogo Online</span>
+        </Link>
+      </div>
+
+      {/* BARRA DE NAVEGACIÓN POR PESTAÑAS */}
+      <div className="flex items-center gap-2 overflow-x-auto border-b border-white/10 pb-3 no-scrollbar">
+        <button
+          type="button"
+          onClick={() => setActiveTab('perfil')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+            activeTab === 'perfil'
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+              : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
+          }`}
+        >
+          <User size={14} />
+          <span>Mi Perfil</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('empresa')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+            activeTab === 'empresa'
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+              : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
+          }`}
+        >
+          <Building2 size={14} />
+          <span>Empresa & Fiscal</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('apariencia')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+            activeTab === 'apariencia'
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+              : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
+          }`}
+        >
+          <Palette size={14} />
+          <span>Apariencia (Claro / Oscuro)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('tienda')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+            activeTab === 'tienda'
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+              : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
+          }`}
+        >
+          <Globe size={14} />
+          <span>Editar Página & Redes</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('envios')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+            activeTab === 'envios'
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+              : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
+          }`}
+        >
+          <Truck size={14} />
+          <span>Tarifas de Envíos</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('seguridad')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+            activeTab === 'seguridad'
+              ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40 shadow-sm'
+              : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
+          }`}
+        >
+          <ShieldAlert size={14} />
+          <span>Seguridad & Peligro</span>
+        </button>
+      </div>
+
+      {settingsData.loading && !settingsData.data ? (
+        <Loading error={settingsData.error} />
       ) : (
-        <div className="max-w-xl space-y-8">
-          <div className="card space-y-5 p-6">
-            <Field label="Nombre del negocio">
-              <input className="field" value={name} onChange={(e) => setName(e.target.value)} />
-            </Field>
-            <Field label="WhatsApp que recibe los pedidos" hint="Con código de país, solo dígitos. Si escribes 10 dígitos se agrega el +1 (RD). Ej: 18092498196">
-              <input className="field" inputMode="tel" value={wa} onChange={(e) => setWa(e.target.value)} placeholder="18092498196" />
-            </Field>
-            {/* SECCIÓN DE TARIFAS DE ENVÍO */}
-            <div className="space-y-4 pt-3 border-t border-white/10">
-              <div>
-                <h3 className="font-semibold text-sm text-sand-50">Tarifas de envío según zona</h3>
-                <p className="text-xs text-sand-200/50">
-                  Asigna el precio de envío para cada zona. El cliente seleccionará su zona en el carrito de compras.
-                </p>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                <Field label="Delivery (RD$)" hint="Urbano / Motor local">
-                  <input
-                    className="field font-mono font-semibold"
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={feeDelivery}
-                    onChange={(e) => setFeeDelivery(e.target.value)}
-                  />
-                </Field>
-
-                <Field label="SFM (RD$)" hint="San Francisco de Macorís">
-                  <input
-                    className="field font-mono font-semibold"
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={feeSfm}
-                    onChange={(e) => setFeeSfm(e.target.value)}
-                  />
-                </Field>
-
-                <Field label="Otra ciudad (RD$)" hint="Envío nacional / Provincias">
-                  <input
-                    className="field font-mono font-semibold"
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={feeOtherCity}
-                    onChange={(e) => setFeeOtherCity(e.target.value)}
-                  />
-                </Field>
-              </div>
-            </div>
-            <button type="button" className="btn-primary" disabled={busy} onClick={save}>
-              {busy ? 'Guardando…' : 'Guardar configuración'}
-            </button>
-          </div>
-
-          {/* SECCIÓN: IMPORTAR & EXPORTAR CATÁLOGO Y DATOS */}
-          <div className="card space-y-4 p-6 border border-emerald-500/30 bg-emerald-950/10">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400">
-                  Herramientas de datos
-                </span>
-                <h3 className="font-display text-lg font-bold text-sand-50">
-                  Importar y Exportar Catálogo
-                </h3>
-                <p className="text-xs text-sand-200/60 mt-0.5">
-                  Copia tu catálogo desde Excel/CSV o utiliza nuestra galería rápida de fragancias.
-                </p>
-              </div>
-              <Link
-                href="/admin/datos"
-                className="self-start rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-bold text-white shadow transition active:scale-95 shrink-0"
-              >
-                Abrir Centro de Datos →
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-              <Link
-                href="/admin/datos"
-                className="flex items-center gap-3 p-3.5 rounded-2xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] transition group"
-              >
-                <div className="grid h-10 w-10 place-items-center rounded-xl bg-amber-500/10 text-amber-300 border border-amber-500/20">
-                  <FileSpreadsheet size={18} />
+        <div className="space-y-6">
+          {/* ================= PESTAÑA 1: MI PERFIL (DATOS DEL USUARIO) ================= */}
+          {activeTab === 'perfil' && (
+            <div className="max-w-2xl space-y-6 animate-fade-in">
+              {/* Tarjeta Resumen del Usuario */}
+              <div className="flex items-center gap-4 rounded-3xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-xl">
+                <div className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-emerald-600 to-army-800 text-lg font-bold text-white shadow-lift ring-2 ring-emerald-400/30">
+                  {fullName ? fullName.slice(0, 2).toUpperCase() : 'US'}
                 </div>
                 <div>
-                  <span className="text-[10px] font-mono font-bold text-amber-400 block uppercase">Traes un Excel</span>
-                  <span className="text-xs font-bold text-sand-50 group-hover:text-amber-200 transition">Subir archivo .csv/.xlsx</span>
+                  <div className="flex items-center gap-2">
+                    <h2 className="font-display text-lg font-bold text-sand-50">{fullName || 'Usuario'}</h2>
+                    <span className="rounded-full bg-emerald-500/20 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-mono font-bold text-emerald-300 uppercase">
+                      {profile?.role || 'Personal'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-sand-200/60 mt-0.5">{userEmail}</p>
                 </div>
-              </Link>
+              </div>
 
-              <Link
-                href="/admin/datos"
-                className="flex items-center gap-3 p-3.5 rounded-2xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] transition group"
-              >
-                <div className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
-                  <Layers size={18} />
+              {/* Formulario de Perfil */}
+              <LiquidCard>
+                <form onSubmit={handleSaveProfile} className="space-y-5">
+                  <div className="border-b border-white/10 pb-3">
+                    <h3 className="font-display text-base font-bold text-sand-50">Información Personal</h3>
+                    <p className="text-xs text-sand-200/60">Actualiza tus datos de identificación y acceso.</p>
+                  </div>
+
+                  <Field label="Nombre Completo">
+                    <input
+                      className="field"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Tu nombre y apellido"
+                      required
+                    />
+                  </Field>
+
+                  <Field label="Correo Electrónico de Acceso" hint="Vinculado a tu sesión principal">
+                    <input className="field opacity-60 cursor-not-allowed bg-black/40" value={userEmail} disabled />
+                  </Field>
+
+                  {/* Sección Cambio de Contraseña */}
+                  <div className="rounded-2xl border border-white/10 bg-black/30 p-4 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h4 className="text-xs font-bold text-sand-100 flex items-center gap-1.5">
+                          <Key size={14} className="text-emerald-400" /> Cambio de Contraseña de Inicio de Sesión
+                        </h4>
+                        <p className="text-[11px] text-sand-200/50 mt-0.5">
+                          Deja estos campos en blanco si no deseas cambiar tu contraseña actual.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowPass(!showPass)}
+                        className="text-xs text-sand-200/60 hover:text-sand-100 flex items-center gap-1"
+                      >
+                        {showPass ? <EyeOff size={14} /> : <Eye size={14} />}
+                        <span>{showPass ? 'Ocultar' : 'Ver'}</span>
+                      </button>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Field label="Contraseña Actual" hint="Requerida para confirmar">
+                        <input
+                          type={showPass ? 'text' : 'password'}
+                          className="field"
+                          value={currentPassword}
+                          onChange={(e) => setCurrentPassword(e.target.value)}
+                          placeholder="Tu clave actual..."
+                        />
+                      </Field>
+
+                      <Field label="Nueva Contraseña" hint="Mínimo 6 caracteres">
+                        <input
+                          type={showPass ? 'text' : 'password'}
+                          className="field"
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="Tu nueva clave..."
+                        />
+                      </Field>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={savingProfile}
+                    className="btn-primary inline-flex items-center gap-2 cursor-pointer shadow-lift"
+                  >
+                    <Save size={15} />
+                    <span>{savingProfile ? 'Guardando…' : 'Guardar Datos de Perfil'}</span>
+                  </button>
+                </form>
+              </LiquidCard>
+            </div>
+          )}
+
+          {/* ================= PESTAÑA 2: EMPRESA & FISCAL ================= */}
+          {activeTab === 'empresa' && (
+            <div className="max-w-2xl space-y-6 animate-fade-in">
+              <LiquidCard>
+                <form onSubmit={handleSaveCompany} className="space-y-5">
+                  <div className="border-b border-white/10 pb-3">
+                    <h3 className="font-display text-base font-bold text-sand-50">Identidad Corporativa & Fiscal</h3>
+                    <p className="text-xs text-sand-200/60">
+                      Datos formales utilizados para recibos, cotizaciones y comprobantes contables.
+                    </p>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Nombre Comercial">
+                      <input
+                        className="field"
+                        value={compName}
+                        onChange={(e) => setCompName(e.target.value)}
+                        placeholder="Ej. Infinite Smells"
+                        required
+                      />
+                    </Field>
+
+                    <Field label="Razón Social / Nombre Legal">
+                      <input
+                        className="field"
+                        value={compLegalName}
+                        onChange={(e) => setCompLegalName(e.target.value)}
+                        placeholder="Ej. Infinite Smells SRL"
+                      />
+                    </Field>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="RNC / Cédula Fiscal" hint="Registro Nacional de Contribuyentes">
+                      <input
+                        className="field font-mono"
+                        value={compRnc}
+                        onChange={(e) => setCompRnc(e.target.value)}
+                        placeholder="1-32-XXXXX-X"
+                      />
+                    </Field>
+
+                    <Field label="Teléfono de la Sede Principal">
+                      <input
+                        className="field font-mono"
+                        value={compPhone}
+                        onChange={(e) => setCompPhone(e.target.value)}
+                        placeholder="809-249-8196"
+                      />
+                    </Field>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Correo Corporativo">
+                      <input
+                        className="field"
+                        type="email"
+                        value={compEmail}
+                        onChange={(e) => setCompEmail(e.target.value)}
+                        placeholder="contacto@infinitesmells.com"
+                      />
+                    </Field>
+
+                    <Field label="Moneda de Facturación">
+                      <select
+                        className="field cursor-pointer"
+                        value={compCurrency}
+                        onChange={(e) => setCompCurrency(e.target.value)}
+                      >
+                        <option value="DOP" className="bg-[#07130b]">DOP (RD$ - Peso Dominicano)</option>
+                        <option value="USD" className="bg-[#07130b]">USD ($ - Dólar Estadounidense)</option>
+                      </select>
+                    </Field>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Dirección Central / Ubicación">
+                      <input
+                        className="field"
+                        value={compAddress}
+                        onChange={(e) => setCompAddress(e.target.value)}
+                        placeholder="San Francisco de Macorís, Rep. Dom."
+                      />
+                    </Field>
+
+                    <Field label="ITBIS / Impuesto por Defecto (%)" hint="Aplicable a facturas y reportes">
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.5"
+                        className="field font-mono"
+                        value={compTax}
+                        onChange={(e) => setCompTax(e.target.value)}
+                        placeholder="18"
+                      />
+                    </Field>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={savingCompany}
+                    className="btn-primary inline-flex items-center gap-2 cursor-pointer shadow-lift"
+                  >
+                    <Save size={15} />
+                    <span>{savingCompany ? 'Guardando…' : 'Guardar Información de Empresa'}</span>
+                  </button>
+                </form>
+              </LiquidCard>
+            </div>
+          )}
+
+          {/* ================= PESTAÑA 3: APARIENCIA (CLARO / OSCURO) ================= */}
+          {activeTab === 'apariencia' && (
+            <div className="max-w-2xl space-y-6 animate-fade-in">
+              <LiquidCard>
+                <div className="border-b border-white/10 pb-3">
+                  <h3 className="font-display text-base font-bold text-sand-50">Tema y Preferencias Visuales</h3>
+                  <p className="text-xs text-sand-200/60">
+                    Personaliza la experiencia visual del panel administrativo y el catálogo.
+                  </p>
                 </div>
+
+                <div className="grid gap-4 sm:grid-cols-3 pt-2">
+                  {/* Tarjeta Modo Oscuro */}
+                  <div
+                    onClick={() => handleSelectTheme('dark')}
+                    className={`rounded-2xl border p-4 cursor-pointer transition-all duration-200 ${
+                      theme === 'dark'
+                        ? 'border-emerald-500 bg-emerald-950/30 shadow-lift ring-2 ring-emerald-500/20'
+                        : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="grid h-10 w-10 place-items-center rounded-xl bg-black text-sand-100 border border-white/10">
+                        <Moon size={18} />
+                      </span>
+                      {theme === 'dark' && (
+                        <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+                          <Check size={12} /> Activo
+                        </span>
+                      )}
+                    </div>
+                    <h4 className="font-display text-sm font-bold text-sand-50">Modo Oscuro</h4>
+                    <p className="text-xs text-sand-200/60 mt-1">
+                      Fondo carbón y verde esmeralda Infinite Smells. Ideal para baja fatiga visual.
+                    </p>
+                  </div>
+
+                  {/* Tarjeta Modo Claro */}
+                  <div
+                    onClick={() => handleSelectTheme('light')}
+                    className={`rounded-2xl border p-4 cursor-pointer transition-all duration-200 ${
+                      theme === 'light'
+                        ? 'border-emerald-500 bg-emerald-950/30 shadow-lift ring-2 ring-emerald-500/20'
+                        : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="grid h-10 w-10 place-items-center rounded-xl bg-sand-100 text-amber-900 border border-black/10">
+                        <Sun size={18} />
+                      </span>
+                      {theme === 'light' && (
+                        <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+                          <Check size={12} /> Activo
+                        </span>
+                      )}
+                    </div>
+                    <h4 className="font-display text-sm font-bold text-sand-50">Modo Claro</h4>
+                    <p className="text-xs text-sand-200/60 mt-1">
+                      Fondos crema, arena y alto contraste diurno para entornos muy iluminados.
+                    </p>
+                  </div>
+
+                  {/* Tarjeta Automático / Sistema */}
+                  <div
+                    onClick={() => handleSelectTheme('system')}
+                    className={`rounded-2xl border p-4 cursor-pointer transition-all duration-200 ${
+                      theme === 'system'
+                        ? 'border-emerald-500 bg-emerald-950/30 shadow-lift ring-2 ring-emerald-500/20'
+                        : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/10 text-sand-100 border border-white/10">
+                        <Palette size={18} />
+                      </span>
+                      {theme === 'system' && (
+                        <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+                          <Check size={12} /> Activo
+                        </span>
+                      )}
+                    </div>
+                    <h4 className="font-display text-sm font-bold text-sand-50">Automático</h4>
+                    <p className="text-xs text-sand-200/60 mt-1">
+                      Sincronizado automáticamente con el modo de pantalla de tu dispositivo.
+                    </p>
+                  </div>
+                </div>
+              </LiquidCard>
+            </div>
+          )}
+
+          {/* ================= PESTAÑA 4: EDITAR PÁGINA & REDES SOCIALES ================= */}
+          {activeTab === 'tienda' && (
+            <div className="max-w-2xl space-y-6 animate-fade-in">
+              <LiquidCard>
+                <form onSubmit={handleSaveStoreSettings} className="space-y-6">
+                  <div className="border-b border-white/10 pb-3">
+                    <h3 className="font-display text-base font-bold text-sand-50">
+                      Personalización del Catálogo Online & Redes
+                    </h3>
+                    <p className="text-xs text-sand-200/60">
+                      Modifica el logo, eslogan y las redes sociales que tus clientes ven en el catálogo y comprobantes.
+                    </p>
+                  </div>
+
+                  {/* SECCIÓN LOGO */}
+                  <div className="rounded-2xl border border-white/10 bg-black/30 p-5 space-y-4">
+                    <label className="text-xs font-bold uppercase tracking-wider text-sand-100 block">
+                      Logo de la Tienda
+                    </label>
+
+                    <div className="flex flex-col sm:flex-row items-center gap-5">
+                      <div className="relative flex h-20 w-20 shrink-0 items-center justify-center rounded-full border border-army-400/40 bg-black/60 shadow-lift overflow-hidden">
+                        <img
+                          src={storeLogoUrl.trim() || '/logo.png'}
+                          alt="Logo Infinite Smells"
+                          className="h-full w-full object-cover"
+                          onError={(e) => {
+                            ;(e.target as HTMLImageElement).src = '/logo.png'
+                          }}
+                        />
+                      </div>
+
+                      <div className="flex-1 w-full space-y-2">
+                        <Field label="URL o Enlace de la Imagen del Logo" hint="Pega la URL de tu imagen (JPG, PNG o WebP)">
+                          <input
+                            className="field font-mono text-xs"
+                            value={storeLogoUrl}
+                            onChange={(e) => setStoreLogoUrl(e.target.value)}
+                            placeholder="https://ejemplo.com/mi-logo.png (o deja vacío para usar /logo.png)"
+                          />
+                        </Field>
+                        {storeLogoUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setStoreLogoUrl('')}
+                            className="text-[11px] text-sand-200/50 hover:text-rose-300 transition"
+                          >
+                            Restablecer logo predeterminado
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* IDENTIDAD DE MARCA */}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Nombre en el Catálogo">
+                      <input
+                        className="field"
+                        value={storeName}
+                        onChange={(e) => setStoreName(e.target.value)}
+                        placeholder="Infinite Smells"
+                        required
+                      />
+                    </Field>
+
+                    <Field label="WhatsApp de Pedidos" hint="Con código de país. Ej: 18092498196">
+                      <input
+                        className="field font-mono"
+                        value={storeWa}
+                        onChange={(e) => setStoreWa(e.target.value)}
+                        placeholder="18092498196"
+                        required
+                      />
+                    </Field>
+                  </div>
+
+                  <Field label="Eslogan o Frase de Presentación">
+                    <input
+                      className="field"
+                      value={storeSlogan}
+                      onChange={(e) => setStoreSlogan(e.target.value)}
+                      placeholder="Fragancias exclusivas 100% originales que definen tu presencia."
+                    />
+                  </Field>
+
+                  {/* REDES SOCIALES */}
+                  <div className="space-y-4 pt-3 border-t border-white/10">
+                    <div>
+                      <h4 className="font-semibold text-sm text-sand-50">Enlaces de Redes Sociales</h4>
+                      <p className="text-xs text-sand-200/50">
+                        Estos enlaces se mostrarán en los botones de contacto del pie de página y menú del catálogo.
+                      </p>
+                    </div>
+
+                    <div className="space-y-3">
+                      <Field label="Instagram" hint="Enlace directo a tu perfil">
+                        <div className="relative">
+                          <input
+                            className="field pl-9"
+                            value={storeInstagram}
+                            onChange={(e) => setStoreInstagram(e.target.value)}
+                            placeholder="https://www.instagram.com/infinitesmells_jc"
+                          />
+                          <Instagram size={15} className="absolute left-3 top-3 text-rose-400" />
+                        </div>
+                      </Field>
+
+                      <Field label="TikTok" hint="Enlace directo a tu cuenta">
+                        <input
+                          className="field"
+                          value={storeTiktok}
+                          onChange={(e) => setStoreTiktok(e.target.value)}
+                          placeholder="https://www.tiktok.com/@infinite.smells"
+                        />
+                      </Field>
+
+                      <Field label="Facebook" hint="Enlace a tu página de Facebook">
+                        <div className="relative">
+                          <input
+                            className="field pl-9"
+                            value={storeFacebook}
+                            onChange={(e) => setStoreFacebook(e.target.value)}
+                            placeholder="https://www.facebook.com/share/..."
+                          />
+                          <Facebook size={15} className="absolute left-3 top-3 text-blue-400" />
+                        </div>
+                      </Field>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={savingStore}
+                    className="btn-primary inline-flex items-center gap-2 cursor-pointer shadow-lift"
+                  >
+                    <Save size={15} />
+                    <span>{savingStore ? 'Guardando…' : 'Guardar Cambios de Tienda Online'}</span>
+                  </button>
+                </form>
+              </LiquidCard>
+            </div>
+          )}
+
+          {/* ================= PESTAÑA 5: TARIFAS DE ENVÍOS ================= */}
+          {activeTab === 'envios' && (
+            <div className="max-w-2xl space-y-6 animate-fade-in">
+              <LiquidCard>
+                <form onSubmit={handleSaveShipping} className="space-y-5">
+                  <div className="border-b border-white/10 pb-3">
+                    <h3 className="font-display text-base font-bold text-sand-50">Tarifas de Envíos según Zona</h3>
+                    <p className="text-xs text-sand-200/60">
+                      Asigna los costos de envío que tus clientes podrán seleccionar al realizar pedidos en el carrito.
+                    </p>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <Field label="Delivery (RD$)" hint="Urbano / Motor local">
+                      <input
+                        className="field font-mono font-semibold"
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={feeDelivery}
+                        onChange={(e) => setFeeDelivery(e.target.value)}
+                        required
+                      />
+                    </Field>
+
+                    <Field label="SFM (RD$)" hint="San Francisco de Macorís">
+                      <input
+                        className="field font-mono font-semibold"
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={feeSfm}
+                        onChange={(e) => setFeeSfm(e.target.value)}
+                        required
+                      />
+                    </Field>
+
+                    <Field label="Otra ciudad (RD$)" hint="Envío nacional / Provincias">
+                      <input
+                        className="field font-mono font-semibold"
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={feeOtherCity}
+                        onChange={(e) => setFeeOtherCity(e.target.value)}
+                        required
+                      />
+                    </Field>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={savingShipping}
+                    className="btn-primary inline-flex items-center gap-2 cursor-pointer shadow-lift"
+                  >
+                    <Save size={15} />
+                    <span>{savingShipping ? 'Guardando…' : 'Guardar Tarifas de Envío'}</span>
+                  </button>
+                </form>
+              </LiquidCard>
+            </div>
+          )}
+
+          {/* ================= PESTAÑA 6: SEGURIDAD & ZONA DE PELIGRO ================= */}
+          {activeTab === 'seguridad' && (
+            <div className="max-w-2xl space-y-6 animate-fade-in">
+              {/* APARTADO: PERSONALIZAR CONTRASEÑA DE BORRAR TODO POR USUARIO */}
+              <LiquidCard>
+                <form onSubmit={handleSaveDangerPin} className="space-y-5">
+                  <div className="border-b border-white/10 pb-3 flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-display text-base font-bold text-sand-50 flex items-center gap-2">
+                        <Key size={16} className="text-amber-400" /> Clave Personal de Autorización para Zona de Peligro
+                      </h3>
+                      <p className="text-xs text-sand-200/60 mt-0.5">
+                        Cada usuario puede asignar su propia clave para confirmar acciones destructivas (como borrar todo).
+                      </p>
+                    </div>
+
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-mono font-bold border shrink-0 ${
+                        hasCustomDangerPin
+                          ? 'bg-emerald-500/20 border-emerald-500/30 text-emerald-300'
+                          : 'bg-amber-500/20 border-amber-500/30 text-amber-300'
+                      }`}
+                    >
+                      {hasCustomDangerPin ? 'CLAVE PERSONALIZADA ACTIVA' : 'PREDETERMINADA (LOGIN)'}
+                    </span>
+                  </div>
+
+                  <div className="rounded-2xl border border-white/10 bg-black/25 p-4 text-xs text-sand-200/70 leading-relaxed space-y-1">
+                    <p>
+                      <strong>¿Cómo funciona?</strong> Por defecto, tu clave de confirmación es tu{' '}
+                      <span className="text-sand-100 font-semibold">contraseña de inicio de sesión</span>.
+                    </p>
+                    <p>
+                      Si deseas un PIN o clave secreta exclusiva para borrar datos, puedes personalizarla aquí abajo.
+                    </p>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Nueva Clave Personalizada para Borrar" hint="Mínimo 4 caracteres (ej. PIN o clave)">
+                      <input
+                        type="password"
+                        className="field font-mono"
+                        value={newDangerPin}
+                        onChange={(e) => setNewDangerPin(e.target.value)}
+                        placeholder="Ingresa tu nueva clave de peligro..."
+                        required
+                      />
+                    </Field>
+
+                    <Field label="Contraseña Actual de Acceso" hint="Para autorizar la asignación">
+                      <input
+                        type="password"
+                        className="field"
+                        value={authForDangerPin}
+                        onChange={(e) => setAuthForDangerPin(e.target.value)}
+                        placeholder="Tu contraseña de inicio de sesión..."
+                        required
+                      />
+                    </Field>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={savingPin}
+                    className="inline-flex items-center gap-2 rounded-2xl bg-amber-600 hover:bg-amber-500 text-white font-bold px-4 py-2.5 text-xs shadow-lift transition active:scale-95 cursor-pointer"
+                  >
+                    <Key size={14} />
+                    <span>{savingPin ? 'Guardando…' : 'Asignar / Cambiar Mi Clave de Peligro'}</span>
+                  </button>
+                </form>
+              </LiquidCard>
+
+              {/* SECCIÓN RESPALDO & CENTRO DE DATOS */}
+              <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-6 space-y-4 backdrop-blur-xl">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400">
+                      Respaldo antes de borrar
+                    </span>
+                    <h3 className="font-display text-base font-bold text-sand-50">
+                      Copias de Seguridad & Exportación
+                    </h3>
+                    <p className="text-xs text-sand-200/60 mt-0.5">
+                      Descarga una copia completa de tu catálogo, clientes e historial en Excel antes de reiniciar datos.
+                    </p>
+                  </div>
+                  <Link
+                    href="/admin/datos"
+                    className="self-start rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 px-4 py-2 text-xs font-bold text-sand-100 transition shrink-0"
+                  >
+                    Ir a Centro de Datos →
+                  </Link>
+                </div>
+              </div>
+
+              {/* ZONA DE PELIGRO: BORRAR TODO */}
+              <div className="rounded-3xl border border-rose-500/30 bg-gradient-to-br from-rose-950/20 via-black/40 to-black/60 p-6 space-y-4 backdrop-blur-xl shadow-lift">
+                <div className="flex items-center gap-2.5 text-rose-400">
+                  <AlertTriangle className="h-5 w-5 shrink-0" />
+                  <h2 className="font-display text-lg font-bold text-sand-50">Zona de Peligro: Reiniciar Historial</h2>
+                </div>
+                <p className="text-xs leading-relaxed text-sand-200/70">
+                  Esta acción borra permanentemente todos los pedidos, las ventas de mostrador (POS), el historial de
+                  cambios de estados, los registros de gastos y los movimientos de caja. Tu catálogo de productos,
+                  existencias actuales y clientes se mantendrán intactos.
+                </p>
                 <div>
-                  <span className="text-[10px] font-mono font-bold text-emerald-400 block uppercase">Lo más rápido</span>
-                  <span className="text-xs font-bold text-sand-50 group-hover:text-emerald-200 transition">Copiar desde el catálogo</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetAuthKey('')
+                      setShowResetModal(true)
+                    }}
+                    className="inline-flex items-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 px-4 py-2.5 text-xs font-bold text-rose-300 shadow-sm transition active:scale-95 cursor-pointer"
+                  >
+                    <Trash2 className="h-4 w-4 text-rose-400" />
+                    <span>Borrar historial de ventas y pedidos</span>
+                  </button>
                 </div>
-              </Link>
+              </div>
             </div>
-          </div>
-
-          {/* SECCIÓN: ZONA DE PELIGRO ARMONIZADA Y LEGIBLE */}
-          <div className="rounded-3xl border border-rose-500/30 bg-gradient-to-br from-rose-950/20 via-black/40 to-black/60 p-6 space-y-4 backdrop-blur-xl shadow-lift">
-            <div className="flex items-center gap-2.5 text-rose-400">
-              <AlertTriangle className="h-5 w-5 shrink-0" />
-              <h2 className="font-display text-lg font-bold text-sand-50">Zona de peligro</h2>
-            </div>
-            <p className="text-xs leading-relaxed text-sand-200/70">
-              Esta acción borra permanentemente todos los pedidos, las ventas de mostrador (POS), el historial de cambios de estados y los registros de movimientos de inventario. Tu catálogo de productos, existencias actuales y clientes se mantendrán intactos.
-            </p>
-            <div>
-              <button
-                type="button"
-                onClick={() => {
-                  setResetPassword('')
-                  setShowResetModal(true)
-                }}
-                className="inline-flex items-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 px-4 py-2.5 text-xs font-bold text-rose-300 shadow-sm transition active:scale-95 cursor-pointer"
-              >
-                <Trash2 className="h-4 w-4 text-rose-400" />
-                Borrar historial de ventas y pedidos
-              </button>
-            </div>
-          </div>
+          )}
         </div>
       )}
 
-      {/* MODAL DE CONFIRMACIÓN ARMONIZADO CON EL TEMA OSCURO */}
+      {/* MODAL DE CONFIRMACIÓN CON CLAVE PERSONALIZADA DE BORRADO */}
       {showResetModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md animate-fade-in">
           <div
@@ -241,7 +1119,7 @@ export default function ConfiguracionPage() {
                   <Lock className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-display text-lg font-bold text-sand-50">Confirmar eliminación</h3>
+                  <h3 className="font-display text-lg font-bold text-sand-50">Confirmar Eliminación</h3>
                   <p className="text-xs text-rose-300/70 mt-0.5">Esta acción no se puede deshacer</p>
                 </div>
               </div>
@@ -254,20 +1132,27 @@ export default function ConfiguracionPage() {
               </button>
             </div>
 
-            <div className="rounded-2xl border border-rose-500/25 bg-rose-950/25 p-3.5 text-xs leading-relaxed text-rose-200">
-              Para confirmar el borrado total de ventas, pedidos y movimientos de inventario, ingresa la contraseña de autorización maestra:
+            <div className="rounded-2xl border border-rose-500/25 bg-rose-950/25 p-3.5 text-xs leading-relaxed text-rose-200 space-y-1">
+              <p>
+                Para autorizar el borrado total de ventas y movimientos de caja, ingresa tu clave:
+              </p>
+              <p className="text-[11px] text-rose-300/60">
+                {hasCustomDangerPin
+                  ? '• Tu clave personalizada para Zona de Peligro'
+                  : '• Tu contraseña de inicio de sesión de usuario'}
+              </p>
             </div>
 
-            <Field label="Contraseña de autorización">
+            <Field label="Contraseña de Autorización">
               <input
                 type="password"
                 className="field !border-white/15 !bg-black/50 !text-sand-50 placeholder:text-sand-200/30 focus:!border-rose-500 py-2.5 text-sm"
-                placeholder="Ingresa la contraseña..."
+                placeholder={hasCustomDangerPin ? 'Ingresa tu clave de peligro...' : 'Ingresa tu contraseña de login...'}
                 autoFocus
-                value={resetPassword}
-                onChange={(e) => setResetPassword(e.target.value)}
+                value={resetAuthKey}
+                onChange={(e) => setResetAuthKey(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleResetHistory()
+                  if (e.key === 'Enter') handleExecuteResetHistory()
                 }}
               />
             </Field>
@@ -276,23 +1161,23 @@ export default function ConfiguracionPage() {
               <button
                 type="button"
                 onClick={() => setShowResetModal(false)}
-                disabled={resetting}
+                disabled={resettingHistory}
                 className="rounded-2xl border border-white/10 bg-white/5 hover:bg-white/10 px-4 py-2.5 text-xs font-semibold text-sand-200 transition cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="button"
-                onClick={handleResetHistory}
-                disabled={resetting || !resetPassword}
+                onClick={handleExecuteResetHistory}
+                disabled={resettingHistory || !resetAuthKey}
                 className="inline-flex items-center gap-2 rounded-2xl bg-rose-600 hover:bg-rose-500 px-5 py-2.5 text-xs font-bold text-white shadow-lift transition disabled:opacity-40 disabled:pointer-events-none active:scale-95 cursor-pointer"
               >
-                {resetting ? (
+                {resettingHistory ? (
                   'Eliminando…'
                 ) : (
                   <>
                     <Trash2 className="h-4 w-4" />
-                    Confirmar y borrar todo
+                    Confirmar y Borrar Todo
                   </>
                 )}
               </button>
@@ -300,6 +1185,6 @@ export default function ConfiguracionPage() {
           </div>
         </div>
       )}
-    </>
+    </div>
   )
 }
