@@ -108,12 +108,25 @@ export async function createSupplierAction(params: CreateSupplierInput) {
   }
 }
 
+export interface PurchaseOrderItemInput {
+  productId: string
+  productName: string
+  sku?: string | null
+  brand?: string | null
+  size?: string | null
+  quantity: number
+  unitCost: number
+}
+
 export interface CreatePurchaseOrderInput {
   companyId?: string | null
   storeId: string
   supplierId?: string | null
-  total: number
+  items: PurchaseOrderItemInput[]
+  handlingCost?: number
+  shippingCost?: number
   notes?: string | null
+  status?: 'draft' | 'ordered'
 }
 
 export async function createPurchaseOrderAction(params: CreatePurchaseOrderInput) {
@@ -176,9 +189,18 @@ export async function createPurchaseOrderAction(params: CreatePurchaseOrderInput
       return { success: false, error: 'Selecciona una sucursal para la recepción' }
     }
 
-    const tot = Number(params.total) || 0
-    if (tot <= 0) {
-      return { success: false, error: 'El total estimado debe ser mayor a 0' }
+    // Cálculos financieros
+    const items = params.items || []
+    const itemsSubtotal = items.reduce(
+      (sum, it) => sum + (Math.max(1, Number(it.quantity) || 1) * Math.max(0, Number(it.unitCost) || 0)),
+      0,
+    )
+    const handling = Math.max(0, Number(params.handlingCost) || 0)
+    const shipping = Math.max(0, Number(params.shippingCost) || 0)
+    const total = itemsSubtotal + handling + shipping
+
+    if (total <= 0 && items.length === 0) {
+      return { success: false, error: 'Agrega al menos un producto a la orden de compra' }
     }
 
     // Validar si supplierId existe si fue provisto
@@ -194,28 +216,36 @@ export async function createPurchaseOrderAction(params: CreatePurchaseOrderInput
       }
     }
 
+    const metaTag = `[OC_DATA:subtotal=${itemsSubtotal}:handling=${handling}:shipping=${shipping}:total=${total}]`
+    const itemsTag = `[OC_ITEMS:${JSON.stringify(items)}]`
+    const cleanUserNotes = (params.notes || '')
+      .replace(/\[OC_DATA:[^\]]+\]/g, '')
+      .replace(/\[OC_ITEMS:[^\]]+\]/g, '')
+      .trim()
+    const fullNotes = [cleanUserNotes, metaTag, itemsTag].filter(Boolean).join(' · ')
+
     const orderPayload = {
       company_id: effectiveCompanyId,
       store_id: targetStoreId,
       supplier_id: validSupplierId,
-      total: tot,
-      subtotal: tot,
-      status: 'ordered',
-      notes: params.notes?.trim() || null,
+      total: total,
+      subtotal: itemsSubtotal,
+      status: params.status || 'draft', // Por Confirmar / En Espera
+      notes: fullNotes,
       created_by: user.id,
     }
 
     let { data: order, error } = await admin
       .from('purchase_orders')
       .insert(orderPayload)
-      .select('*, supplier:suppliers(name)')
+      .select('*, supplier:suppliers(*)')
       .single()
 
     if (error) {
       const userRes = await userClient
         .from('purchase_orders')
         .insert(orderPayload)
-        .select('*, supplier:suppliers(name)')
+        .select('*, supplier:suppliers(*)')
         .single()
 
       if (!userRes.error) {
@@ -226,15 +256,136 @@ export async function createPurchaseOrderAction(params: CreatePurchaseOrderInput
       }
     }
 
-    if (error) {
+    if (error || !order) {
       console.error('Error creando orden de compra:', error)
-      return { success: false, error: error.message }
+      return { success: false, error: error?.message || 'Error al guardar orden' }
+    }
+
+    // Insertar renglones en purchase_order_items
+    if (items.length > 0) {
+      for (const it of items) {
+        const itemSubtotal = (Math.max(1, Number(it.quantity) || 1) * Math.max(0, Number(it.unitCost) || 0))
+        const baseItem = {
+          purchase_id: order.id,
+          product_id: it.productId,
+          quantity_ordered: Math.max(1, Number(it.quantity) || 1),
+          unit_cost: Math.max(0, Number(it.unitCost) || 0),
+          subtotal: itemSubtotal,
+        }
+        try {
+          await admin.from('purchase_order_items').insert({
+            ...baseItem,
+            size: it.size || '100ml',
+          })
+        } catch {
+          await admin.from('purchase_order_items').insert(baseItem)
+        }
+      }
     }
 
     return { success: true, order }
   } catch (err: any) {
     console.error('Excepción en createPurchaseOrderAction:', err)
     return { success: false, error: err?.message || 'Error inesperado al emitir orden de compra' }
+  }
+}
+
+export interface UpdatePurchaseOrderInput {
+  orderId: string
+  supplierId?: string | null
+  storeId?: string | null
+  items: PurchaseOrderItemInput[]
+  handlingCost?: number
+  shippingCost?: number
+  invoiceNumber?: string | null
+  notes?: string | null
+  status?: 'draft' | 'ordered' | 'received' | 'cancelled'
+}
+
+export async function updatePurchaseOrderAction(params: UpdatePurchaseOrderInput) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado' }
+    }
+
+    const admin = getAdminClient()
+
+    const items = params.items || []
+    const itemsSubtotal = items.reduce(
+      (sum, it) => sum + (Math.max(1, Number(it.quantity) || 1) * Math.max(0, Number(it.unitCost) || 0)),
+      0,
+    )
+    const handling = Math.max(0, Number(params.handlingCost) || 0)
+    const shipping = Math.max(0, Number(params.shippingCost) || 0)
+    const total = itemsSubtotal + handling + shipping
+
+    const metaTag = `[OC_DATA:subtotal=${itemsSubtotal}:handling=${handling}:shipping=${shipping}:total=${total}]`
+    const itemsTag = `[OC_ITEMS:${JSON.stringify(items)}]`
+    const invoiceTag = params.invoiceNumber ? `[FACTURA:${params.invoiceNumber.trim()}]` : ''
+    const cleanUserNotes = (params.notes || '')
+      .replace(/\[OC_DATA:[^\]]+\]/g, '')
+      .replace(/\[OC_ITEMS:[^\]]+\]/g, '')
+      .replace(/\[FACTURA:[^\]]+\]/g, '')
+      .trim()
+    const fullNotes = [cleanUserNotes, invoiceTag, metaTag, itemsTag].filter(Boolean).join(' · ')
+
+    const updatePayload: Record<string, any> = {
+      subtotal: itemsSubtotal,
+      total: total,
+      status: params.status || 'ordered',
+      notes: fullNotes,
+    }
+
+    if (params.supplierId !== undefined) updatePayload.supplier_id = params.supplierId || null
+    if (params.storeId !== undefined) updatePayload.store_id = params.storeId
+
+    const { data: updatedOrder, error: updErr } = await admin
+      .from('purchase_orders')
+      .update(updatePayload)
+      .eq('id', params.orderId)
+      .select('*, supplier:suppliers(*)')
+      .single()
+
+    if (updErr || !updatedOrder) {
+      return { success: false, error: updErr?.message || 'Error actualizando orden de compra' }
+    }
+
+    // Reemplazar items en purchase_order_items
+    try {
+      await admin.from('purchase_order_items').delete().eq('purchase_id', params.orderId)
+      if (items.length > 0) {
+        for (const it of items) {
+          const itemSubtotal = (Math.max(1, Number(it.quantity) || 1) * Math.max(0, Number(it.unitCost) || 0))
+          const baseItem = {
+            purchase_id: params.orderId,
+            product_id: it.productId,
+            quantity_ordered: Math.max(1, Number(it.quantity) || 1),
+            unit_cost: Math.max(0, Number(it.unitCost) || 0),
+            subtotal: itemSubtotal,
+          }
+          try {
+            await admin.from('purchase_order_items').insert({
+              ...baseItem,
+              size: it.size || '100ml',
+            })
+          } catch {
+            await admin.from('purchase_order_items').insert(baseItem)
+          }
+        }
+      }
+    } catch (e: any) {
+      console.warn('Aviso sincronizando renglones en purchase_order_items:', e.message)
+    }
+
+    return { success: true, order: updatedOrder }
+  } catch (err: any) {
+    console.error('Error en updatePurchaseOrderAction:', err)
+    return { success: false, error: err?.message || 'Error inesperado al actualizar orden' }
   }
 }
 
@@ -321,10 +472,26 @@ export async function receivePurchaseOrderAction(orderId: string) {
 
     // 4. Si la orden tiene renglones en purchase_order_items, ingresar existencias a inventory
     try {
-      const { data: orderItems } = await admin
+      let orderItems: any[] = []
+      const { data: dbItems } = await admin
         .from('purchase_order_items')
         .select('product_id, quantity_ordered')
         .eq('purchase_id', order.id)
+
+      if (dbItems && dbItems.length > 0) {
+        orderItems = dbItems
+      } else if (order.notes?.includes('[OC_ITEMS:')) {
+        const match = order.notes.match(/\[OC_ITEMS:(\[.+?\])\]/)
+        if (match) {
+          try {
+            const parsed = JSON.parse(match[1])
+            orderItems = parsed.map((p: any) => ({
+              product_id: p.productId,
+              quantity_ordered: p.quantity,
+            }))
+          } catch {}
+        }
+      }
 
       if (orderItems && orderItems.length > 0) {
         for (const it of orderItems) {
@@ -356,8 +523,7 @@ export interface FetchPurchasesParams {
 }
 
 /**
- * Carga proveedores y órdenes de compra con bypass seguro de RLS en servidor,
- * garantizando que los datos guardados siempre se muestren correctamente.
+ * Carga proveedores, catálogo de productos y órdenes de compra con bypass seguro de RLS en servidor.
  */
 export async function fetchPurchasesDataAction(params?: FetchPurchasesParams) {
   try {
@@ -371,37 +537,100 @@ export async function fetchPurchasesDataAction(params?: FetchPurchasesParams) {
     }
 
     let { data: suppliers, error: supErr } = await suppliersQuery
-
     if (supErr) {
-      // Fallback a userClient
       const userSup = await userClient.from('suppliers').select('*').order('name')
       suppliers = userSup.data || []
     }
 
-    // 2. Cargar órdenes de compra
+    // 2. Cargar catálogo de productos y costos para el selector interactivo
+    const [prodsRes, costsRes] = await Promise.all([
+      admin.from('products').select('id, name, sku, brand, price').eq('active', true).order('name'),
+      admin.from('product_costs').select('product_id, unit_cost'),
+    ])
+
+    const costMap = new Map(((costsRes.data || []) as any[]).map((c) => [c.product_id, Number(c.unit_cost || 0)]))
+    const catalogProducts = ((prodsRes.data || []) as any[]).map((p) => ({
+      ...p,
+      suggestedCost: costMap.get(p.id) || Math.round(Number(p.price || 0) * 0.65),
+    }))
+
+    // 3. Cargar órdenes de compra con items asociados
     let ordersQuery = admin
       .from('purchase_orders')
-      .select('*, supplier:suppliers(name)')
+      .select('*, supplier:suppliers(*), items:purchase_order_items(*, product:products(id, name, sku, brand, price))')
       .order('created_at', { ascending: false })
 
     if (params?.companyId) {
       ordersQuery = ordersQuery.or(`company_id.eq.${params.companyId},company_id.is.null`)
     }
 
-    let { data: orders, error: ordErr } = await ordersQuery
+    let { data: rawOrders, error: ordErr } = await ordersQuery
 
     if (ordErr) {
       const userOrd = await userClient
         .from('purchase_orders')
-        .select('*, supplier:suppliers(name)')
+        .select('*, supplier:suppliers(*)')
         .order('created_at', { ascending: false })
-      orders = userOrd.data || []
+      rawOrders = userOrd.data || []
     }
+
+    const parsedOrders = (rawOrders || []).map((o: any) => {
+      let decodedItems: any[] = []
+      let handling = 0
+      let shipping = 0
+      let subtotal = Number(o.subtotal || 0)
+      let invoiceNum = ''
+
+      if (o.notes) {
+        const dataMatch = o.notes.match(/\[OC_DATA:subtotal=([\d.]+):handling=([\d.]+):shipping=([\d.]+):total=([\d.]+)\]/)
+        if (dataMatch) {
+          subtotal = Number(dataMatch[1]) || subtotal
+          handling = Number(dataMatch[2]) || 0
+          shipping = Number(dataMatch[3]) || 0
+        }
+
+        const invMatch = o.notes.match(/\[FACTURA:([^\]]+)\]/)
+        if (invMatch) {
+          invoiceNum = invMatch[1].trim()
+        }
+
+        const itemsMatch = o.notes.match(/\[OC_ITEMS:(\[.+?\])\]/)
+        if (itemsMatch) {
+          try {
+            decodedItems = JSON.parse(itemsMatch[1])
+          } catch {}
+        }
+      }
+
+      // Si no vinieron items por notas, usar los de la relación purchase_order_items
+      if (decodedItems.length === 0 && o.items && o.items.length > 0) {
+        decodedItems = o.items.map((it: any) => ({
+          productId: it.product_id,
+          productName: it.product?.name || 'Fragancia',
+          sku: it.product?.sku || '',
+          brand: it.product?.brand || '',
+          size: it.size || '100ml',
+          quantity: it.quantity_ordered,
+          unitCost: Number(it.unit_cost || 0),
+          subtotal: Number(it.subtotal || 0),
+        }))
+      }
+
+      return {
+        ...o,
+        items: decodedItems,
+        handling_cost: handling,
+        shipping_cost: shipping,
+        subtotal_products: subtotal,
+        invoice_number: invoiceNum,
+      }
+    })
 
     return {
       success: true,
       suppliers: suppliers || [],
-      orders: orders || [],
+      orders: parsedOrders || [],
+      products: catalogProducts || [],
     }
   } catch (err: any) {
     console.error('Error en fetchPurchasesDataAction:', err)
@@ -410,6 +639,7 @@ export async function fetchPurchasesDataAction(params?: FetchPurchasesParams) {
       error: err?.message || 'Error al cargar compras y proveedores',
       suppliers: [],
       orders: [],
+      products: [],
     }
   }
 }

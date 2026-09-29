@@ -624,17 +624,19 @@ export default function VentaPage() {
           )}
 
           {mainTab === 'sale' && mode === 'flash' && (
-            <div className="mb-4 flex items-center justify-between rounded-2xl border border-amber-500/30 bg-amber-50/80 p-3.5 text-xs text-amber-950 animate-sheet-in">
-              <div className="flex items-center gap-2">
-                <Zap size={16} className="text-amber-600 fill-amber-500 shrink-0" />
+            <div className="mb-4 flex items-center justify-between rounded-2xl border border-amber-500/30 bg-amber-950/25 p-3.5 text-xs text-amber-200/90 backdrop-blur-xl animate-sheet-in shadow-[0_0_25px_rgba(245,158,11,0.08)]">
+              <div className="flex items-center gap-2.5">
+                <div className="grid h-7 w-7 place-items-center rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300">
+                  <Zap size={15} className="fill-amber-400" />
+                </div>
                 <span>
-                  <strong>Modo Venta Flash activo:</strong> Toca cualquier fragancia para vincularla a la venta rápida (incluso con stock 0).
+                  <strong className="text-amber-100 font-bold">Modo Venta Flash activo:</strong> Toca cualquier fragancia para vincularla a la venta rápida (incluso con stock 0).
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setMode('pos')}
-                className="ml-3 shrink-0 rounded-lg bg-amber-200/80 px-2.5 py-1 font-semibold text-amber-950 hover:bg-amber-300 transition"
+                className="ml-3 shrink-0 rounded-full border border-amber-500/40 bg-amber-500/10 px-3.5 py-1 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 hover:text-amber-100 transition shadow-sm cursor-pointer"
               >
                 Volver al POS
               </button>
@@ -1132,11 +1134,11 @@ export default function VentaPage() {
 
               <button
                 type="button"
-                className="btn-primary w-full !py-3.5 !bg-amber-600 hover:!bg-amber-700 text-white font-bold flex items-center justify-center gap-2"
+                className="btn-primary w-full !py-3.5 font-bold flex items-center justify-center gap-2 shadow-lift cursor-pointer disabled:opacity-50"
                 disabled={busy || flashSaleNum <= 0 || (!selectedFlashProduct && !flashCustomName.trim())}
                 onClick={chargeFlash}
               >
-                <Zap size={16} className="fill-white" />
+                <Zap size={16} className="text-amber-300 fill-amber-400" />
                 <span>{busy ? 'Procesando…' : 'Cobrar Venta Flash'}</span>
               </button>
             </div>
