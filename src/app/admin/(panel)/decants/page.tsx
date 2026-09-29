@@ -25,39 +25,32 @@ import { useAdmin } from '@/components/admin/AdminContext'
 import { useLoad, rows } from '@/components/admin/hooks'
 import { money } from '@/lib/format'
 import { fetchDecantsCatalogAction, openMotherBottleAction } from '@/actions/sales'
-
-export interface MotherBottle {
-  id: string
-  productId: string
-  name: string
-  brand: string
-  bottleVolumeMl: number
-  remainingMl: number
-  bottleCost: number
-  price5ml: number
-  price10ml: number
-  openedAt: string
-}
+import {
+  fetchMotherBottlesAction,
+  saveMotherBottleAction,
+  updateBottleRemainingMlAction,
+  deleteMotherBottleAction,
+  type MotherBottle,
+} from '@/actions/decants'
 
 export default function DecantsPage() {
   const { supabase, storeId, toast } = useAdmin()
 
-  // Frascos madre guardados en localStorage para persistencia limpia de la tienda
-  const [bottles, setBottles] = useState<MotherBottle[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('is_mother_bottles')
-        if (saved) return JSON.parse(saved)
-      } catch {}
+  // Frascos madre persistidos en Supabase (compartidos en tiempo real con el catálogo público)
+  const [bottles, setBottles] = useState<MotherBottle[]>([])
+  const [loadingBottles, setLoadingBottles] = useState(true)
+
+  const reloadBottles = async () => {
+    const res = await fetchMotherBottlesAction()
+    if (res.success && res.bottles) {
+      setBottles(res.bottles)
     }
-    return []
-  })
+    setLoadingBottles(false)
+  }
 
   useEffect(() => {
-    try {
-      localStorage.setItem('is_mother_bottles', JSON.stringify(bottles))
-    } catch {}
-  }, [bottles])
+    reloadBottles()
+  }, [])
 
   // Cargar catálogo de productos activos con su inventario real vinculado
   const productsLoad = useLoad(async () => {
@@ -192,39 +185,26 @@ export default function DecantsPage() {
         }
       }
 
-      // 2. Ejecutar la acción del servidor con service role para asegurar la consistencia y trazabilidad
-      const res = await openMotherBottleAction({
+      // 2. Abrir frasco madre, descontar 1 unidad y registrar decants en el catálogo de Supabase
+      const res = await saveMotherBottleAction({
         storeId: usedStoreId || storeId,
         productId: product.id,
-        productName: product.name,
-        bottleVolume,
-        cost,
+        name: product.name,
+        brand: product.brand,
+        bottleVolumeMl: bottleVolume,
+        bottleCost: cost,
         price5ml: p5,
         price10ml: p10,
       })
 
-      if (!res.success && !clientDeducted) {
-        throw new Error(res.error || 'No se pudo descontar el producto del inventario')
+      if (!res.success) {
+        throw new Error(res.error || 'No se pudo abrir el frasco de decants')
       }
 
-      // 3. Crear frasco madre en el módulo de Decants
-      const newBottle: MotherBottle = {
-        id: 'mb_' + Date.now(),
-        productId: product.id,
-        name: product.name,
-        brand: product.brand || 'Infinite Smells',
-        bottleVolumeMl: bottleVolume,
-        remainingMl: bottleVolume,
-        bottleCost: cost,
-        price5ml: p5,
-        price10ml: p10,
-        openedAt: new Date().toISOString(),
-      }
-
-      setBottles((prev) => [newBottle, ...prev])
+      if (res.bottles) setBottles(res.bottles)
       setShowAddModal(false)
       setSelectedProductId('')
-      toast(res.message || ('¡Frasco de ' + product.name + ' abierto! Se descontó 1 unidad de tu inventario.'))
+      toast(res.message || `¡Frasco de ${product.name} abierto! Decants vinculados en tiempo real al catálogo.`)
       productsLoad.reload()
     } catch (err: any) {
       toast(err.message || 'Error al abrir frasco', 'err')
@@ -275,27 +255,32 @@ export default function DecantsPage() {
   }
 
   // Decantar mililitros del frasco
-  const handleApplyDecant = () => {
+  const handleApplyDecant = async () => {
     if (!decantingBottle) return
     if (mlToDecant <= 0 || mlToDecant > decantingBottle.remainingMl) {
       return toast('La cantidad de ml supera el volumen disponible en el frasco', 'err')
     }
 
     const updatedRemaining = decantingBottle.remainingMl - mlToDecant
-    setBottles((prev) =>
-      prev.map((b) => (b.id === decantingBottle.id ? { ...b, remainingMl: updatedRemaining } : b)),
-    )
+    const res = await updateBottleRemainingMlAction(decantingBottle.id, updatedRemaining)
+    if (!res.success) {
+      return toast(res.error || 'Error al actualizar volumen', 'err')
+    }
 
+    if (res.bottles) setBottles(res.bottles)
     toast(
-      `¡Se extrajeron ${mlToDecant}ml de ${decantingBottle.name}! Quedan ${updatedRemaining}ml disponibles.`,
+      `¡Se extrajeron ${mlToDecant}ml de ${decantingBottle.name}! Quedan ${updatedRemaining}ml disponibles en tienda y catálogo.`,
     )
     setDecantingBottle(null)
   }
 
   // Eliminar frasco madre
-  const handleDeleteBottle = (id: string, name: string) => {
-    setBottles((prev) => prev.filter((b) => b.id !== id))
-    toast(`Frasco de ${name} retirado del módulo`)
+  const handleDeleteBottle = async (id: string, name: string) => {
+    if (!window.confirm(`¿Retirar el frasco matriz de ${name} del catálogo y del módulo?`)) return
+    const res = await deleteMotherBottleAction(id)
+    if (!res.success) return toast(res.error || 'Error al retirar frasco', 'err')
+    if (res.bottles) setBottles(res.bottles)
+    toast(`Frasco de ${name} retirado del módulo y del catálogo`)
   }
 
   // Cálculos para la calculadora

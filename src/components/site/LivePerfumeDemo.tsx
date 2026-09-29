@@ -1,7 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { Plus, Minus, X, ShoppingBag, Check } from 'lucide-react'
+import type { MotherBottle } from '@/actions/decants'
 
 interface ProductDemo {
   id: string
@@ -13,7 +14,7 @@ interface ProductDemo {
   decant10Price: number
 }
 
-const DEMO_PRODUCTS: ProductDemo[] = [
+const FALLBACK_PRODUCTS: ProductDemo[] = [
   {
     id: '1',
     brand: 'Carolina Herrera',
@@ -52,7 +53,22 @@ const DEMO_PRODUCTS: ProductDemo[] = [
   },
 ]
 
-export function LivePerfumeDemo() {
+export function LivePerfumeDemo({ realBottles }: { realBottles?: MotherBottle[] }) {
+  const productsList: ProductDemo[] = useMemo(() => {
+    if (realBottles && realBottles.length > 0) {
+      return realBottles.map((b) => ({
+        id: b.id,
+        brand: b.brand || 'Infinite Smells',
+        name: b.name,
+        type: `EDP ${b.bottleVolumeMl || 100}ml`,
+        bottlePrice: b.bottleCost ? Math.round(b.bottleCost * 1.5) : 3500,
+        decant5Price: b.price5ml || 450,
+        decant10Price: b.price10ml || 850,
+      }))
+    }
+    return FALLBACK_PRODUCTS
+  }, [realBottles])
+
   const [selectedProduct, setSelectedProduct] = useState<ProductDemo | null>(null)
   const [selectedSize, setSelectedSize] = useState<'5ml' | '10ml' | 'bottle'>('5ml')
   const [qty, setQty] = useState(1)
@@ -132,7 +148,7 @@ export function LivePerfumeDemo() {
           </div>
 
           <div className="mt-3 space-y-2">
-            {DEMO_PRODUCTS.map((p) => (
+            {productsList.map((p) => (
               <div
                 key={p.id}
                 onClick={() => handleOpenProduct(p)}

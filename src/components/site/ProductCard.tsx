@@ -1,9 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { ImageOff, Sparkles, X, Flame } from 'lucide-react'
+import { ImageOff, Sparkles, X, Flame, Pipette } from 'lucide-react'
 import { money } from '@/lib/format'
 import type { CatalogProduct } from '@/lib/types'
 import { AddToCartButton } from './AddToCart'
@@ -39,19 +39,64 @@ export function ProductCard({
   const [showNotes, setShowNotes] = useState(false)
   const isList = viewMode === 'list'
 
+  // Si tiene decants y el frasco de 100ml está agotado, selecciona automáticamente 5ml
+  const [selectedVariant, setSelectedVariant] = useState<'5ml' | '10ml' | 'bottle'>(() => {
+    if (p.has_decants) {
+      if (p.availability === 'out') return '5ml'
+      return '5ml'
+    }
+    return 'bottle'
+  })
+
+  // Precio dinámico según la presentación elegida
+  const currentPrice = useMemo(() => {
+    if (selectedVariant === '5ml' && p.decants?.size5ml) {
+      return p.decants.size5ml.price
+    }
+    if (selectedVariant === '10ml' && p.decants?.size10ml) {
+      return p.decants.size10ml.price
+    }
+    return p.price
+  }, [selectedVariant, p])
+
+  // ID del producto a agregar al carrito (si es decant de 5ml o 10ml, su producto propio registrado)
+  const activeProductId = useMemo(() => {
+    if (selectedVariant === '5ml' && p.decants?.size5ml?.productId) {
+      return p.decants.size5ml.productId
+    }
+    if (selectedVariant === '10ml' && p.decants?.size10ml?.productId) {
+      return p.decants.size10ml.productId
+    }
+    return p.id
+  }, [selectedVariant, p])
+
+  // Verificación de existencia según presentación seleccionada
+  const isSelectedOutOfStock = useMemo(() => {
+    if (selectedVariant === '5ml') {
+      return (p.decants?.size5ml?.availableQty ?? 0) <= 0
+    }
+    if (selectedVariant === '10ml') {
+      return (p.decants?.size10ml?.availableQty ?? 0) <= 0
+    }
+    return p.availability === 'out'
+  }, [selectedVariant, p])
+
+  // Etiqueta del botón de agregar al carrito
+  const buttonLabel = useMemo(() => {
+    if (!p.has_decants) return undefined
+    if (selectedVariant === '5ml') return 'Agregar Decant 5ml'
+    if (selectedVariant === '10ml') return 'Agregar Decant 10ml'
+    return 'Agregar Frasco'
+  }, [p.has_decants, selectedVariant])
+
   return (
     <article
       className={`group relative overflow-hidden rounded-3xl transition-all duration-300 hover:-translate-y-1.5 ${
         isList
-          ? "flex flex-row items-center p-3 sm:p-4 gap-4"
-          : "flex flex-col p-3.5"
+          ? 'flex flex-row items-center p-3 sm:p-4 gap-4'
+          : 'flex flex-col p-3.5'
       } bg-[#19221d] border border-white/10 shadow-[0_15px_35px_rgba(0,0,0,0.35)] hover:shadow-[0_20px_45px_rgba(0,0,0,0.5)]`}
     >
-      {/* Insignia superior izquierda */}
-      <div className="absolute left-4 top-4 z-10">
-        
-      </div>
-
       {/* Contenedor de la Imagen con relieve 3D */}
       <div
         className={`relative overflow-hidden rounded-2xl bg-white shadow-inner shrink-0 ${
@@ -84,17 +129,22 @@ export function ProductCard({
               {p.brand || 'Infinite Smells'}
             </span>
             <div className="flex flex-col items-end gap-1.5">
-            {p.notes && (
-              <button
-                type="button"
-                onClick={() => setShowNotes(!showNotes)}
-                className="inline-flex items-center gap-1 rounded-full bg-army-950/5 px-2 py-0.5 text-[10px] font-medium text-army-950/70 hover:bg-army-950/10 dark:bg-white/10 dark:text-sand-200"
-              >
-                <Sparkles size={11} /> Notas
-              </button>
-            )}
-            {p.availability && <AvailabilityBadge a={p.availability} />}
-          </div>
+              {p.notes && (
+                <button
+                  type="button"
+                  onClick={() => setShowNotes(!showNotes)}
+                  className="inline-flex items-center gap-1 rounded-full bg-army-950/5 px-2 py-0.5 text-[10px] font-medium text-army-950/70 hover:bg-army-950/10 dark:bg-white/10 dark:text-sand-200"
+                >
+                  <Sparkles size={11} /> Notas
+                </button>
+              )}
+              {p.has_decants && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-bold text-emerald-400">
+                  <Pipette size={11} /> Decants
+                </span>
+              )}
+              {!p.has_decants && p.availability && <AvailabilityBadge a={p.availability} />}
+            </div>
           </div>
 
           <h3 className="mt-1 font-display text-base font-bold text-army-950 dark:text-sand-50 line-clamp-1">
@@ -103,9 +153,63 @@ export function ProductCard({
             </Link>
           </h3>
 
+          {/* SELECTOR INTERACTIVO DE PRESENTACIÓN / DECANT */}
+          {p.has_decants && (
+            <div className="mt-2.5 flex items-center gap-1 p-1 rounded-2xl bg-black/40 border border-white/10 text-[10px] backdrop-blur-md">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setSelectedVariant('5ml')
+                }}
+                className={`flex-1 py-1 rounded-xl font-bold transition text-center ${
+                  selectedVariant === '5ml'
+                    ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 shadow-sm'
+                    : 'text-sand-200/50 hover:text-sand-50'
+                }`}
+                title="Decant vial de 5ml"
+              >
+                🧪 5ml
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setSelectedVariant('10ml')
+                }}
+                className={`flex-1 py-1 rounded-xl font-bold transition text-center ${
+                  selectedVariant === '10ml'
+                    ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 shadow-sm'
+                    : 'text-sand-200/50 hover:text-sand-50'
+                }`}
+                title="Decant vial de 10ml"
+              >
+                🧪 10ml
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setSelectedVariant('bottle')
+                }}
+                className={`flex-1 py-1 rounded-xl font-bold transition text-center ${
+                  selectedVariant === 'bottle'
+                    ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 shadow-sm'
+                    : 'text-sand-200/50 hover:text-sand-50'
+                }`}
+                title="Frasco completo original"
+              >
+                🍾 Frasco
+              </button>
+            </div>
+          )}
+
           {/* Precio y Rebajas */}
-          <div className="mt-2 flex items-baseline gap-2">
-            {p.discount_percent && p.discount_percent > 0 && p.original_price && p.original_price > p.price ? (
+          <div className="mt-2.5 flex items-baseline gap-2">
+            {selectedVariant === 'bottle' && p.discount_percent && p.discount_percent > 0 && p.original_price && p.original_price > p.price ? (
               <div className="flex items-center gap-1.5">
                 <span className="text-xs text-black/40 line-through dark:text-white/40 tabular-nums">
                   {money(p.original_price)}
@@ -116,19 +220,24 @@ export function ProductCard({
               </div>
             ) : null}
             <span className="font-display text-lg font-bold text-army-950 dark:text-emerald-400 tabular-nums">
-              {money(p.price)}
+              {money(currentPrice)}
             </span>
+            {p.has_decants && (
+              <span className="text-[10px] text-sand-200/50 font-mono">
+                {selectedVariant === '5ml' ? '· 5ml' : selectedVariant === '10ml' ? '· 10ml' : '· Frasco'}
+              </span>
+            )}
           </div>
         </div>
 
-        {/* Botón de Acción / Agotado en Rojo */}
+        {/* Botón de Acción / Agotado */}
         <div className="mt-3.5">
-          {p.availability === 'out' ? (
+          {isSelectedOutOfStock ? (
             <div className="flex w-full items-center justify-center rounded-xl bg-red-500/10 border border-red-500/20 py-2.5 text-xs font-bold text-red-600 dark:text-red-400 shadow-xs cursor-not-allowed">
-              Agotado
+              {selectedVariant === 'bottle' && p.has_decants ? 'Frasco Agotado (Decant disponible)' : 'Agotado'}
             </div>
           ) : (
-            <AddToCartButton id={p.id} />
+            <AddToCartButton id={activeProductId} label={buttonLabel} />
           )}
         </div>
       </div>

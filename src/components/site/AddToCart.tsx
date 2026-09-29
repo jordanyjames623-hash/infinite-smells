@@ -8,10 +8,11 @@ interface AddToCartProps {
   id: string
   disabled?: boolean
   compact?: boolean
+  label?: string
 }
 
 // Botón para tarjetas de catálogo y página principal con selector de cantidad dinámico
-export function AddToCartButton({ id, disabled = false, compact = false }: AddToCartProps) {
+export function AddToCartButton({ id, disabled = false, compact = false, label }: AddToCartProps) {
   const { lines, add, setQty, remove } = useCart()
 
   const cartItem = lines.find((item) => item.id === id)
@@ -87,7 +88,7 @@ export function AddToCartButton({ id, disabled = false, compact = false }: AddTo
       }`}
     >
       <ShoppingBag size={compact ? 13 : 15} className="transition group-hover/btn:scale-110" />
-      <span>{compact ? 'Agregar' : 'Agregar al carrito'}</span>
+      <span>{label || (compact ? 'Agregar' : 'Agregar al carrito')}</span>
     </button>
   )
 }

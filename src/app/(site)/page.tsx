@@ -3,17 +3,18 @@ export const revalidate = 0;
 import Link from 'next/link'
 import Image from 'next/image'
 import { ArrowRight, Sparkles, ShieldCheck, Truck, RefreshCw } from 'lucide-react'
-import { getCatalog, getCategories, getPublicSettings } from '@/lib/data'
+import { getCatalog, getCategories, getPublicSettings, getPublicMotherBottles } from '@/lib/data'
 import { ProductCard } from '@/components/site/ProductCard'
 import { optimizeImage } from '@/lib/image'
 import { LivePerfumeDemo } from '@/components/site/LivePerfumeDemo'
 
 
 export default async function HomePage() {
-  const [products, categories, settings] = await Promise.all([
+  const [products, categories, settings, motherBottles] = await Promise.all([
     getCatalog(),
     getCategories(),
-    getPublicSettings()
+    getPublicSettings(),
+    getPublicMotherBottles(),
   ])
 
   const featuredAll = products.filter((p) => p.featured)
@@ -159,16 +160,16 @@ export default async function HomePage() {
               </p>
               <div className="pt-2 flex flex-wrap justify-center lg:justify-start gap-3">
                 <Link
-                  href="/catalogo"
+                  href="/catalogo?categoria=decants"
                   className="btn-light inline-flex items-center gap-2 px-6 py-3.5 text-sm font-medium"
                 >
-                  Ir al catálogo oficial <ArrowRight size={16} />
+                  Ir al catálogo de decants <ArrowRight size={16} />
                 </Link>
               </div>
             </div>
 
             <div className="flex justify-center">
-              <LivePerfumeDemo />
+              <LivePerfumeDemo realBottles={motherBottles} />
             </div>
           </div>
         </div>

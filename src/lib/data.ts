@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { FALLBACK_WHATSAPP, BRAND } from './config'
-import type { CatalogProduct, Category, PublicSettings } from './types'
+import type { CatalogProduct, Category, PublicSettings, DecantOption } from './types'
+import type { MotherBottle } from '@/actions/decants'
 
 // Cliente anónimo y sin caché: el catálogo público solo puede leer la vista
 // "catalog_products", las categorías activas y los ajustes marcados como públicos.
@@ -11,35 +12,137 @@ function publicClient() {
   })
 }
 
+export async function getPublicMotherBottles(): Promise<MotherBottle[]> {
+  try {
+    const { data } = await publicClient()
+      .from('settings')
+      .select('value')
+      .eq('key', 'active_mother_bottles')
+      .maybeSingle()
+
+    if (!data || !data.value) return []
+    let parsed: MotherBottle[] = []
+    if (typeof data.value === 'string') {
+      try {
+        parsed = JSON.parse(data.value)
+      } catch {
+        parsed = []
+      }
+    } else if (Array.isArray(data.value)) {
+      parsed = data.value
+    }
+    return parsed
+  } catch {
+    return []
+  }
+}
+
 export async function getCatalog(): Promise<CatalogProduct[]> {
-  const { data } = await publicClient()
-    .from('catalog_products')
-    .select('*')
-    .order('featured', { ascending: false })
-    .order('name')
-  return ((data ?? []) as CatalogProduct[]).map((p) => ({
-    ...p,
-    price: Number(p.price),
-    original_price: p.original_price ? Number(p.original_price) : null,
-    discount_percent: p.discount_percent ? Number(p.discount_percent) : 0,
-  }))
+  const [prodsRes, bottles] = await Promise.all([
+    publicClient()
+      .from('catalog_products')
+      .select('*')
+      .order('featured', { ascending: false })
+      .order('name'),
+    getPublicMotherBottles(),
+  ])
+
+  const bottlesByProduct = new Map<string, MotherBottle>()
+  for (const b of bottles) {
+    if (b.productId) bottlesByProduct.set(b.productId, b)
+  }
+
+  // Filtrar productos directos tipo "-decant-5ml" para que no se dupliquen las tarjetas en el catálogo,
+  // y en su lugar el perfume matriz tenga el selector interactivo de decants en su misma tarjeta.
+  const rawList = ((prodsRes.data ?? []) as CatalogProduct[]).map((p) => {
+    const bottle = bottlesByProduct.get(p.id)
+    const hasDecants = Boolean(bottle && Number(bottle.remainingMl) >= 5)
+
+    let decantsObj: { size5ml?: DecantOption; size10ml?: DecantOption } | undefined = undefined
+    if (bottle && Number(bottle.remainingMl) >= 5) {
+      decantsObj = {
+        size5ml: {
+          size: '5ml',
+          price: Number(bottle.price5ml || 450),
+          productId: bottle.decant5Id || p.id,
+          availableQty: Math.floor(Number(bottle.remainingMl) / 5),
+        },
+        size10ml: {
+          size: '10ml',
+          price: Number(bottle.price10ml || 850),
+          productId: bottle.decant10Id || p.id,
+          availableQty: Math.floor(Number(bottle.remainingMl) / 10),
+        },
+      }
+    }
+
+    return {
+      ...p,
+      price: Number(p.price),
+      original_price: p.original_price ? Number(p.original_price) : null,
+      discount_percent: p.discount_percent ? Number(p.discount_percent) : 0,
+      has_decants: hasDecants,
+      remaining_ml: bottle ? Number(bottle.remainingMl) : undefined,
+      decants: decantsObj,
+    }
+  })
+
+  return rawList.filter((p) => !p.slug.endsWith('-decant-5ml') && !p.slug.endsWith('-decant-10ml'))
 }
 
 export async function getProductBySlug(slug: string): Promise<CatalogProduct | null> {
   const { data } = await publicClient().from('catalog_products').select('*').eq('slug', slug).maybeSingle()
-  return data
-    ? ({
-        ...data,
-        price: Number(data.price),
-        original_price: data.original_price ? Number(data.original_price) : null,
-        discount_percent: data.discount_percent ? Number(data.discount_percent) : 0,
-      } as CatalogProduct)
-    : null
+  if (!data) return null
+
+  const bottles = await getPublicMotherBottles()
+  const bottle = bottles.find((b) => b.productId === data.id)
+  const hasDecants = Boolean(bottle && Number(bottle.remainingMl) >= 5)
+
+  let decantsObj: { size5ml?: DecantOption; size10ml?: DecantOption } | undefined = undefined
+  if (bottle && Number(bottle.remainingMl) >= 5) {
+    decantsObj = {
+      size5ml: {
+        size: '5ml',
+        price: Number(bottle.price5ml || 450),
+        productId: bottle.decant5Id || data.id,
+        availableQty: Math.floor(Number(bottle.remainingMl) / 5),
+      },
+      size10ml: {
+        size: '10ml',
+        price: Number(bottle.price10ml || 850),
+        productId: bottle.decant10Id || data.id,
+        availableQty: Math.floor(Number(bottle.remainingMl) / 10),
+      },
+    }
+  }
+
+  return {
+    ...data,
+    price: Number(data.price),
+    original_price: data.original_price ? Number(data.original_price) : null,
+    discount_percent: data.discount_percent ? Number(data.discount_percent) : 0,
+    has_decants: hasDecants,
+    remaining_ml: bottle ? Number(bottle.remainingMl) : undefined,
+    decants: decantsObj,
+  } as CatalogProduct
 }
 
 export async function getCategories(): Promise<Category[]> {
   const { data } = await publicClient().from('categories').select('*').eq('active', true).order('sort_order')
-  return (data ?? []) as Category[]
+  const cats = ((data ?? []) as Category[])
+
+  // Asegurar que exista la categoría 'Decants' para filtrar en el catálogo
+  const hasDecants = cats.some((c) => c.slug === 'decants' || c.slug === 'decant')
+  if (!hasDecants) {
+    cats.push({
+      id: 'cat_decants_filter',
+      name: 'Decants',
+      slug: 'decants',
+      sort_order: 99,
+      active: true,
+    })
+  }
+  return cats
 }
 
 export async function getPublicSettings(): Promise<PublicSettings> {

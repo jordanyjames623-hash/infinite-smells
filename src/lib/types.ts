@@ -116,6 +116,13 @@ export interface Category {
   active: boolean
 }
 
+export interface DecantOption {
+  size: '5ml' | '10ml'
+  price: number
+  productId: string
+  availableQty: number
+}
+
 export interface CatalogProduct {
   id: string
   company_id?: string | null
@@ -135,6 +142,12 @@ export interface CatalogProduct {
   category_name: string | null
   in_stock: boolean
   availability: 'in' | 'low' | 'out'
+  has_decants?: boolean
+  remaining_ml?: number
+  decants?: {
+    size5ml?: DecantOption
+    size10ml?: DecantOption
+  }
 }
 
 export interface Product {

@@ -32,19 +32,26 @@ export function CatalogView({
         return false
       }
       // 2. Filtro de Categoría
-      if (cat && p.category_slug !== cat) {
-        return false
+      if (cat) {
+        if (cat === 'decants' || cat === 'decant') {
+          if (!p.has_decants && p.category_slug !== 'decants' && p.category_slug !== 'decant') {
+            return false
+          }
+        } else if (p.category_slug !== cat) {
+          return false
+        }
       }
       // 3. Filtro Solo Disponibles
-      if (onlyStock && !p.in_stock) {
-        return false
+      if (onlyStock) {
+        const isAvailable = p.in_stock || (p.has_decants && (p.remaining_ml ?? 0) >= 5)
+        if (!isAvailable) return false
       }
       // 4. Filtro por buscador
       if (!term) return true
-      const name = (p.name || "").toLowerCase()
-      const brand = (p.brand || "").toLowerCase()
-      const desc = (p.description || "").toLowerCase()
-      const sku = (p.sku || "").toLowerCase()
+      const name = (p.name || '').toLowerCase()
+      const brand = (p.brand || '').toLowerCase()
+      const desc = (p.description || '').toLowerCase()
+      const sku = (p.sku || '').toLowerCase()
       return name.includes(term) || brand.includes(term) || desc.includes(term) || sku.includes(term)
     })
   }, [products, q, cat, onlyStock, showSales])
@@ -80,7 +87,26 @@ export function CatalogView({
         <button type="button" onClick={() => { setCat(''); setShowSales(false); }} className={chip(cat === '' && !showSales)}>
           Todo
         </button>
-        {categories.map((c) => (
+
+        {/* BOTÓN ESPECIAL DECANTS */}
+        <button
+          type="button"
+          onClick={() => {
+            setShowSales(false)
+            setCat(cat === 'decants' || cat === 'decant' ? '' : 'decants')
+          }}
+          className={`${chip((cat === 'decants' || cat === 'decant') && !showSales)} inline-flex items-center gap-1.5 ${
+            cat === 'decants' || cat === 'decant'
+              ? '!bg-emerald-600 !text-white !border-emerald-500 shadow-sm'
+              : '!border-emerald-500/30 !bg-emerald-500/10 !text-emerald-800 dark:!text-emerald-300 hover:!bg-emerald-500/20'
+          }`}
+        >
+          <span>🧪</span> Decants
+        </button>
+
+        {categories
+          .filter((c) => c.slug !== 'decants' && c.slug !== 'decant')
+          .map((c) => (
             <button
               key={c.id}
               type="button"
