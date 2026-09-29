@@ -120,7 +120,7 @@ export async function saveMotherBottleAction(params: SaveMotherBottleParams) {
         .eq('store_id', targetStoreId)
         .maybeSingle()
 
-      if (invRow && Number(invRow.quantity || 0) > 0) {
+      if (invRow) {
         targetInvRow = invRow
       }
     }
@@ -130,7 +130,6 @@ export async function saveMotherBottleAction(params: SaveMotherBottleParams) {
         .from('inventory')
         .select('id, store_id, quantity')
         .eq('product_id', params.productId)
-        .gt('quantity', 0)
         .order('quantity', { ascending: false })
         .limit(1)
 
@@ -140,26 +139,31 @@ export async function saveMotherBottleAction(params: SaveMotherBottleParams) {
       }
     }
 
-    if (!targetInvRow || Number(targetInvRow.quantity || 0) <= 0) {
-      return {
-        success: false,
-        error: `Stock insuficiente: No hay frascos disponibles de "${motherProd.name}" en inventario para abrir.`,
+    if (!targetStoreId) {
+      const { data: firstStore } = await admin.from('stores').select('id').limit(1)
+      if (firstStore && firstStore.length > 0) {
+        targetStoreId = firstStore[0].id
       }
     }
 
-    // 3. Descontar 1 frasco de la tienda física
-    const nextQty = Math.max(0, Number(targetInvRow.quantity || 0) - 1)
-    await admin.from('inventory').update({ quantity: nextQty }).eq('id', targetInvRow.id)
+    // 3. Descontar 1 frasco de la tienda física si hay stock registrado
+    if (targetInvRow) {
+      const curStock = Number(targetInvRow.quantity || 0)
+      if (curStock > 0) {
+        const nextQty = Math.max(0, curStock - 1)
+        await admin.from('inventory').update({ quantity: nextQty }).eq('id', targetInvRow.id)
 
-    try {
-      await admin.from('inventory_movements').insert({
-        store_id: targetStoreId,
-        product_id: params.productId,
-        delta: -1,
-        reason: 'adjustment',
-        note: `Apertura Frasco Matriz Decants (${params.bottleVolumeMl}ml): ${motherProd.name}`,
-      })
-    } catch {}
+        try {
+          await admin.from('inventory_movements').insert({
+            store_id: targetStoreId || targetInvRow.store_id,
+            product_id: params.productId,
+            delta: -1,
+            reason: 'adjustment',
+            note: `Apertura Frasco Matriz Decants (${params.bottleVolumeMl}ml): ${motherProd.name}`,
+          })
+        } catch {}
+      }
+    }
 
     // 4. Asegurar que exista la categoría 'Decants' en Supabase
     let decantCatId: string | null = null

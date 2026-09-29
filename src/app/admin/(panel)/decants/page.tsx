@@ -125,69 +125,14 @@ export default function DecantsPage() {
     const product = products.find((p) => p.id === selectedProductId)
     if (!product) return toast('Selecciona un perfume del catálogo', 'err')
 
-    // VALIDACIÓN ESTRICTA: No permitir abrir frasco si no hay stock disponible
-    const availableStock = Math.max(Number(product.stock || 0), Number(product.globalStock || 0))
-    if (availableStock <= 0) {
-      return toast(`Stock insuficiente: No hay unidades de "${product.name}" en el catálogo para abrir y descontar.`, 'err')
-    }
-
     const cost = Number(customCost) || product.cost || 2000
     const p5 = Number(price5ml) || 450
     const p10 = Number(price10ml) || 850
 
     try {
-      // 1. Ejecutar descuento directo en el cliente con la sesión autenticada de Supabase
-      let clientDeducted = false
-      let usedStoreId = storeId
-
-      // Si la tienda actual no tiene stock de este producto, buscar si otra sucursal tiene
-      if (!usedStoreId || (product.stock || 0) <= 0) {
-        const { data: otherStoreRows } = await supabase
-          .from('inventory')
-          .select('id, store_id, quantity')
-          .eq('product_id', product.id)
-          .gt('quantity', 0)
-          .order('quantity', { ascending: false })
-          .limit(1)
-
-        if (otherStoreRows && otherStoreRows.length > 0) {
-          usedStoreId = otherStoreRows[0].store_id
-        }
-      }
-
-      if (usedStoreId) {
-        try {
-          const { error: rpcErr } = await supabase.rpc('adjust_inventory', {
-            p_product: product.id,
-            p_store: usedStoreId,
-            p_delta: -1,
-            p_reason: 'adjustment',
-            p_note: 'Apertura Frasco Madre Decants: ' + product.name,
-          })
-          if (!rpcErr) {
-            clientDeducted = true
-          }
-        } catch {}
-
-        if (!clientDeducted) {
-          const { data: invRow } = await supabase
-            .from('inventory')
-            .select('id, quantity')
-            .eq('product_id', product.id)
-            .eq('store_id', usedStoreId)
-            .maybeSingle()
-
-          if (invRow) {
-            const nextQty = Math.max(0, Number(invRow.quantity || 0) - 1)
-            await supabase.from('inventory').update({ quantity: nextQty }).eq('id', invRow.id)
-            clientDeducted = true
-          }
-        }
-      }
-
-      // 2. Abrir frasco madre, descontar 1 unidad y registrar decants en el catálogo de Supabase
+      // Abrir frasco madre, descontar 1 unidad en servidor y registrar decants en el catálogo de Supabase
       const res = await saveMotherBottleAction({
-        storeId: usedStoreId || storeId,
+        storeId: storeId || undefined,
         productId: product.id,
         name: product.name,
         brand: product.brand,
@@ -611,15 +556,15 @@ export default function DecantsPage() {
                   }
 
                   return (
-                    <div className="mt-2 rounded-2xl border border-rose-500/40 bg-rose-950/30 p-3 text-[11px] leading-relaxed animate-fade-in text-rose-200">
+                    <div className="mt-2 rounded-2xl border border-amber-500/30 bg-amber-950/20 p-3 text-[11px] leading-relaxed animate-fade-in text-amber-200">
                       <div className="flex items-center gap-2">
-                        <AlertTriangle size={16} className="text-rose-400 shrink-0" />
+                        <AlertTriangle size={16} className="text-amber-400 shrink-0" />
                         <div>
-                          <span className="font-bold text-rose-300">
-                            Stock Insuficiente en Catálogo (0 unidades)
+                          <span className="font-bold text-amber-300">
+                            Sin existencias de frasco completo registradas
                           </span>
-                          <p className="text-[10px] text-rose-300/70 mt-0.5">
-                            No es posible abrir este perfume para decantar porque no hay frascos en inventario para descontar. Debes registrar existencias en Inventario primero.
+                          <p className="text-[10px] text-amber-300/80 mt-0.5">
+                            Puedes abrir este frasco matriz para habilitar la venta de decants de 5ml y 10ml en el catálogo. No se descontará stock de tienda física adicional.
                           </p>
                         </div>
                       </div>
@@ -694,18 +639,14 @@ export default function DecantsPage() {
                     </button>
                     <button
                       type="submit"
-                      disabled={!canDiscount}
-                      className={`w-1/2 rounded-xl py-2.5 font-bold text-xs shadow transition active:scale-95 ${
-                        !canDiscount
-                          ? 'bg-rose-950/40 border border-rose-500/30 text-rose-300/60 cursor-not-allowed opacity-60'
-                          : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                      }`}
+                      disabled={!selectedProduct}
+                      className="w-1/2 rounded-xl py-2.5 font-bold text-xs shadow transition active:scale-95 bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50 cursor-pointer"
                     >
                       {!selectedProduct
                         ? 'Selecciona perfume'
-                        : !canDiscount
-                        ? 'Stock Insuficiente (0 uds)'
-                        : 'Abrir y Descontar (1 ud)'}
+                        : canDiscount
+                        ? 'Abrir y Descontar (1 ud)'
+                        : 'Abrir Frasco para Decants'}
                     </button>
                   </div>
                 )

@@ -184,79 +184,90 @@ export default function PedidosPage() {
           onClose={() => setOpen(null)}
           wide
           footer={
-            <>
-              {open.customer_phone && (
+            <div className="flex flex-wrap items-center justify-between w-full gap-2.5">
+              {open.customer_phone ? (
                 <a
-                  className="btn-ghost btn-sm mr-auto"
+                  className="rounded-full border border-white/15 bg-white/5 hover:bg-white/10 text-sand-100 px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 transition"
                   target="_blank"
                   rel="noopener noreferrer"
                   href={waLink(open.customer_phone, `Hola ${open.customer_name}, te escribimos de Infinite Smells sobre tu pedido #${open.order_number}.`)}
                 >
-                  <MessageCircle size={14} /> WhatsApp al cliente
+                  <MessageCircle size={14} className="text-emerald-400" /> <span>WhatsApp al cliente</span>
                 </a>
-              )}
-              {NEXT_STATUS[open.status]
-                .filter((n) => n !== 'cancelled' || open.status === 'pending' || isManager)
-                .map((n) => {
-                  const isCollab = open.notes?.includes('[Colaborador:') || false
-                  let label = `Marcar ${STATUS_LABEL[n].toLowerCase()}`
-                  if (n === 'cancelled') label = 'Cancelar pedido'
-                  else if (n === 'confirmed' && isCollab) label = 'Confirmar venta de colaborador'
-                  else if (n === 'confirmed') label = 'Confirmar pedido'
+              ) : <div />}
 
-                  return (
-                    <button
-                      key={n}
-                      type="button"
-                      disabled={busy}
-                      onClick={() => change(open, n)}
-                      className={n === 'cancelled' ? 'btn-danger btn-sm' : 'btn-primary btn-sm'}
-                    >
-                      {label}
-                    </button>
-                  )
-                })}
-            </>
+              <div className="flex flex-wrap items-center gap-2">
+                {NEXT_STATUS[open.status]
+                  .filter((n) => n !== 'cancelled' || open.status === 'pending' || isManager)
+                  .map((n) => {
+                    const isCollab = open.notes?.includes('[Colaborador:') || false
+                    let label = `Marcar ${STATUS_LABEL[n].toLowerCase()}`
+                    if (n === 'cancelled') label = 'Cancelar pedido'
+                    else if (n === 'confirmed' && isCollab) label = 'Confirmar venta de colaborador'
+                    else if (n === 'confirmed') label = 'Confirmar pedido'
+
+                    return (
+                      <button
+                        key={n}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => change(open, n)}
+                        className={
+                          n === 'cancelled'
+                            ? 'rounded-full border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 transition cursor-pointer'
+                            : 'btn-primary btn-sm inline-flex items-center gap-1.5 shadow-lift'
+                        }
+                      >
+                        {label}
+                      </button>
+                    )
+                  })}
+              </div>
+            </div>
           }
         >
-          <div className="grid gap-6 sm:grid-cols-2">
-            <div className="space-y-1.5 text-sm">
-              <p>
-                <Badge tone={statusTone(open.status)}>{STATUS_LABEL[open.status]}</Badge>{' '}
-                <span className="text-black/45">{fmtDate(open.created_at)}</span>
-              </p>
-              <p className="pt-2 font-medium">{open.customer_name}</p>
-              <p className="text-black/60">{open.customer_phone ?? 'Sin teléfono'}</p>
-              <p className="text-black/60">{open.delivery_method === 'delivery' ? `Envío: ${open.address ?? ''}` : 'Retiro en tienda'}</p>
+          <div className="grid gap-6 sm:grid-cols-2 text-sand-100">
+            <div className="space-y-2 text-xs">
+              <div className="flex items-center gap-2">
+                <Badge tone={statusTone(open.status)}>{STATUS_LABEL[open.status]}</Badge>
+                <span className="text-sand-200/50 font-mono text-[11px]">{fmtDate(open.created_at)}</span>
+              </div>
+              <p className="pt-2 font-display text-lg font-bold text-sand-50">{open.customer_name}</p>
+              <p className="text-sand-200/80 font-mono">{open.customer_phone ?? 'Sin teléfono'}</p>
+              <p className="text-sand-200/80">{open.delivery_method === 'delivery' ? `Envío: ${open.address ?? ''}` : 'Retiro en tienda'}</p>
               {open.payment_method && (
-                <p className="text-black/75">
-                  <span className="font-medium text-army-900">Método de pago:</span> {open.payment_method}
+                <p className="text-sand-100">
+                  <span className="font-semibold text-sand-50">Método de pago:</span> {open.payment_method}
                 </p>
               )}
               {open.payment_reference && (
-                <p className="text-black/75">
-                  <span className="font-medium text-army-900">Referencia:</span>{' '}
-                  <span className="font-mono text-xs bg-black/5 px-2 py-0.5 rounded">{open.payment_reference}</span>
+                <p className="text-sand-100">
+                  <span className="font-semibold text-sand-50">Referencia:</span>{' '}
+                  <span className="font-mono text-xs bg-white/10 px-2 py-0.5 rounded text-emerald-300 font-bold">{open.payment_reference}</span>
                 </p>
               )}
-              {open.code_used && <p className="text-army-700 font-medium">Código / Colaborador: {open.code_used}</p>}
-              {open.notes && <p className="rounded-xl bg-white/70 p-3 text-black/60 text-xs">{open.notes}</p>}
+              {open.code_used && <p className="text-emerald-400 font-mono font-semibold">Código / Colaborador: {open.code_used}</p>}
+              {open.notes && (
+                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sand-200/80 text-xs font-mono">
+                  {open.notes}
+                </div>
+              )}
 
               {(() => {
                 const rawUrl = open.receipt_url || open.notes?.match(/Comprobante:\s*(https?:\/\/[^\s\]·]+)/i)?.[1]
                 const receiptUrl = rawUrl && rawUrl.startsWith('https://') ? rawUrl : null
                 if (!receiptUrl) return null
                 return (
-                  <div className="mt-3 rounded-2xl border border-army-800/15 bg-sand-50/80 p-3 space-y-2">
+                  <div className="mt-3 rounded-2xl border border-white/10 bg-white/[0.02] p-3 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-army-900">
-                        <Eye size={13} className="text-army-700" /> Comprobante Bancario
+                      <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-sand-50">
+                        <Eye size={13} className="text-emerald-400" /> Comprobante Bancario
                       </span>
                       <a
                         href={receiptUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-medium text-army-700 hover:text-army-900 hover:underline"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 hover:text-emerald-300 hover:underline"
                       >
                         Abrir completo <ExternalLink size={12} />
                       </a>
@@ -265,7 +276,7 @@ export default function PedidosPage() {
                       href={receiptUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="group relative block overflow-hidden rounded-xl border border-black/10 bg-white"
+                      className="group relative block overflow-hidden rounded-xl border border-white/10 bg-black/40"
                       title="Clic para ver en tamaño completo"
                     >
                       <img
@@ -273,7 +284,7 @@ export default function PedidosPage() {
                         alt={`Comprobante pedido #${open.order_number}`}
                         className="max-h-56 w-full object-contain p-1 transition group-hover:scale-[1.02]"
                       />
-                      <div className="absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 transition group-hover:opacity-100">
+                      <div className="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition group-hover:opacity-100">
                         <span className="rounded-full bg-white/95 px-3 py-1 text-xs font-semibold text-army-950 shadow">
                           Ver imagen original ↗
                         </span>
@@ -283,56 +294,63 @@ export default function PedidosPage() {
                 )
               })()}
 
-              <p className="text-xs text-black/40">
+              <p className="text-xs text-sand-200/40 pt-1">
                 {open.source === 'catalog' ? 'Pedido del catálogo' : 'Venta en punto de venta'} · {storeName(open.store_id)}
               </p>
             </div>
+
             <div>
-              <ul className="space-y-2 text-sm">
+              <ul className="space-y-2 text-xs rounded-2xl border border-white/10 bg-black/30 p-3">
                 {(open.order_items ?? []).map((i) => (
-                  <li key={i.id} className="flex justify-between gap-3">
-                    <span>
+                  <li key={i.id} className="flex justify-between items-center gap-3 py-1 border-b border-white/5 last:border-0">
+                    <span className="font-medium text-sand-50">
                       {i.quantity} × {i.product_name}
                     </span>
-                    <span className="tabular-nums">{money(i.quantity * Number(i.unit_price))}</span>
+                    <span className="tabular-nums font-mono font-bold text-sand-100">{money(i.quantity * Number(i.unit_price))}</span>
                   </li>
                 ))}
               </ul>
-              <dl className="mt-4 space-y-1.5 border-t border-black/10 pt-3 text-sm">
-                <div className="flex justify-between">
-                  <dt className="text-black/50">Subtotal</dt>
-                  <dd className="tabular-nums">{money(open.subtotal)}</dd>
+              <dl className="mt-4 space-y-1.5 border-t border-white/10 pt-3 text-xs">
+                <div className="flex justify-between text-sand-200/70">
+                  <dt>Subtotal</dt>
+                  <dd className="tabular-nums font-mono text-sand-100">{money(open.subtotal)}</dd>
                 </div>
                 {Number(open.discount_amount) > 0 && (
-                  <div className="flex justify-between text-army-700">
+                  <div className="flex justify-between text-amber-300 font-semibold">
                     <dt>
                       Descuento{Number(open.discount_percent) > 0 ? ` (${open.discount_percent}%)` : ''}
                     </dt>
-                    <dd className="tabular-nums">−{money(open.discount_amount)}</dd>
+                    <dd className="tabular-nums font-mono">−{money(open.discount_amount)}</dd>
                   </div>
                 )}
                 {Number(open.shipping) > 0 && (
-                  <div className="flex justify-between">
-                    <dt className="text-black/50">Envío</dt>
-                    <dd className="tabular-nums">{money(open.shipping)}</dd>
+                  <div className="flex justify-between text-sand-200/70">
+                    <dt>Envío</dt>
+                    <dd className="tabular-nums font-mono text-sand-100">{money(open.shipping)}</dd>
                   </div>
                 )}
-                <div className="flex justify-between pt-1 font-display text-2xl font-semibold">
-                  <dt>Total</dt>
-                  <dd className="tabular-nums">{money(open.total)}</dd>
+                <div className="flex justify-between items-center pt-2 border-t border-white/10 font-bold text-sand-50">
+                  <dt className="text-sm">TOTAL</dt>
+                  <dd className="tabular-nums font-mono font-extrabold text-xl text-emerald-400">{money(open.total)}</dd>
                 </div>
               </dl>
             </div>
           </div>
 
           {open.status === 'pending' && open.source === 'catalog' && (
-            <div className="mt-6 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">
-              <p>Al confirmar el pedido se descuenta el inventario del punto de venta elegido.</p>
-              <label className="mt-2 flex items-center gap-2">
-                Despachar desde
-                <select className="field !w-auto !py-1.5" value={fulfill} onChange={(e) => setFulfill(e.target.value)}>
+            <div className="mt-6 rounded-2xl border border-amber-500/30 bg-amber-950/25 p-4 text-xs text-amber-200 backdrop-blur-xl">
+              <p className="font-medium text-amber-300/90 leading-relaxed">
+                Al confirmar el pedido se descuenta el inventario del punto de venta elegido.
+              </p>
+              <label className="mt-2.5 flex flex-wrap items-center gap-2.5 text-xs text-sand-200/80">
+                <span className="font-semibold text-sand-50">Despachar desde:</span>
+                <select
+                  className="rounded-xl border border-white/15 bg-white/[0.06] text-sand-50 px-3 py-1.5 text-xs outline-none focus:border-amber-500/50 cursor-pointer"
+                  value={fulfill}
+                  onChange={(e) => setFulfill(e.target.value)}
+                >
                   {myStores.map((s) => (
-                    <option key={s.id} value={s.id}>
+                    <option key={s.id} value={s.id} className="bg-[#07130b] text-sand-50">
                       {s.name}
                     </option>
                   ))}
@@ -342,12 +360,13 @@ export default function PedidosPage() {
           )}
 
           {(hist.data ?? []).length > 0 && (
-            <div className="mt-6">
-              <p className="mb-2 text-xs font-medium uppercase tracking-wider text-black/45">Historial</p>
-              <ul className="space-y-1 text-sm text-black/60">
+            <div className="mt-6 rounded-2xl border border-white/10 bg-white/[0.02] p-3.5">
+              <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-sand-200/50">Historial del Pedido</p>
+              <ul className="space-y-1.5 text-xs text-sand-200/70">
                 {(hist.data ?? []).map((h) => (
-                  <li key={h.id}>
-                    {STATUS_LABEL[h.status]} · {fmtDate(h.created_at)}
+                  <li key={h.id} className="flex items-center justify-between border-b border-white/5 pb-1 last:border-0">
+                    <span className="font-medium text-sand-100">{STATUS_LABEL[h.status]}</span>
+                    <span className="font-mono text-[11px] text-sand-200/50">{fmtDate(h.created_at)}</span>
                   </li>
                 ))}
               </ul>
