@@ -88,22 +88,6 @@ export function CatalogView({
           Todo
         </button>
 
-        {/* BOTÓN ESPECIAL DECANTS */}
-        <button
-          type="button"
-          onClick={() => {
-            setShowSales(false)
-            setCat(cat === 'decants' || cat === 'decant' ? '' : 'decants')
-          }}
-          className={`${chip((cat === 'decants' || cat === 'decant') && !showSales)} inline-flex items-center gap-1.5 ${
-            cat === 'decants' || cat === 'decant'
-              ? '!bg-emerald-600 !text-white !border-emerald-500 shadow-sm'
-              : '!border-emerald-500/30 !bg-emerald-500/10 !text-emerald-800 dark:!text-emerald-300 hover:!bg-emerald-500/20'
-          }`}
-        >
-          <span>🧪</span> Decants
-        </button>
-
         {categories
           .filter((c) => c.slug !== 'decants' && c.slug !== 'decant')
           .map((c) => (
@@ -119,6 +103,22 @@ export function CatalogView({
               {c.name}
             </button>
           ))}
+
+        {/* BOTÓN ESPECIAL DECANTS (Ubicado en el medio de Mujer y Ofertas) */}
+        <button
+          type="button"
+          onClick={() => {
+            setShowSales(false)
+            setCat(cat === 'decants' || cat === 'decant' ? '' : 'decants')
+          }}
+          className={`${chip((cat === 'decants' || cat === 'decant') && !showSales)} inline-flex items-center gap-1.5 ${
+            cat === 'decants' || cat === 'decant'
+              ? '!bg-emerald-600 !text-white !border-emerald-500 shadow-sm'
+              : '!border-emerald-500/30 !bg-emerald-500/10 !text-emerald-800 dark:!text-emerald-300 hover:!bg-emerald-500/20'
+          }`}
+        >
+          <span>🧪</span> Decants
+        </button>
           <button
             type="button"
             onClick={() => {
