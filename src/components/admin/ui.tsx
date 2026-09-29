@@ -121,7 +121,7 @@ export function Modal({
         </div>
         <div className="overflow-y-auto px-6 py-6 sm:px-8 sm:py-7 text-sand-100">{children}</div>
         {footer && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-black/30 px-6 py-4.5 sm:px-8">
+          <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 border-t border-white/10 bg-black/30 px-6 py-4.5 sm:px-10">
             {footer}
           </div>
         )}

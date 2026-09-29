@@ -1012,7 +1012,7 @@ export default function CreditosPage() {
           title="Registrar Cuenta por Pagar"
           onClose={() => setModalNewPayable(false)}
           footer={
-            <div className="flex gap-2">
+            <div className="flex items-center justify-center gap-3 w-full">
               <button
                 type="button"
                 onClick={() => setModalNewPayable(false)}
@@ -1178,7 +1178,7 @@ export default function CreditosPage() {
           title={`Abonar / Pagar a ${modalPayPayable.creditor_name}`}
           onClose={() => setModalPayPayable(null)}
           footer={
-            <div className="flex gap-2">
+            <div className="flex items-center justify-center gap-3 w-full">
               <button
                 type="button"
                 onClick={() => setModalPayPayable(null)}
@@ -1408,7 +1408,7 @@ export default function CreditosPage() {
           title="Registrar Abono a Factura de Cliente"
           onClose={() => setSelectedOrder(null)}
           footer={
-            <div className="flex gap-2">
+            <div className="flex items-center justify-center gap-3 w-full">
               <button
                 type="button"
                 onClick={() => setSelectedOrder(null)}
@@ -1489,7 +1489,7 @@ export default function CreditosPage() {
           title="Modificar Fecha de Vencimiento de Cliente"
           onClose={() => setDateOrder(null)}
           footer={
-            <div className="flex gap-2">
+            <div className="flex items-center justify-center gap-3 w-full">
               <button
                 type="button"
                 onClick={() => setDateOrder(null)}

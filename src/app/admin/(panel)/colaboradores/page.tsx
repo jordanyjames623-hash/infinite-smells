@@ -913,7 +913,7 @@ export default function ColaboradoresPage() {
           title={modalCollab.id ? 'Editar Colaborador' : 'Nuevo Colaborador'}
           onClose={() => setModalCollab((m) => ({ ...m, open: false }))}
           footer={
-            <div className="flex justify-end gap-2">
+            <div className="flex items-center justify-center gap-3 w-full">
               <button type="button" className="btn-ghost btn-sm" onClick={() => setModalCollab((m) => ({ ...m, open: false }))}>
                 Cancelar
               </button>
@@ -991,7 +991,7 @@ export default function ColaboradoresPage() {
           title={`Asignar mercancía a ${activeCollab.name}`}
           onClose={() => setModalAssign((m) => ({ ...m, open: false }))}
           footer={
-            <div className="flex justify-end gap-2">
+            <div className="flex items-center justify-center gap-3 w-full">
               <button type="button" className="btn-ghost btn-sm" onClick={() => setModalAssign((m) => ({ ...m, open: false }))}>
                 Cancelar
               </button>
@@ -1107,7 +1107,7 @@ export default function ColaboradoresPage() {
           title={`Marcar venta: ${modalSell.item.products?.name}`}
           onClose={() => setModalSell({ open: false, qty: '1', note: '' })}
           footer={
-            <div className="flex justify-end gap-2">
+            <div className="flex items-center justify-center gap-3 w-full">
               <button
                 type="button"
                 className="btn-ghost btn-sm"
@@ -1176,7 +1176,7 @@ export default function ColaboradoresPage() {
           title={`Entregar comisión a ${activeCollab.name}`}
           onClose={() => setModalPayout({ open: false, amount: '', note: '' })}
           footer={
-            <div className="flex justify-end gap-2">
+            <div className="flex items-center justify-center gap-3 w-full">
               <button
                 type="button"
                 className="btn-ghost btn-sm"

@@ -480,7 +480,7 @@ export default function CajaPage() {
           title="Abrir Turno de Caja"
           onClose={() => setModalOpenShift(false)}
           footer={
-            <div className="flex gap-2">
+            <div className="flex items-center justify-center gap-3 w-full">
               <button
                 type="button"
                 onClick={() => setModalOpenShift(false)}
@@ -690,7 +690,7 @@ export default function CajaPage() {
           title="Entrada / Retiro de Efectivo"
           onClose={() => setModalMovement(false)}
           footer={
-            <div className="flex gap-2">
+            <div className="flex items-center justify-center gap-3 w-full">
               <button
                 type="button"
                 onClick={() => setModalMovement(false)}
@@ -766,7 +766,7 @@ export default function CajaPage() {
           title="Arqueo y Cierre de Turno"
           onClose={() => setModalCloseShift(false)}
           footer={
-            <div className="flex gap-2">
+            <div className="flex items-center justify-center gap-3 w-full">
               <button
                 type="button"
                 onClick={() => setModalCloseShift(false)}

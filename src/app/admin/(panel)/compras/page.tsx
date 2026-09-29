@@ -731,7 +731,7 @@ Favor confirmar disponibilidad y tarifas de envío.`
           title="Registrar Nuevo Proveedor (Suplidor)"
           onClose={() => setModalSupplier(false)}
           footer={
-            <div className="flex gap-2">
+            <div className="flex items-center justify-center gap-3 w-full">
               <button
                 type="button"
                 onClick={() => setModalSupplier(false)}
@@ -842,7 +842,7 @@ Favor confirmar disponibilidad y tarifas de envío.`
           }
           onClose={() => setModalOrder(false)}
           footer={
-            <div className="flex flex-col sm:flex-row items-center justify-between w-full gap-4">
+            <div className="flex flex-col sm:flex-row items-center justify-between w-full gap-4 px-2 sm:px-4">
               <div className="flex items-center gap-3">
                 <span className="text-xs text-sand-200/60 uppercase tracking-wider font-semibold">Total Estimado:</span>
                 <span className="font-display text-2xl sm:text-3xl font-extrabold text-emerald-400 font-mono tabular-nums">

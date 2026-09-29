@@ -361,7 +361,7 @@ export default function RolesPage() {
           title={selectedRole ? 'Editar Rol' : 'Nuevo Rol Personalizado'}
           onClose={() => setIsModalOpen(false)}
           footer={
-            <div className="flex gap-2">
+            <div className="flex items-center justify-center gap-3 w-full">
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}

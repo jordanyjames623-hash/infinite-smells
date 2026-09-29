@@ -252,7 +252,7 @@ export default function ClientesPage() {
           onClose={() => setEdit(null)}
           wide
           footer={
-            <div className="flex gap-2">
+            <div className="flex items-center justify-center gap-3 w-full">
               <button
                 type="button"
                 className="rounded-full border border-white/10 px-4 py-2 text-xs font-semibold text-sand-200 hover:bg-white/10"
