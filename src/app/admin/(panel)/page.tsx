@@ -46,7 +46,20 @@ interface TodayOrder {
 }
 
 export default function DashboardHome() {
-  const { supabase, company, stores, storeId, isManager, isAdmin, isSuperAdmin } = useAdmin()
+  const {
+    supabase,
+    company,
+    stores,
+    storeId,
+    isManager,
+    isAdmin,
+    isSuperAdmin,
+    isOwner,
+    profile,
+    permissions,
+    can,
+    canViewProfit,
+  } = useAdmin()
   const [showHelp, setShowHelp] = useState(false)
 
   // Rol legible
@@ -69,10 +82,14 @@ export default function DashboardHome() {
     const yesterdayStart = new Date(`${yesterday}T00:00:00`).toISOString()
     const yesterdayEnd = todayStart
 
+    // Control de privacidad: ¿puede ver ventas de otros vendedores?
+    const canViewOtherEmployees =
+      isOwner || isManager || Boolean(permissions['financials']?.view_other_employees)
+
     // 1. Pedidos de hoy (de la tienda seleccionada o de la empresa)
     let qToday = supabase
       .from('orders')
-      .select('id, order_number, customer_name, total, status, created_at, source, store_id, notes, company_id')
+      .select('id, order_number, customer_name, total, status, created_at, source, store_id, notes, company_id, created_by')
       .gte('created_at', todayStart)
       .lt('created_at', todayEnd)
       .neq('status', 'cancelled')
@@ -81,10 +98,14 @@ export default function DashboardHome() {
     if (storeId) qToday = qToday.eq('store_id', storeId)
     else if (compId) qToday = qToday.eq('company_id', compId)
 
+    if (!canViewOtherEmployees && profile?.id) {
+      qToday = qToday.eq('created_by', profile.id)
+    }
+
     // 2. Pedidos de ayer
     let qYesterday = supabase
       .from('orders')
-      .select('id, total, status, created_at, store_id, notes, company_id')
+      .select('id, total, status, created_at, store_id, notes, company_id, created_by')
       .gte('created_at', yesterdayStart)
       .lt('created_at', yesterdayEnd)
       .neq('status', 'cancelled')
@@ -92,34 +113,52 @@ export default function DashboardHome() {
     if (storeId) qYesterday = qYesterday.eq('store_id', storeId)
     else if (compId) qYesterday = qYesterday.eq('company_id', compId)
 
+    if (!canViewOtherEmployees && profile?.id) {
+      qYesterday = qYesterday.eq('created_by', profile.id)
+    }
+
     // 3. Gastos de hoy
-    let qExpenses = supabase
-      .from('expenses')
-      .select('id, amount, created_at, store_id, company_id')
-      .gte('created_at', todayStart)
-      .lt('created_at', todayEnd)
+    let expensesResult: any[] = []
+    if (can('expenses', 'view') || canViewProfit) {
+      let qExpenses = supabase
+        .from('expenses')
+        .select('id, amount, created_at, store_id, company_id')
+        .gte('created_at', todayStart)
+        .lt('created_at', todayEnd)
 
-    if (storeId) qExpenses = qExpenses.eq('store_id', storeId)
-    else if (compId) qExpenses = qExpenses.eq('company_id', compId)
+      if (storeId) qExpenses = qExpenses.eq('store_id', storeId)
+      else if (compId) qExpenses = qExpenses.eq('company_id', compId)
 
-    // 4. BALANCE GENERAL ACUMULADO DEL NEGOCIO (Total ventas históricas - Total gastos)
-    let qAllOrders = supabase
-      .from('orders')
-      .select('id, total, notes')
-      .neq('status', 'cancelled')
-    if (compId) qAllOrders = qAllOrders.eq('company_id', compId)
+      expensesResult = await rows<{ amount: number }>(qExpenses).catch(() => [])
+    }
 
-    let qAllExpenses = supabase
-      .from('expenses')
-      .select('id, amount')
-    if (compId) qAllExpenses = qAllExpenses.eq('company_id', compId)
+    // 4. BALANCE GENERAL ACUMULADO DEL NEGOCIO (Solo si puede ver ganancia/balance)
+    let allOrdersRes: any[] = []
+    let allExpensesRes: any[] = []
 
-    const [todayOrders, yesterdayOrders, expensesResult, allOrdersRes, allExpensesRes] = await Promise.all([
+    if (canViewProfit) {
+      let qAllOrders = supabase
+        .from('orders')
+        .select('id, total, notes')
+        .neq('status', 'cancelled')
+      if (compId) qAllOrders = qAllOrders.eq('company_id', compId)
+
+      let qAllExpenses = supabase
+        .from('expenses')
+        .select('id, amount')
+      if (compId) qAllExpenses = qAllExpenses.eq('company_id', compId)
+
+      const [resOrders, resExp] = await Promise.all([
+        rows<{ total: number; notes: string | null }>(qAllOrders).catch(() => []),
+        rows<{ amount: number }>(qAllExpenses).catch(() => []),
+      ])
+      allOrdersRes = resOrders
+      allExpensesRes = resExp
+    }
+
+    const [todayOrders, yesterdayOrders] = await Promise.all([
       rows<TodayOrder>(qToday),
       rows<{ total: number; notes: string | null }>(qYesterday),
-      rows<{ amount: number }>(qExpenses).catch(() => []),
-      rows<{ total: number; notes: string | null }>(qAllOrders).catch(() => []),
-      rows<{ amount: number }>(qAllExpenses).catch(() => []),
     ])
 
     // Calcular ventas de hoy y gastos de hoy
@@ -203,7 +242,7 @@ export default function DashboardHome() {
       totalOrdersAllTime: allOrdersRes?.length ?? 0,
       totalSalesAllTime: totalAllSales,
     }
-  }, [storeId, compId])
+  }, [storeId, compId, canViewProfit, permissions, profile?.id])
 
   // Cargar pedidos recientes si hoy aún no hay suficientes
   const fallbackRecent = useLoad(async () => {
@@ -268,12 +307,14 @@ export default function DashboardHome() {
         </button>
       </div>
 
-      {/* BLOQUE DE PRIMEROS PASOS (Persistente con almacenamiento en localStorage) */}
-      <FirstStepsCard
-        hasProducts={(tData?.totalOrdersAllTime ?? 0) > 0}
-        hasSales={(tData?.totalSalesAllTime ?? 0) > 0 || salesToday > 0}
-        companyId={company?.id}
-      />
+      {/* BLOQUE DE PRIMEROS PASOS (Solo visible para Propietarios y Gerentes) */}
+      {(isOwner || isManager) && (
+        <FirstStepsCard
+          hasProducts={(tData?.totalOrdersAllTime ?? 0) > 0}
+          hasSales={(tData?.totalSalesAllTime ?? 0) > 0 || salesToday > 0}
+          companyId={company?.id}
+        />
+      )}
 
       {/* 2. TARJETA PRINCIPAL: "TU NEGOCIO HOY" */}
       <div className="relative isolate overflow-hidden rounded-[32px] border border-white/15 bg-gradient-to-b from-white/[0.09] via-white/[0.04] to-black/40 p-6 sm:p-8 backdrop-blur-2xl shadow-lift">
@@ -283,7 +324,7 @@ export default function DashboardHome() {
         <div className="relative z-10">
           <div className="flex items-center justify-between">
             <span className="font-display text-base font-semibold tracking-wide text-sand-100 sm:text-lg">
-              Tu negocio hoy
+              {isOwner || isManager ? 'Tu negocio hoy' : 'Mis ventas de hoy'}
             </span>
             <div
               className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition border ${
@@ -308,25 +349,31 @@ export default function DashboardHome() {
             </p>
           </div>
 
-          {/* Fila de sub-métricas: Balance y Gastos hoy */}
-          <div className="mt-6 grid grid-cols-2 gap-4 border-t border-white/10 pt-5">
-            <div>
-              <p className="font-display text-2xl font-bold tracking-tight text-emerald-400 sm:text-3xl tabular-nums">
-                {todayData.loading ? '…' : money(balanceDisplay)}
-              </p>
-              <p className="mt-1 text-xs font-semibold text-sand-200/60">
-                Balance Disponible
-              </p>
+          {/* Fila de sub-métricas protegida: Solo si tiene permiso financiero */}
+          {(canViewProfit || can('expenses', 'view')) && (
+            <div className={`mt-6 grid gap-4 border-t border-white/10 pt-5 ${canViewProfit && can('expenses', 'view') ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              {canViewProfit && (
+                <div>
+                  <p className="font-display text-2xl font-bold tracking-tight text-emerald-400 sm:text-3xl tabular-nums">
+                    {todayData.loading ? '…' : money(balanceDisplay)}
+                  </p>
+                  <p className="mt-1 text-xs font-semibold text-sand-200/60">
+                    Balance Disponible
+                  </p>
+                </div>
+              )}
+              {can('expenses', 'view') && (
+                <div>
+                  <p className="font-display text-2xl font-bold tracking-tight text-rose-400 sm:text-3xl tabular-nums">
+                    {todayData.loading ? '…' : money(expensesToday)}
+                  </p>
+                  <p className="mt-1 text-xs font-semibold text-sand-200/60">
+                    Gastos hoy
+                  </p>
+                </div>
+              )}
             </div>
-            <div>
-              <p className="font-display text-2xl font-bold tracking-tight text-rose-400 sm:text-3xl tabular-nums">
-                {todayData.loading ? '…' : money(expensesToday)}
-              </p>
-              <p className="mt-1 text-xs font-semibold text-sand-200/60">
-                Gastos hoy
-              </p>
-            </div>
-          </div>
+          )}
 
           {/* Botón de Acción Principal: Registrar Venta */}
           <Link
@@ -339,15 +386,17 @@ export default function DashboardHome() {
         </div>
       </div>
 
-      {/* 3. SECCIÓN: "DESCUBRE TODO LO QUE PUEDES HACER" */}
+      {/* 3. SECCIÓN: "DESCUBRE TODO LO QUE PUEDES HACER" (Filtrada por permisos del rol) */}
       <div className="space-y-3.5">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-lg font-bold tracking-wide text-sand-50 sm:text-xl">
-            Descubre todo lo que puedes hacer
+            Accesos Rápidos
           </h2>
-          <Link href="/admin/cartera" className="text-xs font-semibold text-emerald-400 hover:underline">
-            Ver Cartera →
-          </Link>
+          {can('reports', 'view') && (
+            <Link href="/admin/cartera" className="text-xs font-semibold text-emerald-400 hover:underline">
+              Ver Cartera →
+            </Link>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -366,63 +415,73 @@ export default function DashboardHome() {
             <span className="text-[10px] text-sand-200/50 mt-0.5">Tienda web activa</span>
           </Link>
 
-          <Link
-            href="/admin/creditos"
-            className="group relative flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03] p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-lift active:scale-95"
-          >
-            <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-tr from-emerald-600/30 to-teal-400/20 text-emerald-300 shadow-inner border border-emerald-400/30">
-              <CreditCard size={26} className="text-emerald-300 group-hover:scale-110 transition-transform" />
-            </div>
-            <span className="font-semibold text-xs sm:text-sm text-sand-50">Cobrar / Pagar</span>
-            <span className="text-[10px] text-sand-200/50 mt-0.5">Créditos y deudas</span>
-          </Link>
+          {can('credits', 'view') && (
+            <Link
+              href="/admin/creditos"
+              className="group relative flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03] p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-lift active:scale-95"
+            >
+              <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-tr from-emerald-600/30 to-teal-400/20 text-emerald-300 shadow-inner border border-emerald-400/30">
+                <CreditCard size={26} className="text-emerald-300 group-hover:scale-110 transition-transform" />
+              </div>
+              <span className="font-semibold text-xs sm:text-sm text-sand-50">Cobrar / Pagar</span>
+              <span className="text-[10px] text-sand-200/50 mt-0.5">Créditos y deudas</span>
+            </Link>
+          )}
 
-          <Link
-            href="/admin/cotizaciones"
-            className="group relative flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03] p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-lift active:scale-95"
-          >
-            <div className="relative mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-tr from-amber-600/30 to-orange-400/20 text-amber-300 shadow-inner border border-amber-400/30">
-              <ClipboardList size={26} className="text-amber-300 group-hover:scale-110 transition-transform" />
-              <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-[10px] text-black font-bold shadow">
-                ✓
-              </span>
-            </div>
-            <span className="font-semibold text-xs sm:text-sm text-sand-50">Cotizaciones</span>
-            <span className="text-[10px] text-sand-200/50 mt-0.5">Presupuestos sin stock</span>
-          </Link>
+          {can('orders', 'view') && (
+            <Link
+              href="/admin/cotizaciones"
+              className="group relative flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03] p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-lift active:scale-95"
+            >
+              <div className="relative mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-tr from-amber-600/30 to-orange-400/20 text-amber-300 shadow-inner border border-amber-400/30">
+                <ClipboardList size={26} className="text-amber-300 group-hover:scale-110 transition-transform" />
+                <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-[10px] text-black font-bold shadow">
+                  ✓
+                </span>
+              </div>
+              <span className="font-semibold text-xs sm:text-sm text-sand-50">Cotizaciones</span>
+              <span className="text-[10px] text-sand-200/50 mt-0.5">Presupuestos sin stock</span>
+            </Link>
+          )}
 
-          <Link
-            href="/admin/cartera"
-            className="group relative flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03] p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-lift active:scale-95"
-          >
-            <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-tr from-purple-600/30 to-pink-400/20 text-purple-300 shadow-inner border border-purple-400/30">
-              <Wallet size={26} className="text-purple-300 group-hover:scale-110 transition-transform" />
-            </div>
-            <span className="font-semibold text-xs sm:text-sm text-sand-50">Cartera</span>
-            <span className="text-[10px] text-sand-200/50 mt-0.5">Métricas & Filtros</span>
-          </Link>
+          {can('reports', 'view') && (
+            <Link
+              href="/admin/cartera"
+              className="group relative flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03] p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-lift active:scale-95"
+            >
+              <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-tr from-purple-600/30 to-pink-400/20 text-purple-300 shadow-inner border border-purple-400/30">
+                <Wallet size={26} className="text-purple-300 group-hover:scale-110 transition-transform" />
+              </div>
+              <span className="font-semibold text-xs sm:text-sm text-sand-50">Cartera</span>
+              <span className="text-[10px] text-sand-200/50 mt-0.5">Métricas & Filtros</span>
+            </Link>
+          )}
 
-          <Link
-            href="/admin/inventario"
-            className="group relative flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03] p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-lift active:scale-95"
-          >
-            <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-tr from-indigo-600/30 to-sky-400/20 text-indigo-300 shadow-inner border border-indigo-400/30">
-              <Package size={26} className="text-indigo-300 group-hover:scale-110 transition-transform" />
-            </div>
-            <span className="font-semibold text-xs sm:text-sm text-sand-50">Inventario</span>
-            <span className="text-[10px] text-sand-200/50 mt-0.5">Stock de fragancias</span>
-          </Link>
+          {can('inventory', 'view') && (
+            <Link
+              href="/admin/inventario"
+              className="group relative flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03] p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-lift active:scale-95"
+            >
+              <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-tr from-indigo-600/30 to-sky-400/20 text-indigo-300 shadow-inner border border-indigo-400/30">
+                <Package size={26} className="text-indigo-300 group-hover:scale-110 transition-transform" />
+              </div>
+              <span className="font-semibold text-xs sm:text-sm text-sand-50">Inventario</span>
+              <span className="text-[10px] text-sand-200/50 mt-0.5">Stock de fragancias</span>
+            </Link>
+          )}
 
-          <Link
-            href="/admin/caja"
-            className="group relative flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03] p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-lift active:scale-95"
-          >
-            <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-tr from-emerald-600/30 to-lime-400/20 text-emerald-300 shadow-inner border border-emerald-400/30">
-              <Landmark size={26} className="text-emerald-300 group-hover:scale-110 transition-transform" />
-            </div>
-            <span className="font-semibold text-xs sm:text-sm text-sand-50">Caja</span>
-            <span className="text-[10px] text-sand-200/50 mt-0.5">Arqueo y turnos</span>
-          </Link>
+          {can('cash', 'view') && (
+            <Link
+              href="/admin/caja"
+              className="group relative flex flex-col items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03] p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-white/20 hover:bg-white/[0.06] hover:shadow-lift active:scale-95"
+            >
+              <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-tr from-emerald-600/30 to-lime-400/20 text-emerald-300 shadow-inner border border-emerald-400/30">
+                <Landmark size={26} className="text-emerald-300 group-hover:scale-110 transition-transform" />
+              </div>
+              <span className="font-semibold text-xs sm:text-sm text-sand-50">Caja</span>
+              <span className="text-[10px] text-sand-200/50 mt-0.5">Arqueo y turnos</span>
+            </Link>
+          )}
         </div>
       </div>
 

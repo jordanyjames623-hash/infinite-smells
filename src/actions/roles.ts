@@ -304,6 +304,55 @@ export async function toggleSensitivePermissionAction(params: ToggleSensitivePer
   }
 }
 
+export async function bulkUpdateRolePermissionsAction(params: {
+  roleId: string
+  mode: 'view_only' | 'all' | 'none'
+}) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado' }
+    }
+
+    const admin = getAdminClient()
+    const { roleId, mode } = params
+
+    for (const modKey of MODULES) {
+      const payload = {
+        role_id: roleId,
+        module: modKey,
+        can_view: mode === 'all' || mode === 'view_only',
+        can_create: mode === 'all',
+        can_edit: mode === 'all',
+        can_delete: mode === 'all',
+        can_approve: mode === 'all',
+        can_export: mode === 'all',
+      }
+
+      const { data: existing } = await admin
+        .from('role_permissions')
+        .select('id')
+        .eq('role_id', roleId)
+        .eq('module', modKey)
+        .maybeSingle()
+
+      if (existing) {
+        await admin.from('role_permissions').update(payload).eq('id', existing.id)
+      } else {
+        await admin.from('role_permissions').insert(payload)
+      }
+    }
+
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Error en actualización masiva de permisos' }
+  }
+}
+
 export async function deleteRoleAction(roleId: string) {
   try {
     const userClient = createSupabaseServer()

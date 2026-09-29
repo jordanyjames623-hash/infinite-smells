@@ -3,13 +3,14 @@
 import { useState } from 'react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, LiquidCard, Loading, Modal, PageTitle, td, th } from '@/components/admin/ui'
-import { rows, run, useLoad } from '@/components/admin/hooks'
-import { Check, Edit2, Plus, Shield, Trash2, X } from 'lucide-react'
+import { rows, useLoad } from '@/components/admin/hooks'
+import { Check, Edit2, Eye, Lock, Plus, Shield, Trash2, Unlock, X } from 'lucide-react'
 import type { CustomRole, RolePermission } from '@/lib/types'
 import {
   saveRoleAction,
   togglePermissionAction,
   toggleSensitivePermissionAction,
+  bulkUpdateRolePermissionsAction,
   deleteRoleAction,
   fetchRolesDataAction,
 } from '@/actions/roles'
@@ -48,6 +49,7 @@ export default function RolesPage() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [roleName, setRoleName] = useState('')
   const [roleDesc, setRoleDesc] = useState('')
+  const [isBulkBusy, setIsBulkBusy] = useState(false)
 
   // Carga de roles y permisos de la empresa con cliente seguro
   const data = useLoad(async () => {
@@ -84,7 +86,7 @@ export default function RolesPage() {
 
     try {
       const res = await saveRoleAction({
-        roleId: selectedRole && !selectedRole.is_system ? selectedRole.id : null,
+        roleId: selectedRole ? selectedRole.id : null,
         companyId,
         name: roleName.trim(),
         description: roleDesc.trim() || null,
@@ -94,7 +96,7 @@ export default function RolesPage() {
         return toast(res.error || 'Error al guardar el rol', 'err')
       }
 
-      toast(selectedRole && !selectedRole.is_system ? 'Rol actualizado con éxito' : 'Nuevo rol creado con éxito')
+      toast(selectedRole ? 'Rol actualizado con éxito' : 'Nuevo rol creado con éxito')
       setIsModalOpen(false)
       setRoleName('')
       setRoleDesc('')
@@ -149,6 +151,30 @@ export default function RolesPage() {
     }
   }
 
+  async function handleBulkPermissions(mode: 'view_only' | 'all' | 'none') {
+    if (!activeRole) return
+    setIsBulkBusy(true)
+    try {
+      const res = await bulkUpdateRolePermissionsAction({
+        roleId: activeRole.id,
+        mode,
+      })
+      if (!res.success) throw new Error(res.error)
+      toast(
+        mode === 'all'
+          ? 'Todos los permisos activados'
+          : mode === 'view_only'
+            ? 'Permisos ajustados a Solo Lectura'
+            : 'Todos los permisos bloqueados',
+      )
+      data.reload()
+    } catch (err: any) {
+      toast(err?.message || 'Error en acción masiva', 'err')
+    } finally {
+      setIsBulkBusy(false)
+    }
+  }
+
   async function handleDeleteRole(role: CustomRole) {
     if (role.is_system) return toast('Los roles del sistema no pueden eliminarse', 'err')
     if (!confirm(`¿Deseas eliminar el rol "${role.name}"? Los usuarios asociados perderán estos permisos.`)) return
@@ -167,7 +193,7 @@ export default function RolesPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 animate-fade-in pb-16">
       <PageTitle
         title="Roles & Matriz de Permisos"
         sub="Control de acceso empresarial, privilegios por módulo y restricciones de datos sensibles"
@@ -181,7 +207,7 @@ export default function RolesPage() {
                 setRoleDesc('')
                 setIsModalOpen(true)
               }}
-              className="btn-primary flex items-center gap-2"
+              className="btn-primary flex items-center gap-2 cursor-pointer shadow-lift"
             >
               <Plus size={16} /> Crear rol personalizado
             </button>
@@ -204,12 +230,12 @@ export default function RolesPage() {
                   onClick={() => setSelectedRole(r)}
                   className={`cursor-pointer rounded-2xl border p-4 transition-all duration-200 backdrop-blur-xl ${
                     isSelected
-                      ? 'border-white/25 bg-army-900/60 shadow-lift'
+                      ? 'border-emerald-500/40 bg-emerald-950/30 shadow-lift'
                       : 'border-white/[0.08] bg-army-950/30 hover:bg-army-950/50'
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <p className="font-semibold text-sand-50">{r.name}</p>
+                    <p className={`font-semibold ${isSelected ? 'text-emerald-200' : 'text-sand-50'}`}>{r.name}</p>
                     {r.is_system ? (
                       <Badge tone="gray">Sistema</Badge>
                     ) : (
@@ -225,49 +251,66 @@ export default function RolesPage() {
           {/* Matriz Visual de Permisos */}
           {activeRole && (
             <LiquidCard className="space-y-6">
+              {/* CABECERA DEL ROL ACTIVO CON BOTÓN DE EDITAR */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
                 <div>
                   <div className="flex items-center gap-3">
-                    <Shield className="h-6 w-6 text-sand-200/70" />
-                    <h2 className="font-display text-2xl font-semibold text-sand-50">{activeRole.name}</h2>
-                    {activeRole.is_system && <Badge tone="gray">Predeterminado</Badge>}
+                    <Shield className="h-6 w-6 text-emerald-400" />
+                    <h2 className="font-display text-2xl font-bold text-sand-50">{activeRole.name}</h2>
+                    {activeRole.is_system ? (
+                      <Badge tone="gray">Predeterminado</Badge>
+                    ) : (
+                      <Badge tone="green">Personalizado</Badge>
+                    )}
                   </div>
-                  <p className="mt-1 text-xs text-sand-200/60">
-                    {activeRole.description || 'Configuración de permisos y privilegios operativos.'}
+                  <p className="mt-1 text-xs text-sand-200/60 max-w-xl">
+                    {activeRole.description || 'Configuración de permisos y privilegios operativos para este puesto.'}
                   </p>
                 </div>
 
-                {!activeRole.is_system && isOwner && (
-                  <div className="flex items-center gap-2">
+                {isOwner && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    {/* BOTÓN VISIBLE Y CLARO PARA EDITAR EL ROL */}
                     <button
                       type="button"
                       onClick={() => {
+                        setSelectedRole(activeRole)
                         setRoleName(activeRole.name)
                         setRoleDesc(activeRole.description || '')
                         setIsModalOpen(true)
                       }}
-                      className="rounded-xl border border-white/10 bg-white/[0.03] p-2 text-sand-200/70 hover:bg-white/10 hover:text-white transition"
-                      title="Editar nombre"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 px-3.5 py-2 text-xs font-bold text-emerald-200 shadow-sm transition active:scale-95 cursor-pointer"
+                      title="Editar nombre y funciones de este rol"
                     >
-                      <Edit2 size={15} />
+                      <Edit2 size={14} />
+                      <span>Editar Rol</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteRole(activeRole)}
-                      className="rounded-xl border border-rose-500/20 bg-rose-500/10 p-2 text-rose-300 hover:bg-rose-500/20 transition"
-                      title="Eliminar rol"
-                    >
-                      <Trash2 size={15} />
-                    </button>
+
+                    {!activeRole.is_system && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteRole(activeRole)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/20 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 transition cursor-pointer"
+                        title="Eliminar rol"
+                      >
+                        <Trash2 size={14} />
+                        <span>Eliminar</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
 
               {/* Restricciones de Información Sensible */}
               <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 space-y-3">
-                <span className="block text-[11px] font-bold uppercase tracking-wider text-sand-200/50">
-                  Control de Información Sensible (Protección Financiera)
-                </span>
+                <div className="flex items-center justify-between">
+                  <span className="block text-[11px] font-bold uppercase tracking-wider text-sand-200/50">
+                    Control de Información Sensible (Protección Financiera)
+                  </span>
+                  <span className="text-[10px] text-sand-200/40">
+                    Haz clic para activar o desactivar restricciones
+                  </span>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                   {[
                     { key: 'view_cost', label: 'Ver Costo Real (Inversión)' },
@@ -286,7 +329,7 @@ export default function RolesPage() {
                         type="button"
                         disabled={activeRole.is_system && activeRole.name.includes('Dueño')}
                         onClick={() => toggleSensitivePermission(activeRole.id, sens.key as any, isAllowed)}
-                        className={`flex items-center justify-between rounded-xl border p-3 transition ${
+                        className={`flex items-center justify-between rounded-xl border p-3 transition cursor-pointer ${
                           isAllowed
                             ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200 font-medium'
                             : 'border-white/[0.08] bg-black/20 text-sand-200/40 hover:border-white/15'
@@ -298,6 +341,41 @@ export default function RolesPage() {
                     )
                   })}
                 </div>
+              </div>
+
+              {/* BARRA DE ACCIONES RÁPIDAS SOBRE LA MATRIZ */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white/[0.02] p-3 rounded-2xl border border-white/10">
+                <span className="text-xs font-semibold text-sand-200/70">
+                  Matriz de Privilegios por Módulo
+                </span>
+                {isOwner && !(activeRole.is_system && activeRole.name.includes('Dueño')) && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isBulkBusy}
+                      onClick={() => handleBulkPermissions('view_only')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 text-[11px] font-medium text-sand-200 transition cursor-pointer"
+                    >
+                      <Eye size={12} /> Solo Ver (Lectura)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBulkBusy}
+                      onClick={() => handleBulkPermissions('all')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-[11px] font-bold text-emerald-300 transition cursor-pointer"
+                    >
+                      <Unlock size={12} /> Permitir Todo
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBulkBusy}
+                      onClick={() => handleBulkPermissions('none')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-[11px] font-semibold text-rose-300 transition cursor-pointer"
+                    >
+                      <Lock size={12} /> Bloquear Todo
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Matriz por Módulos */}
@@ -332,11 +410,12 @@ export default function RolesPage() {
                                     type="button"
                                     disabled={disabled}
                                     onClick={() => togglePermission(activeRole.id, m.key, act, checked)}
-                                    className={`inline-grid h-7 w-7 place-items-center rounded-lg border transition ${
+                                    className={`inline-grid h-7 w-7 place-items-center rounded-lg border transition cursor-pointer ${
                                       checked
                                         ? 'border-emerald-500/40 bg-emerald-500/20 text-emerald-300'
                                         : 'border-white/[0.08] bg-black/20 text-sand-200/20 hover:border-white/20'
                                     } disabled:opacity-40`}
+                                    title={`Clic para ${checked ? 'quitar' : 'otorgar'} permiso`}
                                   >
                                     {checked ? <Check size={13} /> : <X size={13} />}
                                   </button>
@@ -358,29 +437,29 @@ export default function RolesPage() {
       {/* Modal Crear / Editar Rol */}
       {isModalOpen && (
         <Modal
-          title={selectedRole ? 'Editar Rol' : 'Nuevo Rol Personalizado'}
+          title={selectedRole ? `Editar Rol · ${selectedRole.name}` : 'Nuevo Rol Personalizado'}
           onClose={() => setIsModalOpen(false)}
           footer={
             <div className="flex items-center justify-center gap-3 w-full">
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="rounded-full border border-white/10 px-4 py-2 text-xs font-semibold text-sand-200 hover:bg-white/10"
+                className="rounded-full border border-white/10 px-4 py-2 text-xs font-semibold text-sand-200 hover:bg-white/10 cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={handleSaveRole}
-                className="btn-primary !px-5 !py-2 text-xs"
+                className="btn-primary !px-5 !py-2 text-xs font-bold cursor-pointer"
               >
                 Guardar Rol
               </button>
             </div>
           }
         >
-          <form onSubmit={handleSaveRole} className="space-y-4">
-            <Field label="Nombre del Rol (Ej: Supervisor de ventas, Contador) *">
+          <form onSubmit={handleSaveRole} className="space-y-4 text-xs">
+            <Field label="Nombre del Rol (Ej: Supervisor de ventas, Cajero Mostrador) *">
               <input
                 type="text"
                 required
@@ -391,15 +470,21 @@ export default function RolesPage() {
               />
             </Field>
 
-            <Field label="Descripción de funciones (opcional)">
+            <Field label="Descripción de funciones y responsabilidades (opcional)">
               <textarea
                 rows={3}
                 value={roleDesc}
                 onChange={(e) => setRoleDesc(e.target.value)}
-                placeholder="Describe el alcance o responsabilidades de este rol..."
+                placeholder="Describe el alcance o responsabilidades de este puesto..."
                 className="field !text-sm !border-white/15 !bg-white/[0.06] !text-white placeholder:text-sand-200/40"
               />
             </Field>
+
+            {selectedRole?.is_system && (
+              <p className="text-[11px] text-sand-200/60 bg-white/5 p-3 rounded-xl border border-white/10">
+                💡 Estás actualizando este rol en tu empresa. Los permisos que ajustes en la matriz aplicarán a todos los empleados asignados a este puesto.
+              </p>
+            )}
           </form>
         </Modal>
       )}

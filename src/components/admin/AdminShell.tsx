@@ -64,8 +64,7 @@ interface NavGroup {
 }
 
 const NAV_GROUPS: NavGroup[] = [
-  {
-    title: 'Principal',
+  { title: "Principal",
     items: [
       { href: '/admin', label: 'Inicio', icon: LayoutDashboard, min: 'employee', module: 'dashboard' },
       { href: '/admin/cartera', label: 'Cartera', icon: Wallet, min: 'employee', module: 'portfolio' },
@@ -218,6 +217,48 @@ export function AdminShell({ children }: { children: ReactNode }) {
       setCompany(selectedComp)
       setCompanyIdState(selectedComp.id)
 
+      // 5. Cargar matriz de permisos del rol asignado para la empresa activa
+      const activeAccess = myAccess.find((a) => a.company_id === selectedComp.id) || myAccess[0]
+      const assignedRoleId = activeAccess?.role_id || (p as any)?.custom_role_id
+
+      let targetRoleId = assignedRoleId
+      if (!targetRoleId) {
+        // Fallback a rol del sistema por defecto
+        const defaultRoleName =
+          p.role === 'admin'
+            ? 'Administrador General'
+            : p.role === 'manager'
+              ? 'Gerente de Sucursal'
+              : 'Cajero / Vendedor'
+
+        const { data: sysRole } = await supabase
+          .from('roles')
+          .select('id')
+          .eq('name', defaultRoleName)
+          .maybeSingle()
+
+        targetRoleId = sysRole?.id
+      }
+
+      if (targetRoleId) {
+        const { data: perms } = await supabase
+          .from('role_permissions')
+          .select('*')
+          .eq('role_id', targetRoleId)
+
+        if (perms && perms.length > 0) {
+          const permMap: Record<string, RolePermission> = {}
+          perms.forEach((pm) => {
+            permMap[pm.module] = pm
+          })
+          setPermissions(permMap)
+        } else {
+          setPermissions({})
+        }
+      } else {
+        setPermissions({})
+      }
+
       setProfile(p as Profile)
       setStores((st.data ?? []) as Store[])
       setMyIds(((su.data ?? []) as { store_id: string }[]).map((r) => r.store_id))
@@ -298,14 +339,58 @@ export function AdminShell({ children }: { children: ReactNode }) {
     setTimeout(() => setToastMsg(null), 3200)
   }, [])
 
+  // Normalizador de claves de módulo entre la navegación y la matriz de permisos
+  const normalizeModule = useCallback((mod: string) => {
+    switch (mod) {
+      case 'pos':
+        return 'sales'
+      case 'quotations':
+        return 'orders'
+      case 'portfolio':
+        return 'reports'
+      case 'financials':
+        return 'reports'
+      case 'shipments_containers':
+        return 'shipments'
+      case 'accounting_dgii':
+        return 'accounting'
+      case 'price_health':
+        return 'price_health'
+      default:
+        return mod
+    }
+  }, [])
+
   // Comprobación de permisos granulares
   const can = useCallback(
     (moduleName: string, action: 'view' | 'create' | 'edit' | 'delete' | 'approve' | 'export' = 'view') => {
       if (isSuperAdmin || isOwner) return true
-      const perm = permissions[moduleName]
+      const normalized = normalizeModule(moduleName)
+      const perm = permissions[normalized]
       if (!perm) {
-        // Fallback a rol clásico si aún no hay permisos personalizados definidos
-        if (action === 'view') return true
+        // Para empleados comunes, restringir por defecto los módulos administrativos y financieros
+        if (action === 'view') {
+          const sensitiveAdminModules = [
+            'cash',
+            'credits',
+            'reports',
+            'financials',
+            'accounting',
+            'audit',
+            'users',
+            'roles',
+            'settings',
+            'purchases',
+            'shipments',
+            'price_health',
+            'promotions',
+            'discounts',
+            'stores',
+            'collaborators',
+          ]
+          if (sensitiveAdminModules.includes(normalized)) return false
+          return true
+        }
         return isManager
       }
       switch (action) {
@@ -325,7 +410,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           return false
       }
     },
-    [isSuperAdmin, isOwner, isManager, permissions],
+    [isSuperAdmin, isOwner, isManager, permissions, normalizeModule],
   )
 
   async function signOut() {
@@ -397,10 +482,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
     reloadCompany: () => setTick((t) => t + 1),
     toast,
     can,
-    canViewCost: isManager || Boolean(permissions['costs']?.view_cost),
+    canViewCost: isManager || Boolean(permissions['costs']?.view_cost || permissions['financials']?.view_cost),
     canViewProfit: isManager || Boolean(permissions['financials']?.view_profit),
     canViewCash: isManager || Boolean(permissions['cash']?.view_cash),
-    canViewFinancials: isManager,
+    canViewFinancials: isManager || Boolean(permissions['financials']?.can_view || permissions['reports']?.can_view),
     permissions,
   }
 
@@ -410,6 +495,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
         const visibleItems = group.items.filter((item) => {
           if (item.superAdminOnly && !isSuperAdmin) return false
           if (item.min && RANK[role] < RANK[item.min]) return false
+          // Si el usuario no tiene permiso de ver este módulo específico en su matriz de rol, ocultarlo
+          if (item.module && !can(item.module, 'view')) {
+            return false
+          }
           // Si la empresa tiene módulos restringidos en su plan o settings, ocultar los desactivados
           if (!isSuperAdmin && item.module) {
             const compFeatures = (company?.settings as any)?.features
