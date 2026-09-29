@@ -284,17 +284,19 @@ footer .text-black\/50 {
 }
 
 /* ==============================================================================
-   INFINITE PLATFORM — SISTEMA VISUAL LIQUID GLASS (ADMINISTRATIVO)
+   INFINITE PLATFORM — SISTEMA VISUAL LIQUID GLASS (ADMINISTRATIVO MODO OSCURO)
    Palette: Dark Green + Deep Olive/Black + Cream + Liquid Glass
    Preserva intacto el catálogo público y el login.
    ============================================================================== */
-.admin-shell,
+html:not(.admin-light) .admin-shell,
+.admin-shell:not(.admin-light),
 [class*="bg-[#07130b]"] {
   color: #f4efe3;
 }
 
 /* Tarjetas Liquid Glass */
-.admin-shell .card,
+html:not(.admin-light) .admin-shell .card,
+.admin-shell:not(.admin-light) .card,
 [class*="bg-[#07130b]"] .card {
   background-color: rgba(14, 26, 17, 0.65) !important;
   border: 1px solid rgba(255, 255, 255, 0.1) !important;
@@ -303,80 +305,117 @@ footer .text-black\/50 {
   box-shadow: 0 16px 40px -4px rgba(0, 0, 0, 0.6) !important;
 }
 
-.admin-shell .card h1,
-.admin-shell .card h2,
-.admin-shell .card h3,
-.admin-shell .font-display,
+html:not(.admin-light) .admin-shell .card h1,
+html:not(.admin-light) .admin-shell .card h2,
+html:not(.admin-light) .admin-shell .card h3,
+html:not(.admin-light) .admin-shell .font-display,
+.admin-shell:not(.admin-light) .card h1,
+.admin-shell:not(.admin-light) .card h2,
+.admin-shell:not(.admin-light) .card h3,
+.admin-shell:not(.admin-light) .font-display,
 [class*="bg-[#07130b]"] .card h1,
 [class*="bg-[#07130b]"] .card h2,
 [class*="bg-[#07130b]"] .card h3 {
   color: #faf7f0 !important;
 }
 
-.admin-shell .card p,
+html:not(.admin-light) .admin-shell .card p,
+.admin-shell:not(.admin-light) .card p,
 [class*="bg-[#07130b]"] .card p {
   color: rgba(244, 239, 227, 0.78) !important;
 }
 
 /* Títulos, encabezados y textos oscuros heredados que quedaban invisibles */
-.admin-shell .text-army-950,
-.admin-shell .text-army-900,
-.admin-shell .text-army-800,
-.admin-shell .text-army-700,
-.admin-shell .text-ink {
+html:not(.admin-light) .admin-shell .text-army-950,
+html:not(.admin-light) .admin-shell .text-army-900,
+html:not(.admin-light) .admin-shell .text-army-800,
+html:not(.admin-light) .admin-shell .text-army-700,
+html:not(.admin-light) .admin-shell .text-ink,
+.admin-shell:not(.admin-light) .text-army-950,
+.admin-shell:not(.admin-light) .text-army-900,
+.admin-shell:not(.admin-light) .text-army-800,
+.admin-shell:not(.admin-light) .text-army-700,
+.admin-shell:not(.admin-light) .text-ink {
   color: #faf7f0 !important;
 }
 
 /* Precios destacados y números en tablas */
-.admin-shell .font-display.text-xl,
-.admin-shell .font-display.text-2xl,
-.admin-shell .font-display.text-3xl {
+html:not(.admin-light) .admin-shell .font-display.text-xl,
+html:not(.admin-light) .admin-shell .font-display.text-2xl,
+html:not(.admin-light) .admin-shell .font-display.text-3xl,
+.admin-shell:not(.admin-light) .font-display.text-xl,
+.admin-shell:not(.admin-light) .font-display.text-2xl,
+.admin-shell:not(.admin-light) .font-display.text-3xl {
   color: #fcfbf7 !important;
 }
 
 /* Textos secundarios y metadatos legibles (antes apagados por text-black/45 etc) */
-.admin-shell .text-black,
-.admin-shell .text-black\/35,
-.admin-shell .text-black\/40,
-.admin-shell .text-black\/45,
-.admin-shell .text-black\/50,
-.admin-shell .text-black\/55,
-.admin-shell .text-black\/60,
-.admin-shell .text-black\/65,
-.admin-shell .text-black\/70,
-.admin-shell .text-black\/75,
-.admin-shell .text-black\/80,
-.admin-shell .text-black\/90,
-.admin-shell .text-stone-600,
-.admin-shell .text-stone-700,
-.admin-shell .text-stone-800,
-.admin-shell .text-stone-900 {
+html:not(.admin-light) .admin-shell .text-black,
+html:not(.admin-light) .admin-shell .text-black\/35,
+html:not(.admin-light) .admin-shell .text-black\/40,
+html:not(.admin-light) .admin-shell .text-black\/45,
+html:not(.admin-light) .admin-shell .text-black\/50,
+html:not(.admin-light) .admin-shell .text-black\/55,
+html:not(.admin-light) .admin-shell .text-black\/60,
+html:not(.admin-light) .admin-shell .text-black\/65,
+html:not(.admin-light) .admin-shell .text-black\/70,
+html:not(.admin-light) .admin-shell .text-black\/75,
+html:not(.admin-light) .admin-shell .text-black\/80,
+html:not(.admin-light) .admin-shell .text-black\/90,
+html:not(.admin-light) .admin-shell .text-stone-600,
+html:not(.admin-light) .admin-shell .text-stone-700,
+html:not(.admin-light) .admin-shell .text-stone-800,
+html:not(.admin-light) .admin-shell .text-stone-900,
+.admin-shell:not(.admin-light) .text-black,
+.admin-shell:not(.admin-light) .text-black\/35,
+.admin-shell:not(.admin-light) .text-black\/40,
+.admin-shell:not(.admin-light) .text-black\/45,
+.admin-shell:not(.admin-light) .text-black\/50,
+.admin-shell:not(.admin-light) .text-black\/55,
+.admin-shell:not(.admin-light) .text-black\/60,
+.admin-shell:not(.admin-light) .text-black\/65,
+.admin-shell:not(.admin-light) .text-black\/70,
+.admin-shell:not(.admin-light) .text-black\/75,
+.admin-shell:not(.admin-light) .text-black\/80,
+.admin-shell:not(.admin-light) .text-black\/90,
+.admin-shell:not(.admin-light) .text-stone-600,
+.admin-shell:not(.admin-light) .text-stone-700,
+.admin-shell:not(.admin-light) .text-stone-800,
+.admin-shell:not(.admin-light) .text-stone-900 {
   color: rgba(244, 239, 227, 0.78) !important;
 }
 
 /* Bordes y divisores claros pero discretos */
-.admin-shell .border-black\/5,
-.admin-shell .border-black\/10,
-.admin-shell .border-stone-200,
-.admin-shell .border-stone-300 {
+html:not(.admin-light) .admin-shell .border-black\/5,
+html:not(.admin-light) .admin-shell .border-black\/10,
+html:not(.admin-light) .admin-shell .border-stone-200,
+html:not(.admin-light) .admin-shell .border-stone-300,
+.admin-shell:not(.admin-light) .border-black\/5,
+.admin-shell:not(.admin-light) .border-black\/10,
+.admin-shell:not(.admin-light) .border-stone-200,
+.admin-shell:not(.admin-light) .border-stone-300 {
   border-color: rgba(255, 255, 255, 0.09) !important;
 }
 
 /* Campos de entrada, búsquedas y selects */
-.admin-shell .field,
+html:not(.admin-light) .admin-shell .field,
+.admin-shell:not(.admin-light) .field,
 [class*="bg-[#07130b]"] .field {
   background-color: rgba(255, 255, 255, 0.05) !important;
   border: 1px solid rgba(255, 255, 255, 0.16) !important;
   color: #ffffff !important;
 }
 
-.admin-shell .field::placeholder,
-.admin-shell input::placeholder,
+html:not(.admin-light) .admin-shell .field::placeholder,
+html:not(.admin-light) .admin-shell input::placeholder,
+.admin-shell:not(.admin-light) .field::placeholder,
+.admin-shell:not(.admin-light) input::placeholder,
 [class*="bg-[#07130b]"] .field::placeholder {
   color: rgba(244, 239, 227, 0.5) !important;
 }
 
-.admin-shell .field:focus,
+html:not(.admin-light) .admin-shell .field:focus,
+.admin-shell:not(.admin-light) .field:focus,
 [class*="bg-[#07130b]"] .field:focus {
   border-color: rgba(52, 211, 153, 0.6) !important;
   background-color: rgba(255, 255, 255, 0.08) !important;
@@ -384,31 +423,36 @@ footer .text-black\/50 {
 }
 
 /* Tablas */
-.admin-shell table,
+html:not(.admin-light) .admin-shell table,
+.admin-shell:not(.admin-light) table,
 [class*="bg-[#07130b]"] table {
   color: #f4efe3 !important;
 }
 
-.admin-shell th,
+html:not(.admin-light) .admin-shell th,
+.admin-shell:not(.admin-light) th,
 [class*="bg-[#07130b]"] th {
   color: rgba(244, 239, 227, 0.78) !important;
   border-color: rgba(255, 255, 255, 0.08) !important;
 }
 
-.admin-shell td,
+html:not(.admin-light) .admin-shell td,
+.admin-shell:not(.admin-light) td,
 [class*="bg-[#07130b]"] td {
   border-color: rgba(255, 255, 255, 0.06) !important;
   color: #f4efe3 !important;
 }
 
 /* Neutralizar cualquier hover blanco residual en filas de tablas */
-.admin-shell tr:hover,
+html:not(.admin-light) .admin-shell tr:hover,
+.admin-shell:not(.admin-light) tr:hover,
 [class*="bg-[#07130b]"] tr:hover {
   background-color: rgba(255, 255, 255, 0.035) !important;
 }
 
 /* BOTONES EN EL PANEL ADMINISTRATIVO */
-.admin-shell .btn-primary {
+html:not(.admin-light) .admin-shell .btn-primary,
+.admin-shell:not(.admin-light) .btn-primary {
   background-color: #1a4328 !important;
   background-image: linear-gradient(135deg, rgba(52, 211, 153, 0.25) 0%, rgba(16, 185, 129, 0.05) 100%) !important;
   border: 1px solid rgba(52, 211, 153, 0.45) !important;
@@ -417,13 +461,15 @@ footer .text-black\/50 {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5) !important;
 }
 
-.admin-shell .btn-primary:hover:not(:disabled) {
+html:not(.admin-light) .admin-shell .btn-primary:hover:not(:disabled),
+.admin-shell:not(.admin-light) .btn-primary:hover:not(:disabled) {
   background-color: #235936 !important;
   border-color: rgba(52, 211, 153, 0.65) !important;
   box-shadow: 0 6px 20px rgba(16, 185, 129, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
 }
 
-.admin-shell .btn-primary:disabled {
+html:not(.admin-light) .admin-shell .btn-primary:disabled,
+.admin-shell:not(.admin-light) .btn-primary:disabled {
   background-color: rgba(255, 255, 255, 0.04) !important;
   background-image: none !important;
   border: 1px solid rgba(255, 255, 255, 0.12) !important;
@@ -432,91 +478,119 @@ footer .text-black\/50 {
   text-shadow: none !important;
 }
 
-.admin-shell .btn-ghost {
+html:not(.admin-light) .admin-shell .btn-ghost,
+.admin-shell:not(.admin-light) .btn-ghost {
   background-color: rgba(255, 255, 255, 0.05) !important;
   border: 1px solid rgba(255, 255, 255, 0.14) !important;
   color: #f4efe3 !important;
 }
 
-.admin-shell .btn-ghost:hover {
+html:not(.admin-light) .admin-shell .btn-ghost:hover,
+.admin-shell:not(.admin-light) .btn-ghost:hover {
   background-color: rgba(255, 255, 255, 0.12) !important;
   color: #ffffff !important;
   border-color: rgba(255, 255, 255, 0.25) !important;
 }
 
 /* Colores de estado con alta legibilidad sobre fondo oscuro */
-.admin-shell .text-emerald-700,
-.admin-shell .text-emerald-800,
-.admin-shell .text-emerald-900 {
+html:not(.admin-light) .admin-shell .text-emerald-700,
+html:not(.admin-light) .admin-shell .text-emerald-800,
+html:not(.admin-light) .admin-shell .text-emerald-900,
+.admin-shell:not(.admin-light) .text-emerald-700,
+.admin-shell:not(.admin-light) .text-emerald-800,
+.admin-shell:not(.admin-light) .text-emerald-900 {
   color: #6ee7b7 !important;
 }
 
-.admin-shell .text-red-700,
-.admin-shell .text-red-800,
-.admin-shell .text-red-900 {
+html:not(.admin-light) .admin-shell .text-red-700,
+html:not(.admin-light) .admin-shell .text-red-800,
+html:not(.admin-light) .admin-shell .text-red-900,
+.admin-shell:not(.admin-light) .text-red-700,
+.admin-shell:not(.admin-light) .text-red-800,
+.admin-shell:not(.admin-light) .text-red-900 {
   color: #fca5a5 !important;
 }
 
-.admin-shell .text-amber-600,
-.admin-shell .text-amber-700,
-.admin-shell .text-amber-800,
-.admin-shell .text-amber-900 {
+html:not(.admin-light) .admin-shell .text-amber-600,
+html:not(.admin-light) .admin-shell .text-amber-700,
+html:not(.admin-light) .admin-shell .text-amber-800,
+html:not(.admin-light) .admin-shell .text-amber-900,
+.admin-shell:not(.admin-light) .text-amber-600,
+.admin-shell:not(.admin-light) .text-amber-700,
+.admin-shell:not(.admin-light) .text-amber-800,
+.admin-shell:not(.admin-light) .text-amber-900 {
   color: #fcd34d !important;
 }
 
 /* Neutralizar cajas blancas residuales en el panel */
-.admin-shell .bg-white:not([type="submit"]):not(button) {
+html:not(.admin-light) .admin-shell .bg-white:not([type="submit"]):not(button),
+.admin-shell:not(.admin-light) .bg-white:not([type="submit"]):not(button) {
   background-color: rgba(255, 255, 255, 0.04) !important;
   color: #f4efe3 !important;
   border-color: rgba(255, 255, 255, 0.12) !important;
 }
 
-.admin-shell .bg-white\/70,
-.admin-shell .bg-white\/80,
-.admin-shell .bg-white\/60,
-.admin-shell .bg-sand-50,
-.admin-shell .bg-sand-50\/60,
-.admin-shell .bg-sand-50\/70,
-.admin-shell .bg-sand-100 {
+html:not(.admin-light) .admin-shell .bg-white\/70,
+html:not(.admin-light) .admin-shell .bg-white\/80,
+html:not(.admin-light) .admin-shell .bg-white\/60,
+html:not(.admin-light) .admin-shell .bg-sand-50,
+html:not(.admin-light) .admin-shell .bg-sand-50\/60,
+html:not(.admin-light) .admin-shell .bg-sand-50\/70,
+html:not(.admin-light) .admin-shell .bg-sand-100,
+.admin-shell:not(.admin-light) .bg-white\/70,
+.admin-shell:not(.admin-light) .bg-white\/80,
+.admin-shell:not(.admin-light) .bg-white\/60,
+.admin-shell:not(.admin-light) .bg-sand-50,
+.admin-shell:not(.admin-light) .bg-sand-50\/60,
+.admin-shell:not(.admin-light) .bg-sand-50\/70,
+.admin-shell:not(.admin-light) .bg-sand-100 {
   background-color: rgba(255, 255, 255, 0.04) !important;
   color: #f4efe3 !important;
   border-color: rgba(255, 255, 255, 0.1) !important;
 }
 
 /* Badges de colaborador y etiquetas */
-.admin-shell .bg-army-100 {
+html:not(.admin-light) .admin-shell .bg-army-100,
+.admin-shell:not(.admin-light) .bg-army-100 {
   background-color: rgba(255, 255, 255, 0.08) !important;
   color: #e9e0cb !important;
   border: 1px solid rgba(255, 255, 255, 0.12) !important;
 }
 
-.admin-shell .bg-emerald-50,
-.admin-shell .bg-emerald-100 {
+html:not(.admin-light) .admin-shell .bg-emerald-50,
+html:not(.admin-light) .admin-shell .bg-emerald-100,
+.admin-shell:not(.admin-light) .bg-emerald-50,
+.admin-shell:not(.admin-light) .bg-emerald-100 {
   background-color: rgba(16, 185, 129, 0.15) !important;
   color: #6ee7b7 !important;
   border: 1px solid rgba(52, 211, 153, 0.3) !important;
 }
 
-.admin-shell .bg-amber-100 {
+html:not(.admin-light) .admin-shell .bg-amber-100,
+.admin-shell:not(.admin-light) .bg-amber-100 {
   background-color: rgba(245, 158, 11, 0.15) !important;
   color: #fcd34d !important;
   border: 1px solid rgba(251, 191, 36, 0.3) !important;
 }
 
-.admin-shell .bg-red-100,
-.admin-shell .bg-rose-100 {
+html:not(.admin-light) .admin-shell .bg-red-100,
+html:not(.admin-light) .admin-shell .bg-rose-100,
+.admin-shell:not(.admin-light) .bg-red-100,
+.admin-shell:not(.admin-light) .bg-rose-100 {
   background-color: rgba(244, 63, 94, 0.15) !important;
   color: #fca5a5 !important;
   border: 1px solid rgba(251, 113, 133, 0.3) !important;
 }
 
-.admin-shell .bg-orange-100 {
+html:not(.admin-light) .admin-shell .bg-orange-100,
+.admin-shell:not(.admin-light) .bg-orange-100 {
   background-color: rgba(249, 115, 22, 0.18) !important;
   color: #fdba74 !important;
   border: 1px solid rgba(251, 146, 60, 0.35) !important;
 }
 
-.admin-shell .bg-purple-100 {
+html:not(.admin-light) .admin-shell .bg-purple-100,
+.admin-shell:not(.admin-light) .bg-purple-100 {
   background-color: rgba(168, 85, 247, 0.18) !important;
   color: #d8b4fe !important;
   border: 1px solid rgba(192, 132, 252, 0.35) !important;
@@ -536,14 +610,14 @@ footer .text-black\/50 {
   padding: 0;
 }
 
-.admin-shell input[type="date"]::-webkit-calendar-picker-indicator {
+html:not(.admin-light) .admin-shell input[type="date"]::-webkit-calendar-picker-indicator {
   opacity: 0.6;
   filter: invert(1);
   cursor: pointer;
 }
 
 /* ==============================================================================
-   INFINITE PLATFORM — MODO CLARO ADMINISTRATIVO (LUXURY EXECUTIVE)
+   INFINITE PLATFORM — MODO CLARO ADMINISTRATIVO (LUXURY EXECUTIVE & ALTA VISIBILIDAD)
    Activado exclusivamente bajo .admin-shell.admin-light, html.admin-light .admin-shell
    y [data-admin-theme="light"] .admin-shell.
    NO afecta en absoluto el Modo Oscuro.
@@ -553,10 +627,85 @@ html.admin-light .admin-shell,
 .admin-shell.admin-light,
 [data-admin-theme="light"] .admin-shell {
   background-color: #f6f3eb !important;
-  color: #161c16 !important;
+  color: #111827 !important;
 }
 
-/* 1. FONDOS AMBIENTALES SUAVES EN MODO CLARO */
+/* 1. TIPOGRAFÍA Y TEXTOS DE ALTO CONTRASTE EN TODO EL PANEL CLARO */
+html.admin-light .admin-shell h1,
+html.admin-light .admin-shell h2,
+html.admin-light .admin-shell h3,
+html.admin-light .admin-shell h4,
+html.admin-light .admin-shell h5,
+html.admin-light .admin-shell h6,
+html.admin-light .admin-shell .font-display {
+  color: #111827 !important;
+  font-weight: 700;
+}
+
+html.admin-light .admin-shell p {
+  color: #374151 !important;
+}
+
+/* Clases de texto sand mapeadas a tonos carbón/gris oscuros legibles */
+html.admin-light .admin-shell .text-sand-50,
+html.admin-light .admin-shell .text-sand-100 {
+  color: #111827 !important;
+}
+
+html.admin-light .admin-shell .text-sand-200,
+html.admin-light .admin-shell .text-sand-200\/80,
+html.admin-light .admin-shell .text-sand-200\/90 {
+  color: #273024 !important;
+}
+
+html.admin-light .admin-shell .text-sand-200\/40,
+html.admin-light .admin-shell .text-sand-200\/50,
+html.admin-light .admin-shell .text-sand-200\/60,
+html.admin-light .admin-shell .text-sand-200\/65,
+html.admin-light .admin-shell .text-sand-200\/70,
+html.admin-light .admin-shell .text-sand-200\/75,
+html.admin-light .admin-shell [class*="text-sand-200/"],
+html.admin-light .admin-shell [class*="text-sand-50/"] {
+  color: #4b5563 !important;
+}
+
+/* Números tabulares / financieros neutros */
+html.admin-light .admin-shell .tabular-nums:not([class*="text-rose"]):not([class*="text-emerald"]):not([class*="text-amber"]) {
+  color: #111827 !important;
+}
+
+/* Colores de estado con máximo contraste */
+html.admin-light .admin-shell [class*="text-emerald-300"],
+html.admin-light .admin-shell [class*="text-emerald-400"],
+html.admin-light .admin-shell [class*="text-emerald-500"] {
+  color: #047857 !important;
+}
+
+html.admin-light .admin-shell [class*="text-rose-300"],
+html.admin-light .admin-shell [class*="text-rose-400"],
+html.admin-light .admin-shell [class*="text-rose-500"],
+html.admin-light .admin-shell [class*="text-red-400"],
+html.admin-light .admin-shell [class*="text-red-500"] {
+  color: #dc2626 !important;
+}
+
+html.admin-light .admin-shell [class*="text-amber-200"],
+html.admin-light .admin-shell [class*="text-amber-300"],
+html.admin-light .admin-shell [class*="text-amber-400"],
+html.admin-light .admin-shell [class*="text-amber-500"] {
+  color: #b45309 !important;
+}
+
+/* 2. BORDES Y DIVISORES EN MODO CLARO */
+html.admin-light .admin-shell [class*="border-white/"] {
+  border-color: rgba(0, 0, 0, 0.09) !important;
+}
+
+html.admin-light .admin-shell [class*="divide-white/"] > * + * {
+  border-color: rgba(0, 0, 0, 0.08) !important;
+}
+
+/* 3. FONDOS AMBIENTALES */
 html.admin-light .admin-shell .bg-army-700\/20,
 html.admin-light .admin-shell .bg-emerald-900\/15,
 html.admin-light .admin-shell .bg-sand-300\/5 {
@@ -564,46 +713,41 @@ html.admin-light .admin-shell .bg-sand-300\/5 {
   filter: blur(140px) !important;
 }
 
-/* 2. BARRA LATERAL (SIDEBAR) ELEGANTE & CONTRASTADA */
+/* 4. BARRA LATERAL (SIDEBAR) */
 html.admin-light .admin-shell aside {
   background-color: #eae5d8 !important;
   border-right: 1px solid rgba(0, 0, 0, 0.09) !important;
-  color: #161c16 !important;
+  color: #111827 !important;
 }
 
-html.admin-light .admin-shell aside .text-sand-50,
-html.admin-light .admin-shell aside .text-sand-100 {
-  color: #111411 !important;
+html.admin-light .admin-shell aside button span[class*="tracking-"] {
+  color: #4b5563 !important;
+  font-weight: 700 !important;
 }
 
-html.admin-light .admin-shell aside .text-sand-200\/40,
-html.admin-light .admin-shell aside .text-sand-200\/50,
-html.admin-light .admin-shell aside .text-sand-200\/60,
-html.admin-light .admin-shell aside .text-sand-200\/65,
-html.admin-light .admin-shell aside .text-sand-200\/70 {
-  color: #4a5448 !important;
+html.admin-light .admin-shell aside button svg {
+  color: #4b5563 !important;
 }
 
-/* Enlaces de navegación no activos */
 html.admin-light .admin-shell aside a {
-  color: #333d31 !important;
+  color: #2b3329 !important;
   font-weight: 500 !important;
 }
 
 html.admin-light .admin-shell aside a svg {
-  color: #465344 !important;
+  color: #4b5563 !important;
 }
 
 html.admin-light .admin-shell aside a:hover {
   background-color: rgba(0, 0, 0, 0.05) !important;
-  color: #080c07 !important;
+  color: #000000 !important;
 }
 
 html.admin-light .admin-shell aside a:hover svg {
   color: #047857 !important;
 }
 
-/* Enlace activo de la navegación: Cápsula blanca limpia con acento esmeralda */
+/* Enlace activo de la navegación */
 html.admin-light .admin-shell aside a[class*="bg-white/[0.08]"],
 html.admin-light .admin-shell aside a.bg-white\/\[0\.08\] {
   background-color: #ffffff !important;
@@ -623,26 +767,30 @@ html.admin-light .admin-shell aside [class*="bg-white/[0.03]"],
 html.admin-light .admin-shell aside [class*="bg-white/[0.02]"] {
   background-color: #f4efe4 !important;
   border: 1px solid rgba(0, 0, 0, 0.08) !important;
-  color: #161c16 !important;
+  color: #111827 !important;
 }
 
-/* 3. HEADER SUPERIOR */
+/* 5. HEADER SUPERIOR */
 html.admin-light .admin-shell header {
-  background-color: rgba(234, 229, 216, 0.92) !important;
+  background-color: rgba(234, 229, 216, 0.94) !important;
   border-bottom: 1px solid rgba(0, 0, 0, 0.08) !important;
-  color: #161c16 !important;
+  color: #111827 !important;
 }
 
-html.admin-light .admin-shell header .text-sand-100,
-html.admin-light .admin-shell header .text-sand-200 {
-  color: #161c16 !important;
+html.admin-light .admin-shell header a {
+  color: #2b3329 !important;
+  font-weight: 500 !important;
+}
+
+html.admin-light .admin-shell header a:hover {
+  color: #000000 !important;
 }
 
 html.admin-light .admin-shell header [class*="bg-white/[0.04]"],
 html.admin-light .admin-shell header [class*="bg-white/[0.03]"] {
   background-color: #ffffff !important;
   border: 1px solid rgba(0, 0, 0, 0.1) !important;
-  color: #161c16 !important;
+  color: #111827 !important;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03) !important;
 }
 
@@ -651,25 +799,142 @@ html.admin-light .admin-shell header select {
   background-color: transparent !important;
 }
 
-/* 4. ARMONIZACIÓN DE TODAS LAS TARJETAS Y CONTENEDORES (BLANCO PURO) */
+/* 6. BOTÓN VOLVER (FLECHA ATRÁS) Y CALENDARIO */
+html.admin-light .admin-shell a[href="/admin"][class*="rounded-2xl"],
+html.admin-light .admin-shell a[href="/admin"][class*="border"] {
+  background-color: #ffffff !important;
+  border: 1px solid rgba(0, 0, 0, 0.12) !important;
+  color: #1f2937 !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+}
+
+html.admin-light .admin-shell a[href="/admin"][class*="rounded-2xl"]:hover {
+  background-color: #f5f2ea !important;
+  color: #000000 !important;
+}
+
+html.admin-light .admin-shell button[title*="período"],
+html.admin-light .admin-shell button[title*="fecha manual"],
+html.admin-light .admin-shell button:has(svg.lucide-calendar) {
+  background-color: #ffffff !important;
+  border: 1px solid rgba(0, 0, 0, 0.12) !important;
+  color: #1f2937 !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+}
+
+/* 7. PÍLDORAS DE FECHA Y FILTROS */
+html.admin-light .admin-shell button.rounded-full[class*="border-white"],
+html.admin-light .admin-shell button.rounded-full[class*="bg-white/"] {
+  background-color: #ffffff !important;
+  border: 1px solid rgba(0, 0, 0, 0.12) !important;
+  color: #374151 !important;
+  font-weight: 600 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03) !important;
+}
+
+html.admin-light .admin-shell button.rounded-full[class*="border-white"]:hover,
+html.admin-light .admin-shell button.rounded-full[class*="bg-white/"]:hover {
+  background-color: #eae5d8 !important;
+  color: #111827 !important;
+}
+
+/* Píldora de fecha activa seleccionada */
+html.admin-light .admin-shell button.rounded-full[class*="bg-emerald-500/20"],
+html.admin-light .admin-shell button.rounded-full[class*="text-emerald-300"] {
+  background-color: #047857 !important;
+  border: 1px solid #047857 !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  box-shadow: 0 2px 8px rgba(4, 120, 87, 0.25) !important;
+}
+
+/* 8. CONTENEDORES, TARJETAS Y PANELES (BLANCO PURO CON ALTO CONTRASTE) */
 html.admin-light .admin-shell .card,
 html.admin-light .admin-shell [class*="LiquidCard"],
 html.admin-light .admin-shell [class*="bg-army-950"],
-html.admin-light .admin-shell [class*="bg-black/"],
 html.admin-light .admin-shell [class*="bg-white/[0.03]"],
 html.admin-light .admin-shell [class*="bg-white/[0.02]"],
 html.admin-light .admin-shell [class*="bg-white/[0.04]"],
+html.admin-light .admin-shell [class*="bg-white/[0.05]"],
 html.admin-light .admin-shell [class*="bg-emerald-950/20"],
 html.admin-light .admin-shell [class*="bg-emerald-950/25"],
 html.admin-light .admin-shell [class*="bg-emerald-950/30"] {
   background-color: #ffffff !important;
   background-image: none !important;
-  border: 1px solid rgba(0, 0, 0, 0.08) !important;
-  color: #161c16 !important;
-  box-shadow: 0 2px 12px -2px rgba(0, 0, 0, 0.04) !important;
+  border: 1px solid rgba(0, 0, 0, 0.09) !important;
+  color: #111827 !important;
+  box-shadow: 0 2px 12px -2px rgba(0, 0, 0, 0.05) !important;
 }
 
-/* 5. TARJETAS DE CARTERA (8 MÉTRICAS KPI) */
+/* 9. PÁGINA GANANCIA & BALANCE EN DETALLE */
+/* Círculo del Chevron en Desglose */
+html.admin-light .admin-shell button .rounded-full[class*="bg-white/"] {
+  background-color: #f3f0e6 !important;
+  color: #1f2937 !important;
+}
+
+html.admin-light .admin-shell button .rounded-full[class*="bg-white/"] svg {
+  color: #1f2937 !important;
+}
+
+/* Acordeón de canales de pago (Efectivo, Tarjeta, Transferencia, Flash, Colaboradores) */
+html.admin-light .admin-shell [class*="bg-white/[0.03]"]:has(button > div > .lucide-banknote),
+html.admin-light .admin-shell [class*="bg-white/[0.03]"]:has(button > div > .lucide-credit-card),
+html.admin-light .admin-shell [class*="bg-white/[0.03]"]:has(button > div > .lucide-building-2),
+html.admin-light .admin-shell [class*="bg-white/[0.03]"]:has(button > div > .lucide-zap),
+html.admin-light .admin-shell [class*="bg-white/[0.03]"]:has(button > div > .lucide-handshake) {
+  background-color: #ffffff !important;
+  border: 1px solid rgba(0, 0, 0, 0.09) !important;
+}
+
+/* Caja de icono del canal */
+html.admin-light .admin-shell .rounded-xl[class*="bg-white/[0.05]"] {
+  background-color: #ecfdf5 !important;
+  border: 1px solid #a7f3d0 !important;
+  color: #047857 !important;
+}
+
+/* Área desplegada del canal */
+html.admin-light .admin-shell div[class*="bg-black/20"] {
+  background-color: #fbf9f4 !important;
+  border-top: 1px solid rgba(0, 0, 0, 0.08) !important;
+  color: #111827 !important;
+}
+
+html.admin-light .admin-shell div[class*="bg-black/20"] span {
+  color: #4b5563 !important;
+}
+
+html.admin-light .admin-shell div[class*="bg-black/20"] span.font-medium,
+html.admin-light .admin-shell div[class*="bg-black/20"] span.font-bold,
+html.admin-light .admin-shell div[class*="bg-black/20"] .tabular-nums {
+  color: #111827 !important;
+}
+
+html.admin-light .admin-shell div[class*="bg-black/20"] .text-rose-300 {
+  color: #dc2626 !important;
+}
+
+html.admin-light .admin-shell div[class*="bg-black/20"] .text-emerald-400 {
+  color: #047857 !important;
+}
+
+/* Apartado Venta Flash en Balance */
+html.admin-light .admin-shell [class*="bg-amber-950/25"] {
+  background-color: #fffdf5 !important;
+  border: 1px solid #fde68a !important;
+  color: #78350f !important;
+}
+
+html.admin-light .admin-shell [class*="bg-amber-950/25"] .text-amber-300 {
+  color: #92400e !important;
+}
+
+html.admin-light .admin-shell [class*="bg-amber-950/25"] strong {
+  color: #111827 !important;
+}
+
+/* 10. TARJETAS DE CARTERA (8 MÉTRICAS KPI) */
 html.admin-light .admin-shell [class*="bg-army-950/45"] {
   background-color: #ffffff !important;
   border: 1px solid rgba(0, 0, 0, 0.08) !important;
@@ -677,12 +942,12 @@ html.admin-light .admin-shell [class*="bg-army-950/45"] {
 }
 
 html.admin-light .admin-shell [class*="bg-army-950/45"] p:first-child {
-  color: #4a5448 !important;
+  color: #4b5563 !important;
   font-weight: 700 !important;
 }
 
 html.admin-light .admin-shell [class*="bg-army-950/45"] .font-display {
-  color: #111411 !important;
+  color: #111827 !important;
   font-weight: 800 !important;
 }
 
@@ -690,17 +955,7 @@ html.admin-light .admin-shell [class*="bg-army-950/45"] p:last-child {
   color: #5c6759 !important;
 }
 
-/* Tarjeta Venta Flash en Cartera */
-html.admin-light .admin-shell [class*="bg-emerald-950/20"]:has(.fill-amber-400) {
-  background-color: #fffdf5 !important;
-  border: 1px solid #fde68a !important;
-}
-
-html.admin-light .admin-shell [class*="bg-emerald-950/20"]:has(.fill-amber-400) .font-display {
-  color: #b45309 !important;
-}
-
-/* 6. HERO PRINCIPAL: "TU NEGOCIO HOY" */
+/* 11. HERO PRINCIPAL: "TU NEGOCIO HOY" */
 html.admin-light .admin-shell [class*="bg-gradient-to-b from-white"] {
   background: linear-gradient(135deg, #ffffff 0%, #f4f8f4 100%) !important;
   border: 1px solid rgba(4, 120, 87, 0.16) !important;
@@ -723,7 +978,7 @@ html.admin-light .admin-shell [class*="bg-gradient-to-b from-white"] a[href="/ad
   background-color: #065f46 !important;
 }
 
-/* 7. BANNER PROMO: "PUNTO DE VENTA INTEGRADO" */
+/* 12. BANNER PROMO: "PUNTO DE VENTA INTEGRADO" */
 html.admin-light .admin-shell [class*="bg-gradient-to-r from-emerald-950"] {
   background: linear-gradient(135deg, #eef7f1 0%, #ffffff 100%) !important;
   border: 1px solid rgba(5, 150, 105, 0.25) !important;
@@ -744,29 +999,7 @@ html.admin-light .admin-shell [class*="bg-gradient-to-r from-emerald-950"] a {
   box-shadow: 0 4px 12px rgba(4, 120, 87, 0.25) !important;
 }
 
-html.admin-light .admin-shell [class*="bg-gradient-to-r from-emerald-950"] [class*="bg-emerald-900/30"] {
-  background-color: #d1fae5 !important;
-  border-color: rgba(5, 150, 105, 0.3) !important;
-  color: #047857 !important;
-}
-
-/* 8. PRIMEROS PASOS PARA TU NEGOCIO (FirstStepsCard) */
-html.admin-light .admin-shell a[href="/admin/productos"][class*="border-white/10"],
-html.admin-light .admin-shell a[href="/admin/configuracion"][class*="border-white/10"],
-html.admin-light .admin-shell a[href="/admin/venta"][class*="border-white/10"] {
-  background-color: #fbf9f4 !important;
-  border: 1px solid rgba(0, 0, 0, 0.08) !important;
-}
-
-html.admin-light .admin-shell a[href="/admin/productos"][class*="border-white/10"]:hover,
-html.admin-light .admin-shell a[href="/admin/configuracion"][class*="border-white/10"]:hover,
-html.admin-light .admin-shell a[href="/admin/venta"][class*="border-white/10"]:hover {
-  background-color: #ffffff !important;
-  border-color: rgba(4, 120, 87, 0.3) !important;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.04) !important;
-}
-
-/* 9. COTIZACIONES: PESTAÑAS, BOTONES Y TOTALES */
+/* 13. COTIZACIONES: PESTAÑAS, BOTONES Y TOTALES */
 html.admin-light .admin-shell button[class*="bg-amber-500/20"] {
   background-color: #fef3c7 !important;
   border: 1px solid #fcd34d !important;
@@ -774,13 +1007,6 @@ html.admin-light .admin-shell button[class*="bg-amber-500/20"] {
   font-weight: 700 !important;
 }
 
-html.admin-light .admin-shell .text-amber-300,
-html.admin-light .admin-shell .text-amber-400,
-html.admin-light .admin-shell .text-amber-200 {
-  color: #b45309 !important;
-}
-
-/* Botón "+ Agregar" en tarjetas de fragancias para cotización */
 html.admin-light .admin-shell span[class*="text-amber-300/80"][class*="bg-amber-500/10"] {
   background-color: #fef3c7 !important;
   border: 1px solid #fcd34d !important;
@@ -788,7 +1014,6 @@ html.admin-light .admin-shell span[class*="text-amber-300/80"][class*="bg-amber-
   font-weight: 700 !important;
 }
 
-/* Caja de Totales en el aside de Cotizaciones */
 html.admin-light .admin-shell [class*="bg-amber-950/20"] {
   background-color: #fffdf5 !important;
   border: 1px solid #fde68a !important;
@@ -800,7 +1025,6 @@ html.admin-light .admin-shell [class*="bg-amber-950/20"] .font-display {
   font-weight: 800 !important;
 }
 
-/* Botón Generar y Compartir Cotización */
 html.admin-light .admin-shell button.bg-amber-500,
 html.admin-light .admin-shell button[class*="bg-amber-500"] {
   background-color: #d97706 !important;
@@ -809,13 +1033,7 @@ html.admin-light .admin-shell button[class*="bg-amber-500"] {
   box-shadow: 0 4px 14px rgba(217, 119, 6, 0.28) !important;
 }
 
-html.admin-light .admin-shell button.bg-amber-500:hover,
-html.admin-light .admin-shell button[class*="bg-amber-500"]:hover {
-  background-color: #b45309 !important;
-}
-
-/* 10. VENTAS / POS (CREAR VENTA Y GASTO) */
-/* Botón de Cobrar y Registrar Venta */
+/* 14. VENTAS / POS (CREAR VENTA Y GASTO) */
 html.admin-light .admin-shell button[type="submit"]:has(span),
 html.admin-light .admin-shell [class*="bg-army-700"]:not(a) {
   background-color: #047857 !important;
@@ -823,15 +1041,6 @@ html.admin-light .admin-shell [class*="bg-army-700"]:not(a) {
   box-shadow: 0 4px 14px rgba(4, 120, 87, 0.25) !important;
 }
 
-/* Modo Venta Flash */
-html.admin-light .admin-shell [class*="bg-amber-500/10"]:has(.fill-amber-400),
-html.admin-light .admin-shell [class*="border-amber-500/20"]:has(.fill-amber-400) {
-  background-color: #fffbeb !important;
-  border: 1px solid #fde68a !important;
-  color: #92400e !important;
-}
-
-/* Círculo de Agotado / 0 unidades en POS */
 html.admin-light .admin-shell span.rounded-full[class*="text-rose-400"],
 html.admin-light .admin-shell span.rounded-full[class*="border-rose-500"] {
   background-color: #fee2e2 !important;
@@ -840,7 +1049,6 @@ html.admin-light .admin-shell span.rounded-full[class*="border-rose-500"] {
   font-weight: 700 !important;
 }
 
-/* Historial de Ventas & Gastos: Tarjeta de Gastos */
 html.admin-light .admin-shell [class*="bg-rose-950"] {
   background-color: #fff5f5 !important;
   border: 1px solid #fecdd3 !important;
@@ -851,72 +1059,9 @@ html.admin-light .admin-shell [class*="bg-rose-950"] p {
   color: #dc2626 !important;
 }
 
-/* 11. GANANCIA & BALANCE */
-html.admin-light .admin-shell [class*="text-emerald-400"] {
-  color: #047857 !important;
-}
-
-html.admin-light .admin-shell [class*="text-rose-400"] {
-  color: #dc2626 !important;
-}
-
-/* 12. PRODUCTOS: PÍLDORAS, BADGES Y MÁRGENES */
-/* Píldoras de filtro */
-html.admin-light .admin-shell button.rounded-full.border {
-  background-color: #ffffff !important;
-  border: 1px solid rgba(0, 0, 0, 0.12) !important;
-  color: #374151 !important;
-}
-
-html.admin-light .admin-shell button.rounded-full.border:hover {
-  background-color: #f5f2ea !important;
-  color: #111827 !important;
-}
-
-/* Margen de ganancia +66% */
-html.admin-light .admin-shell [class*="text-emerald-400"]:has(+ span),
-html.admin-light .admin-shell span[class*="text-emerald-400"][class*="text-xs"],
-html.admin-light .admin-shell span[class*="text-emerald-300"] {
-  color: #047857 !important;
-  font-weight: 700 !important;
-}
-
-/* 13. INVENTARIO: KPI Y TABLA */
-/* Nivel bajo en Inventario */
-html.admin-light .admin-shell [class*="bg-amber-500/10"]:has(.Reorden),
-html.admin-light .admin-shell [class*="border-amber-500/25"] {
-  background-color: #fffdf5 !important;
-  border: 1px solid #fde68a !important;
-}
-
-html.admin-light .admin-shell [class*="border-amber-500/25"] .font-display {
-  color: #b45309 !important;
-}
-
-/* Botón "Reponer" en tabla de inventario */
-html.admin-light .admin-shell td button[class*="bg-army-700"],
-html.admin-light .admin-shell td a[class*="bg-army-700"],
-html.admin-light .admin-shell td [class*="bg-emerald-600"] {
-  background-color: #047857 !important;
-  color: #ffffff !important;
-  font-weight: 700 !important;
-  box-shadow: 0 2px 6px rgba(4, 120, 87, 0.2) !important;
-}
-
-/* Botón "Ajustar" en tabla */
-html.admin-light .admin-shell td button.text-black\/40,
-html.admin-light .admin-shell td a.text-black\/40 {
-  color: #4b5563 !important;
-}
-
-html.admin-light .admin-shell td button.text-black\/40:hover,
-html.admin-light .admin-shell td a.text-black\/40:hover {
-  color: #111827 !important;
-}
-
-/* 14. TABLAS Y FILAS EN TODO EL SISTEMA */
+/* 15. TABLAS Y FILAS */
 html.admin-light .admin-shell table {
-  color: #161c16 !important;
+  color: #111827 !important;
   background-color: #ffffff !important;
 }
 
@@ -933,7 +1078,7 @@ html.admin-light .admin-shell th {
 }
 
 html.admin-light .admin-shell td {
-  color: #161c16 !important;
+  color: #111827 !important;
   border-bottom: 1px solid rgba(0, 0, 0, 0.05) !important;
 }
 
@@ -941,7 +1086,7 @@ html.admin-light .admin-shell tr:hover {
   background-color: #fbf9f4 !important;
 }
 
-/* 15. INPUTS, SELECTS Y CONTROLES DE FORMULARIO */
+/* 16. INPUTS, SELECTS Y FORMULARIOS */
 html.admin-light .admin-shell input,
 html.admin-light .admin-shell select,
 html.admin-light .admin-shell textarea,
@@ -971,17 +1116,43 @@ html.admin-light .admin-shell input[type="date"]::-webkit-calendar-picker-indica
   opacity: 0.75;
 }
 
-/* 16. MODALES EN MODO CLARO */
+/* 17. MODALES EN MODO CLARO */
 html.admin-light .admin-shell [class*="bg-army-950/95"],
 html.admin-light .admin-shell [class*="bg-[#07130b]"].shadow-2xl,
-html.admin-light .admin-shell [class*="bg-[#0e1711]"].shadow-2xl {
+html.admin-light .admin-shell [class*="bg-[#0e1711]"] {
   background-color: #ffffff !important;
   border: 1px solid rgba(0, 0, 0, 0.12) !important;
-  color: #161c16 !important;
-  box-shadow: 0 20px 40px -8px rgba(0, 0, 0, 0.2) !important;
+  color: #111827 !important;
+  box-shadow: 0 20px 45px -10px rgba(0, 0, 0, 0.2) !important;
 }
 
-/* 17. BOTONES PRINCIPALES */
+html.admin-light .admin-shell [class*="bg-[#0e1711]"] h3 {
+  color: #111827 !important;
+}
+
+html.admin-light .admin-shell [class*="bg-[#0e1711]"] .bg-black\/40 {
+  background-color: #f0ece1 !important;
+  border-color: rgba(0, 0, 0, 0.08) !important;
+}
+
+html.admin-light .admin-shell [class*="bg-[#0e1711]"] .bg-black\/40 button {
+  color: #4b5563 !important;
+}
+
+html.admin-light .admin-shell [class*="bg-[#0e1711]"] .bg-black\/40 button.bg-emerald-600 {
+  background-color: #047857 !important;
+  color: #ffffff !important;
+}
+
+html.admin-light .admin-shell [class*="bg-[#0e1711]"] button.text-sand-100 {
+  color: #1f2937 !important;
+}
+
+html.admin-light .admin-shell [class*="bg-[#0e1711]"] button.text-sand-100:hover {
+  color: #047857 !important;
+}
+
+/* 18. BOTONES PRINCIPALES */
 html.admin-light .admin-shell .btn-primary {
   background-color: #047857 !important;
   background-image: none !important;
