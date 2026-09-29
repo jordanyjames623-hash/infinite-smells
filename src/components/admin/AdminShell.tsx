@@ -103,7 +103,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: 'Gestión & Empresa',
     items: [
       { href: '/admin/puntos-de-venta', label: 'Sucursales', icon: StoreIcon, min: 'admin', module: 'stores' },
-      { href: '/admin/usuarios', label: 'Personal', icon: UserCog, min: 'admin', module: 'users' },
+      { href: '/admin/empleados', label: 'Empleados', icon: Users, min: 'admin', module: 'users' },
       { href: '/admin/roles', label: 'Roles & Permisos', icon: Shield, min: 'admin', module: 'roles' },
       { href: '/admin/reportes', label: 'Reportes Financieros', icon: BarChart3, min: 'manager', module: 'reports' },
       { href: '/admin/contador', label: 'Panel de Contador', icon: Calculator, min: 'manager', module: 'accounting_dgii' },

@@ -1,10 +1,10 @@
-
 'use client'
 
 import { useEffect, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { getSupabase } from '@/lib/supabase/client'
 import { LogoMark } from '@/components/site/Logo'
+import { resolveLoginIdentifierAction } from '@/actions/employees'
 
 function GoogleIcon() {
   return (
@@ -29,7 +29,7 @@ function AppleIcon() {
 export default function LoginPage() {
   const supabase = getSupabase()
   const router = useRouter()
-  const [email, setEmail] = useState('')
+  const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -57,9 +57,27 @@ export default function LoginPage() {
     e.preventDefault()
     setErr('')
     setBusy(true)
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+
+    let loginEmail = identifier.trim()
+
+    // Si el usuario ingresó un ID único de empleado (sin '@', ej: IS-101)
+    if (!loginEmail.includes('@')) {
+      try {
+        const res = await resolveLoginIdentifierAction(loginEmail)
+        if (!res.success || !res.email) {
+          setBusy(false)
+          return setErr(res.error || 'Código de empleado no encontrado. Verifica tu ID.')
+        }
+        loginEmail = res.email
+      } catch (err: any) {
+        setBusy(false)
+        return setErr('Error al verificar el ID de empleado')
+      }
+    }
+
+    const { error } = await supabase.auth.signInWithPassword({ email: loginEmail, password })
     setBusy(false)
-    if (error) return setErr('Correo o contraseña incorrectos.')
+    if (error) return setErr('ID/Correo o contraseña incorrectos.')
     router.replace('/admin')
   }
 
@@ -75,28 +93,34 @@ export default function LoginPage() {
         <p className="mt-2 text-sm text-sand-200/65">Solo para el equipo autorizado de Infinite Platform.</p>
 
         <div className="mt-8 space-y-3">
-          <button type="button" onClick={() => oauth('google')} className="btn w-full bg-white !py-3.5 text-ink hover:bg-sand-100">
+          <button type="button" onClick={() => oauth('google')} className="btn w-full bg-white !py-3.5 text-ink hover:bg-sand-100 cursor-pointer">
             <GoogleIcon /> Continuar con Google
           </button>
-          <button type="button" onClick={() => oauth('apple')} className="btn w-full border border-white/20 bg-black !py-3.5 text-white hover:bg-black/70">
+          <button type="button" onClick={() => oauth('apple')} className="btn w-full border border-white/20 bg-black !py-3.5 text-white hover:bg-black/70 cursor-pointer">
             <AppleIcon /> Continuar con Apple
           </button>
         </div>
 
         <div className="my-6 flex items-center gap-3 text-xs uppercase tracking-widest text-sand-200/40">
-          <span className="h-px flex-1 bg-white/10" /> o con correo <span className="h-px flex-1 bg-white/10" />
+          <span className="h-px flex-1 bg-white/10" /> o con credenciales <span className="h-px flex-1 bg-white/10" />
         </div>
 
         <form onSubmit={password_} className="space-y-3">
-          <input
-            className="field !border-white/10 !bg-white/10 !text-white placeholder:!text-white/40"
-            type="email"
-            placeholder="Correo"
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
+          <div>
+            <input
+              className="field !border-white/10 !bg-white/10 !text-white placeholder:!text-white/40"
+              type="text"
+              placeholder="ID de Empleado (ej: IS-101) o Correo"
+              autoComplete="username"
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              required
+            />
+            <span className="block text-[10px] text-sand-200/40 mt-1 pl-1">
+              Los cajeros y empleados pueden ingresar con su ID de usuario
+            </span>
+          </div>
+
           <input
             className="field !border-white/10 !bg-white/10 !text-white placeholder:!text-white/40"
             type="password"
@@ -106,7 +130,7 @@ export default function LoginPage() {
             onChange={(e) => setPassword(e.target.value)}
             required
           />
-          <button type="submit" disabled={busy} className="btn-light w-full !py-3.5">
+          <button type="submit" disabled={busy} className="btn-light w-full !py-3.5 cursor-pointer">
             {busy ? 'Entrando…' : 'Iniciar sesión'}
           </button>
         </form>
