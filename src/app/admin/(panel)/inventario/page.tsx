@@ -1,6 +1,6 @@
 'use client'
 
-import { AlertTriangle, Check, Copy, DollarSign, ExternalLink, MessageCircle, Package, Percent, Share2 } from 'lucide-react'
+import { AlertTriangle, Check, Copy, DollarSign, ExternalLink, MessageCircle, Package, Percent, Share2, TrendingUp } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { BRAND, SITE_URL } from '@/lib/config'
 import { useAdmin } from '@/components/admin/AdminContext'
@@ -103,12 +103,13 @@ export default function InventarioPage() {
     })
   }, [prods, filterType, q])
 
-  const { units, activeProductsCount, decantUnits, totalCost, totalValue, lowStockCount, avgMargin } = useMemo(() => {
+  const { units, activeProductsCount, decantUnits, totalCost, totalValue, totalProfit, lowStockCount, avgMargin } = useMemo(() => {
     const u = bottleProds.reduce((n, p) => n + (stock.get(p.id) ?? 0), 0)
     const activeCount = bottleProds.filter((p) => (stock.get(p.id) ?? 0) > 0).length
     const dUnits = decantProds.reduce((n, p) => n + (stock.get(p.id) ?? 0), 0)
     const tCost = prods.reduce((n, p) => n + (stock.get(p.id) ?? 0) * (cost.get(p.id) ?? 0), 0)
     const tValue = prods.reduce((n, p) => n + (stock.get(p.id) ?? 0) * Number(p.price), 0)
+    const tProfit = tValue - tCost
     const lowCount = bottleProds.filter((p) => (stock.get(p.id) ?? 0) <= 3).length
 
     const activeWithCost = prods.filter((p) => Number(p.price) > 0 && (cost.get(p.id) ?? 0) > 0)
@@ -126,6 +127,7 @@ export default function InventarioPage() {
       decantUnits: dUnits,
       totalCost: tCost,
       totalValue: tValue,
+      totalProfit: tProfit,
       lowStockCount: lowCount,
       avgMargin: margin,
     }
@@ -241,23 +243,25 @@ export default function InventarioPage() {
           </span>
         </div>
 
-        {/* 4. Margen Promedio */}
+        {/* 4. Ganancia en Mercancía */}
         <div className="rounded-3xl border border-emerald-500/20 bg-emerald-950/15 p-5 backdrop-blur-xl">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300/80 flex items-center gap-1.5">
-              <Percent size={14} className="text-emerald-400" />
-              Margen Promedio
+              <TrendingUp size={14} className="text-emerald-400" />
+              Ganancia en Mercancía
             </span>
             <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-mono font-bold text-emerald-300">
-              Comercial
+              {avgMargin.toFixed(1)}% margen
             </span>
           </div>
           <p className="font-display text-3xl font-extrabold tracking-tight text-emerald-200 mt-2 tabular-nums">
-            {avgMargin.toFixed(1)}%
+            {money(totalProfit)}
           </p>
-          <span className="text-xs text-emerald-300/60 mt-1 block">
-            Rentabilidad media sobre venta
-          </span>
+          <div className="text-xs text-emerald-300/70 mt-1 flex flex-wrap items-center gap-x-2">
+            <span>Total costo: <strong className="text-sand-100 font-mono">{money(totalCost)}</strong></span>
+            <span>•</span>
+            <span>Ganancia: <strong className="text-emerald-300 font-mono">+{money(totalProfit)}</strong></span>
+          </div>
         </div>
       </div>
 
@@ -313,14 +317,23 @@ export default function InventarioPage() {
             <thead>
               <tr className="border-b border-white/10 bg-white/[0.02]">
                 <th className={`${th} text-left`}>Producto</th>
-                <th className={`${th} text-center w-36`}>Existencia</th>
-                {isManager && <th className={`${th} text-center w-40`}>Costo Total</th>}
+                <th className={`${th} text-center w-32`}>Existencia</th>
+                {isManager && <th className={`${th} text-center w-36`}>Costo Total</th>}
+                {isManager && <th className={`${th} text-center w-36`}>Ganancia Est.</th>}
                 {isManager && <th className={`${th} text-center w-44`}>Acciones</th>}
               </tr>
             </thead>
             <tbody>
               {list.map((p) => {
                 const n = stock.get(p.id) ?? 0
+                const unitCost = cost.get(p.id) ?? 0
+                const prodCostTotal = n * unitCost
+                const prodPriceTotal = n * Number(p.price)
+                const prodProfit = prodPriceTotal - prodCostTotal
+                const marginPct = Number(p.price) > 0 && unitCost > 0
+                  ? (((Number(p.price) - unitCost) / Number(p.price)) * 100)
+                  : 0
+
                 return (
                   <tr key={p.id} className="border-b border-white/5 last:border-0 hover:bg-white/[0.02] transition">
                     <td className={td}>
@@ -341,7 +354,27 @@ export default function InventarioPage() {
                     </td>
                     {isManager && (
                       <td className={`${td} text-center tabular-nums font-mono text-sand-100 text-xs`}>
-                        {cost.has(p.id) ? money(n * (cost.get(p.id) ?? 0)) : '—'}
+                        {cost.has(p.id) ? money(prodCostTotal) : '—'}
+                      </td>
+                    )}
+                    {isManager && (
+                      <td className={`${td} text-center tabular-nums font-mono text-xs`}>
+                        {cost.has(p.id) ? (
+                          n > 0 ? (
+                            <div>
+                              <span className="text-emerald-300 font-semibold">+{money(prodProfit)}</span>
+                              {marginPct > 0 && (
+                                <span className="block text-[10px] text-emerald-400/60 font-sans">
+                                  {marginPct.toFixed(0)}% mg.
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-sand-200/40">RD$0</span>
+                          )
+                        ) : (
+                          '—'
+                        )}
                       </td>
                     )}
                     {isManager && (
@@ -361,12 +394,35 @@ export default function InventarioPage() {
               })}
               {list.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="px-4 py-12 text-center text-black/40">
+                  <td colSpan={isManager ? 5 : 2} className="px-4 py-12 text-center text-sand-200/40">
                     No hay productos
                   </td>
                 </tr>
               )}
             </tbody>
+            {isManager && list.length > 0 && (
+              <tfoot>
+                <tr className="border-t-2 border-white/10 bg-white/[0.04] font-bold text-xs">
+                  <td className={`${td} text-sand-50 font-display`}>
+                    Total ({list.length} productos)
+                  </td>
+                  <td className={`${td} text-center font-mono text-sand-200`}>
+                    {list.reduce((acc, p) => acc + (stock.get(p.id) ?? 0), 0)} uds
+                  </td>
+                  <td className={`${td} text-center font-mono text-sand-100`}>
+                    {money(list.reduce((acc, p) => acc + (stock.get(p.id) ?? 0) * (cost.get(p.id) ?? 0), 0))}
+                  </td>
+                  <td className={`${td} text-center font-mono text-emerald-300`}>
+                    +{money(list.reduce((acc, p) => {
+                      const n = stock.get(p.id) ?? 0
+                      const c = cost.get(p.id) ?? 0
+                      return acc + (n * Number(p.price) - n * c)
+                    }, 0))}
+                  </td>
+                  <td className={`${td} text-center text-sand-200/40 font-normal`}>—</td>
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       )}
