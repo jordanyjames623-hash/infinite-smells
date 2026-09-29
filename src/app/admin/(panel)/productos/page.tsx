@@ -1,7 +1,22 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { ImageOff, Plus, Search, Trash2, DollarSign, Percent } from 'lucide-react'
+import {
+  ImageOff,
+  Plus,
+  Search,
+  Trash2,
+  DollarSign,
+  Percent,
+  LayoutGrid,
+  List,
+  Rows3,
+  ArrowUpDown,
+  Filter,
+  CheckCircle2,
+  AlertTriangle,
+  Sparkles,
+} from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, Loading, Modal, PageTitle, th, td } from '@/components/admin/ui'
 import { errMsg, one, rows, run, useLoad } from '@/components/admin/hooks'
@@ -53,6 +68,12 @@ export default function ProductosPage() {
   const [edit, setEdit] = useState<Editing | null>(null)
   const [busy, setBusy] = useState(false)
 
+  // Vistas y filtros de organización (Cuadros, En fila, Tabla)
+  const [viewMode, setViewMode] = useState<'grid' | 'list' | 'table'>('grid')
+  const [selectedCat, setSelectedCat] = useState('')
+  const [selectedStatus, setSelectedStatus] = useState<'all' | 'in_stock' | 'out_of_stock' | 'featured' | 'hidden'>('all')
+  const [sortBy, setSortBy] = useState<string>('name_asc')
+
   const data = useLoad(async () => {
     const products = await rows<Product>(supabase.from('products').select('*').order('name'))
     const categories = await rows<Category>(supabase.from('categories').select('*').order('sort_order'))
@@ -67,10 +88,75 @@ export default function ProductosPage() {
   const stockOf = useMemo(() => new Map((data.data?.inv ?? []).map((i) => [i.product_id, i.quantity])), [data.data])
   const catName = (id: string | null) => data.data?.categories.find((c) => c.id === id)?.name ?? '—'
 
-  const list = (data.data?.products ?? []).filter((p) => {
-    const t = q.trim().toLowerCase()
-    return !t || [p.name, p.brand ?? '', p.sku].some((s) => s.toLowerCase().includes(t))
-  })
+  // Lista filtrada y organizada por los criterios del administrador
+  const filteredList = useMemo(() => {
+    const term = q.trim().toLowerCase()
+
+    let items = (data.data?.products ?? []).filter((p) => {
+      // 1. Buscador por texto libre
+      if (term) {
+        const matches = [p.name, p.brand ?? '', p.sku ?? '', p.description ?? '', p.notes ?? ''].some((s) =>
+          s.toLowerCase().includes(term),
+        )
+        if (!matches) return false
+      }
+
+      // 2. Filtro de Categoría
+      if (selectedCat) {
+        if (selectedCat === 'decants') {
+          const decantCatId = data.data?.categories.find((c) => c.slug === 'decants' || c.slug === 'decant')?.id
+          const isDecant = (decantCatId && p.category_id === decantCatId) || p.sku?.startsWith('DEC') || p.name.toLowerCase().includes('decant')
+          if (!isDecant) return false
+        } else if (p.category_id !== selectedCat) {
+          return false
+        }
+      }
+
+      // 3. Filtro de Estado / Stock
+      const stock = stockOf.get(p.id) ?? 0
+      if (selectedStatus === 'in_stock' && stock <= 0) return false
+      if (selectedStatus === 'out_of_stock' && stock > 0) return false
+      if (selectedStatus === 'featured' && !p.featured) return false
+      if (selectedStatus === 'hidden' && p.active) return false
+
+      return true
+    })
+
+    // 4. Ordenamiento
+    items = [...items].sort((a, b) => {
+      const priceA = Number(a.price) || 0
+      const priceB = Number(b.price) || 0
+      const stockA = stockOf.get(a.id) ?? 0
+      const stockB = stockOf.get(b.id) ?? 0
+      const costA = costOf.get(a.id) ?? 0
+      const costB = costOf.get(b.id) ?? 0
+      const marginA = costA > 0 ? (priceA - costA) / costA : 0
+      const marginB = costB > 0 ? (priceB - costB) / costB : 0
+
+      switch (sortBy) {
+        case 'name_asc':
+          return (a.name || '').localeCompare(b.name || '')
+        case 'name_desc':
+          return (b.name || '').localeCompare(a.name || '')
+        case 'price_desc':
+          return priceB - priceA
+        case 'price_asc':
+          return priceA - priceB
+        case 'stock_desc':
+          return stockB - stockA
+        case 'stock_asc':
+          return stockA - stockB
+        case 'margin_desc':
+          return marginB - marginA
+        case 'brand_asc':
+          return (a.brand || '').localeCompare(b.brand || '')
+        default:
+          return 0
+      }
+    })
+
+    return items
+  }, [data.data, q, selectedCat, selectedStatus, sortBy, stockOf, costOf])
 
   function open(p?: Product) {
     if (!isManager) return
@@ -217,24 +303,402 @@ export default function ProductosPage() {
     <>
       <PageTitle
         title="Productos"
-        sub="Los cambios se reflejan en el catálogo público"
+        sub="Organiza, edita y gestiona el catálogo y los precios de tu tienda"
         actions={
           isManager && (
-            <button type="button" className="btn-primary btn-sm" onClick={() => open()}>
+            <button type="button" className="btn-primary btn-sm shadow-lift inline-flex items-center gap-1.5" onClick={() => open()}>
               <Plus size={15} /> Nuevo producto
             </button>
           )
         }
       />
 
-      <div className="relative mb-4 max-w-md">
-        <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-black/35" />
-        <input className="field !pl-10" placeholder="Buscar producto, marca o SKU…" value={q} onChange={(e) => setQ(e.target.value)} />
+      {/* BARRA SUPERIOR DE BÚSQUEDA, ORDENACIÓN Y MODOS DE VISTA */}
+      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        {/* Buscador */}
+        <div className="relative flex-1 max-w-md">
+          <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sand-200/40" />
+          <input
+            className="field !pl-10 !py-2.5 text-sm"
+            placeholder="Buscar por nombre, marca o SKU…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        </div>
+
+        {/* Controles de ordenación y vista */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Selector de ordenación */}
+          <div className="flex items-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs text-sand-100">
+            <ArrowUpDown size={14} className="text-emerald-400 shrink-0" />
+            <span className="text-sand-200/50 hidden sm:inline">Ordenar:</span>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="bg-transparent text-sand-50 outline-none cursor-pointer font-medium text-xs"
+            >
+              <option value="name_asc" className="bg-[#07130b]">Nombre (A - Z)</option>
+              <option value="name_desc" className="bg-[#07130b]">Nombre (Z - A)</option>
+              <option value="price_desc" className="bg-[#07130b]">Precio (Mayor a menor)</option>
+              <option value="price_asc" className="bg-[#07130b]">Precio (Menor a mayor)</option>
+              <option value="stock_desc" className="bg-[#07130b]">Mayor existencia</option>
+              <option value="stock_asc" className="bg-[#07130b]">Menor existencia (Agotados primero)</option>
+              <option value="brand_asc" className="bg-[#07130b]">Marca (A - Z)</option>
+              {isManager && <option value="margin_desc" className="bg-[#07130b]">Mayor margen de ganancia</option>}
+            </select>
+          </div>
+
+          {/* Selector de modos de visualización (Cuadros, En fila, Tabla) */}
+          <div className="flex items-center gap-1 rounded-2xl border border-white/10 bg-black/40 p-1">
+            <button
+              type="button"
+              title="Cuadros (Cuadrícula de tarjetas)"
+              onClick={() => setViewMode('grid')}
+              className={`flex items-center justify-center p-2 rounded-xl transition-all cursor-pointer ${
+                viewMode === 'grid'
+                  ? 'bg-emerald-600 text-white shadow-lift'
+                  : 'text-sand-200/50 hover:text-sand-100 hover:bg-white/5'
+              }`}
+            >
+              <LayoutGrid size={16} />
+            </button>
+            <button
+              type="button"
+              title="En fila (Tarjetas horizontales)"
+              onClick={() => setViewMode('list')}
+              className={`flex items-center justify-center p-2 rounded-xl transition-all cursor-pointer ${
+                viewMode === 'list'
+                  ? 'bg-emerald-600 text-white shadow-lift'
+                  : 'text-sand-200/50 hover:text-sand-100 hover:bg-white/5'
+              }`}
+            >
+              <List size={16} />
+            </button>
+            <button
+              type="button"
+              title="Tabla compacta"
+              onClick={() => setViewMode('table')}
+              className={`flex items-center justify-center p-2 rounded-xl transition-all cursor-pointer ${
+                viewMode === 'table'
+                  ? 'bg-emerald-600 text-white shadow-lift'
+                  : 'text-sand-200/50 hover:text-sand-100 hover:bg-white/5'
+              }`}
+            >
+              <Rows3 size={16} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* PÍLDORAS DE CATEGORÍAS Y FILTROS RÁPIDOS */}
+      <div className="-mx-4 mb-4 flex items-center gap-2 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
+        <button
+          type="button"
+          onClick={() => { setSelectedCat(''); setSelectedStatus('all'); }}
+          className={`whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-semibold transition active:scale-95 border cursor-pointer ${
+            selectedCat === '' && selectedStatus === 'all'
+              ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+              : 'border-white/10 bg-white/[0.03] text-sand-200/70 hover:bg-white/10 hover:text-white'
+          }`}
+        >
+          Todos ({data.data?.products.length ?? 0})
+        </button>
+
+        {(data.data?.categories ?? []).map((c) => {
+          const count = (data.data?.products ?? []).filter((p) => p.category_id === c.id).length
+          const isSelected = selectedCat === c.id
+          return (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => setSelectedCat(isSelected ? '' : c.id)}
+              className={`whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-semibold transition active:scale-95 border cursor-pointer ${
+                isSelected
+                  ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                  : 'border-white/10 bg-white/[0.03] text-sand-200/70 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              {c.name} ({count})
+            </button>
+          )
+        })}
+
+        {/* Píldora Decants */}
+        <button
+          type="button"
+          onClick={() => setSelectedCat(selectedCat === 'decants' ? '' : 'decants')}
+          className={`whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-semibold transition active:scale-95 border inline-flex items-center gap-1.5 cursor-pointer ${
+            selectedCat === 'decants'
+              ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+              : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+          }`}
+        >
+          <span>🧪</span> Decants
+        </button>
+
+        {/* Filtros de Stock y Estado */}
+        <button
+          type="button"
+          onClick={() => setSelectedStatus(selectedStatus === 'in_stock' ? 'all' : 'in_stock')}
+          className={`whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-semibold transition active:scale-95 border cursor-pointer ${
+            selectedStatus === 'in_stock'
+              ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+              : 'border-white/10 bg-white/[0.03] text-sand-200/70 hover:bg-white/10 hover:text-white'
+          }`}
+        >
+          🟢 Con stock
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSelectedStatus(selectedStatus === 'out_of_stock' ? 'all' : 'out_of_stock')}
+          className={`whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-semibold transition active:scale-95 border cursor-pointer ${
+            selectedStatus === 'out_of_stock'
+              ? 'bg-rose-600 text-white border-rose-500 shadow-sm'
+              : 'border-rose-500/20 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
+          }`}
+        >
+          🔴 Agotados
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSelectedStatus(selectedStatus === 'featured' ? 'all' : 'featured')}
+          className={`whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-semibold transition active:scale-95 border cursor-pointer ${
+            selectedStatus === 'featured'
+              ? 'bg-sky-600 text-white border-sky-500 shadow-sm'
+              : 'border-sky-500/20 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20'
+          }`}
+        >
+          ⭐ Destacados
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSelectedStatus(selectedStatus === 'hidden' ? 'all' : 'hidden')}
+          className={`whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-semibold transition active:scale-95 border cursor-pointer ${
+            selectedStatus === 'hidden'
+              ? 'bg-sand-300 text-black border-sand-400 shadow-sm'
+              : 'border-white/10 bg-white/[0.03] text-sand-200/70 hover:bg-white/10 hover:text-white'
+          }`}
+        >
+          👁️ Ocultos
+        </button>
+      </div>
+
+      {/* Contador de productos y aviso */}
+      <div className="mb-4 flex items-center justify-between text-xs text-sand-200/60 font-medium">
+        <span>
+          Mostrando <strong className="text-sand-50">{filteredList.length}</strong> de {data.data?.products.length ?? 0} productos
+        </span>
+        {isManager && (
+          <span className="text-[11px] font-mono text-emerald-400/90 hidden sm:inline">
+            Toca o haz clic en cualquier producto para editarlo
+          </span>
+        )}
       </div>
 
       {data.loading && !data.data ? (
         <Loading error={data.error} />
+      ) : filteredList.length === 0 ? (
+        <div className="rounded-3xl border border-white/10 bg-white/[0.02] p-12 text-center text-sand-200/60 backdrop-blur-xl">
+          <p className="font-display text-xl text-sand-50">No hay productos con estos filtros</p>
+          <p className="mt-1 text-xs">Prueba con otra búsqueda, cambia de categoría o limpia los filtros.</p>
+        </div>
+      ) : viewMode === 'grid' ? (
+        /* ================= VISTA 1: CUADROS (CUADRÍCULA DE TARJETAS) ================= */
+        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4">
+          {filteredList.map((p) => {
+            const stock = stockOf.get(p.id) ?? 0
+            const cost = costOf.get(p.id)
+            const price = Number(p.price) || 0
+            const marginPct = cost && cost > 0 ? Math.round(((price - cost) / cost) * 100) : null
+            const isDecant = p.sku?.startsWith('DEC') || p.name.toLowerCase().includes('decant')
+
+            return (
+              <div
+                key={p.id}
+                onClick={() => open(p)}
+                className={`group relative flex flex-col justify-between overflow-hidden rounded-3xl border border-white/10 bg-white/[0.03] p-3.5 backdrop-blur-xl transition-all duration-300 hover:border-emerald-500/40 hover:bg-white/[0.05] shadow-lift ${
+                  isManager ? 'cursor-pointer' : ''
+                }`}
+              >
+                {/* Contenedor de Imagen y Badges */}
+                <div className="relative aspect-square w-full overflow-hidden rounded-2xl bg-black/40 border border-white/5 flex items-center justify-center p-2">
+                  {p.image_url ? (
+                    <img
+                      src={p.image_url}
+                      alt={p.name}
+                      className="h-full w-full object-contain transition duration-500 group-hover:scale-105"
+                    />
+                  ) : (
+                    <ImageOff size={28} className="text-sand-200/20" />
+                  )}
+
+                  {/* Badges superiores */}
+                  <div className="absolute left-2 top-2 flex flex-col gap-1 items-start">
+                    {p.featured && (
+                      <span className="rounded-full bg-sky-500/90 px-2 py-0.5 text-[9px] font-bold text-white shadow">
+                        Destacado
+                      </span>
+                    )}
+                    {isDecant && (
+                      <span className="rounded-full bg-emerald-600/90 px-2 py-0.5 text-[9px] font-bold text-white shadow">
+                        Decant
+                      </span>
+                    )}
+                    {!p.active && (
+                      <span className="rounded-full bg-black/75 px-2 py-0.5 text-[9px] font-bold text-sand-200/80 border border-white/10">
+                        Oculto
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Stock en esquina inferior */}
+                  <div className="absolute right-2 bottom-2">
+                    <Badge tone={stock === 0 ? 'red' : stock <= 3 ? 'amber' : 'green'}>
+                      {stock === 0 ? 'Agotado' : `${stock} uds`}
+                    </Badge>
+                  </div>
+                </div>
+
+                {/* Info del producto */}
+                <div className="mt-3 flex-1 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-sand-200/50 truncate">
+                        {p.brand || 'Infinite Smells'}
+                      </span>
+                      <span className="text-[10px] font-mono text-sand-200/40 shrink-0">
+                        {catName(p.category_id)}
+                      </span>
+                    </div>
+                    <h3 className="font-display text-sm sm:text-base font-bold text-sand-50 line-clamp-2 mt-0.5">
+                      {p.name}
+                    </h3>
+                  </div>
+
+                  {/* Precios y márgenes */}
+                  <div className="mt-3 pt-2.5 border-t border-white/5 flex items-end justify-between">
+                    <div>
+                      <span className="text-[10px] text-sand-200/50 block">Precio PVP</span>
+                      <span className="font-mono text-base font-bold text-emerald-400">
+                        {money(p.price)}
+                      </span>
+                    </div>
+
+                    {isManager && cost !== undefined && (
+                      <div className="text-right">
+                        <span className="text-[10px] text-sand-200/40 block">Costo: {money(cost)}</span>
+                        {marginPct !== null && (
+                          <span className="text-[10px] font-mono font-bold text-emerald-300">
+                            +{marginPct}%
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      ) : viewMode === 'list' ? (
+        /* ================= VISTA 2: EN FILA (TARJETAS HORIZONTALES) ================= */
+        <div className="flex flex-col gap-3">
+          {filteredList.map((p) => {
+            const stock = stockOf.get(p.id) ?? 0
+            const cost = costOf.get(p.id)
+            const price = Number(p.price) || 0
+            const marginPct = cost && cost > 0 ? Math.round(((price - cost) / cost) * 100) : null
+            const isDecant = p.sku?.startsWith('DEC') || p.name.toLowerCase().includes('decant')
+
+            return (
+              <div
+                key={p.id}
+                onClick={() => open(p)}
+                className={`group flex flex-col sm:flex-row items-center gap-4 rounded-3xl border border-white/10 bg-white/[0.03] p-4 backdrop-blur-xl transition-all duration-300 hover:border-emerald-500/40 hover:bg-white/[0.05] shadow-lift ${
+                  isManager ? 'cursor-pointer' : ''
+                }`}
+              >
+                {/* Imagen */}
+                <div className="relative h-24 w-24 sm:h-28 sm:w-28 shrink-0 overflow-hidden rounded-2xl bg-black/40 border border-white/5 flex items-center justify-center p-2">
+                  {p.image_url ? (
+                    <img src={p.image_url} alt={p.name} className="h-full w-full object-contain" />
+                  ) : (
+                    <ImageOff size={24} className="text-sand-200/20" />
+                  )}
+                  {isDecant && (
+                    <span className="absolute left-1.5 top-1.5 rounded-full bg-emerald-600/90 px-1.5 py-0.5 text-[8px] font-bold text-white shadow">
+                      Decant
+                    </span>
+                  )}
+                </div>
+
+                {/* Datos centrales */}
+                <div className="flex-1 min-w-0 text-center sm:text-left">
+                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-sand-200/50">
+                      {p.brand || 'Infinite Smells'}
+                    </span>
+                    <span className="text-sand-200/20 hidden sm:inline">·</span>
+                    <span className="text-[11px] text-sand-200/60 font-medium">
+                      {catName(p.category_id)}
+                    </span>
+                    {p.sku && (
+                      <span className="font-mono text-[10px] text-sand-200/40 bg-white/5 px-2 py-0.5 rounded">
+                        SKU: {p.sku}
+                      </span>
+                    )}
+                  </div>
+
+                  <h3 className="font-display text-lg font-bold text-sand-50 mt-1">
+                    {p.name}
+                  </h3>
+
+                  {p.description && (
+                    <p className="text-xs text-sand-200/60 line-clamp-1 mt-1 max-w-xl">
+                      {p.description}
+                    </p>
+                  )}
+
+                  <div className="mt-2.5 flex flex-wrap items-center justify-center sm:justify-start gap-1.5">
+                    <Badge tone={p.active ? 'green' : 'gray'}>{p.active ? 'Activo' : 'Oculto'}</Badge>
+                    {p.featured && <Badge tone="blue">Destacado</Badge>}
+                    <Badge tone={stock === 0 ? 'red' : stock <= 3 ? 'amber' : 'green'}>
+                      {stock === 0 ? 'Agotado (0 uds)' : `${stock} en stock`}
+                    </Badge>
+                  </div>
+                </div>
+
+                {/* Métricas financieras y botón de editar */}
+                <div className="flex sm:flex-col items-center sm:items-end justify-between w-full sm:w-auto gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-white/5 shrink-0">
+                  <div className="text-left sm:text-right">
+                    <span className="text-[10px] text-sand-200/50 block">Precio PVP</span>
+                    <span className="font-mono text-xl font-bold text-emerald-400">{money(p.price)}</span>
+                    {isManager && cost !== undefined && (
+                      <p className="text-[11px] font-mono text-sand-200/50 mt-0.5">
+                        Costo: {money(cost)} {marginPct !== null && <span className="text-emerald-300 font-bold">(+{marginPct}%)</span>}
+                      </p>
+                    )}
+                  </div>
+
+                  {isManager && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); open(p); }}
+                      className="rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sand-100 px-3.5 py-1.5 text-xs font-semibold transition"
+                    >
+                      Editar
+                    </button>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
       ) : (
+        /* ================= VISTA 3: TABLA COMPACTA ================= */
         <div className="card overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -248,7 +712,7 @@ export default function ProductosPage() {
               </tr>
             </thead>
             <tbody>
-              {list.map((p) => {
+              {filteredList.map((p) => {
                 const stock = stockOf.get(p.id) ?? 0
                 return (
                   <tr
@@ -262,8 +726,8 @@ export default function ProductosPage() {
                           {p.image_url ? <img src={p.image_url} alt="" className="h-full w-full object-cover" /> : <ImageOff size={18} />}
                         </div>
                         <div>
-                          <p className="font-medium">{p.name}</p>
-                          <p className="text-xs text-black/45">
+                          <p className="font-medium text-sand-50">{p.name}</p>
+                          <p className="text-xs text-sand-200/50">
                             {p.brand ? `${p.brand} · ` : ''}
                             {p.sku}
                           </p>
@@ -271,8 +735,8 @@ export default function ProductosPage() {
                       </div>
                     </td>
                     <td className={td}>{catName(p.category_id)}</td>
-                    <td className={`${td} text-right tabular-nums`}>{money(p.price)}</td>
-                    {isManager && <td className={`${td} text-right tabular-nums text-black/55`}>{costOf.has(p.id) ? money(costOf.get(p.id)) : '—'}</td>}
+                    <td className={`${td} text-right tabular-nums font-mono text-emerald-400 font-bold`}>{money(p.price)}</td>
+                    {isManager && <td className={`${td} text-right tabular-nums text-sand-200/55 font-mono`}>{costOf.has(p.id) ? money(costOf.get(p.id)) : '—'}</td>}
                     <td className={`${td} text-right tabular-nums`}>
                       <Badge tone={stock === 0 ? 'red' : stock <= 3 ? 'amber' : 'green'}>{stock}</Badge>
                     </td>
@@ -285,18 +749,12 @@ export default function ProductosPage() {
                   </tr>
                 )
               })}
-              {list.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-black/40">
-                    No hay productos
-                  </td>
-                </tr>
-              )}
             </tbody>
           </table>
         </div>
       )}
 
+      {/* MODAL DE EDICIÓN / CREACIÓN */}
       {edit && (
         <Modal
           title={edit.id ? 'Editar producto' : 'Nuevo producto'}
