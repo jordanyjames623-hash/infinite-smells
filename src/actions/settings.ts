@@ -8,7 +8,7 @@ export interface SaveSettingsInput {
   businessName: string
   whatsappNumber: string
   shippingFeeDelivery: number
-  shippingFeeSfm: number
+  shippingFeeSfm?: number
   shippingFeeOtherCity: number
   logoUrl?: string
   slogan?: string

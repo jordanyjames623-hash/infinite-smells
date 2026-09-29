@@ -72,8 +72,8 @@ export function CartView({
   business: string
   shippingRates?: {
     delivery: number
-    sfm: number
     otherCity: number
+    sfm?: number
   }
 }) {
   const supabase = getSupabase()
@@ -94,7 +94,7 @@ export function CartView({
   const [verifyingCollab, setVerifyingCollab] = useState(false)
 
   const [delivery, setDelivery] = useState<Delivery>('pickup')
-  const [shippingZone, setShippingZone] = useState<'delivery' | 'sfm' | 'other_city'>('delivery')
+  const [shippingZone, setShippingZone] = useState<'delivery' | 'other_city'>('delivery')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('transfer')
   const [selectedBank, setSelectedBank] = useState<BankId>('banreservas')
   const [paymentReference, setPaymentReference] = useState('')
@@ -279,7 +279,6 @@ export function CartView({
   const rates = useMemo(
     () => ({
       delivery: Number(shippingRates?.delivery ?? 150),
-      sfm: Number(shippingRates?.sfm ?? 200),
       otherCity: Number(shippingRates?.otherCity ?? 300),
     }),
     [shippingRates],
@@ -287,15 +286,13 @@ export function CartView({
 
   const currentShippingFee = useMemo(() => {
     if (delivery === 'pickup') return 0
-    if (shippingZone === 'sfm') return rates.sfm
     if (shippingZone === 'other_city') return rates.otherCity
     return rates.delivery
   }, [delivery, shippingZone, rates])
 
   const deliveryLabel = useMemo(() => {
     if (delivery === 'pickup') return 'Retiro en tienda física'
-    if (shippingZone === 'sfm') return `Envío a SFM (${money(rates.sfm)})`
-    if (shippingZone === 'other_city') return `Envío a Otra ciudad (${money(rates.otherCity)})`
+    if (shippingZone === 'other_city') return `Envío a Otra ciudad / Provincias (${money(rates.otherCity)})`
     return `Delivery local (${money(rates.delivery)})`
   }, [delivery, shippingZone, rates])
 
@@ -359,7 +356,7 @@ export function CartView({
       ? `[Colaborador: ${appliedCollab.name} (${appliedCollab.code}) ID:${appliedCollab.id}]`
       : ''
     const shippingNote = delivery === 'delivery'
-      ? `[Zona: ${shippingZone === 'sfm' ? 'SFM' : shippingZone === 'other_city' ? 'Otra ciudad' : 'Delivery'} (${money(currentShippingFee)})]`
+      ? `[Zona: ${shippingZone === 'other_city' ? 'Otra ciudad / Provincias' : 'Delivery'} (${money(currentShippingFee)})]`
       : '[Entrega: Retiro en tienda]'
     const paymentNote = paymentMethod === 'transfer'
       ? `[Pago: ${paymentMethodLabel}${paymentReference.trim() ? ` · Ref: ${paymentReference.trim()}` : ''}${uploadedReceiptUrl ? ` · Comprobante: ${uploadedReceiptUrl}` : ''}]`
@@ -645,11 +642,11 @@ export function CartView({
               <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-army-700">
                 Selecciona tipo de envío / zona
               </span>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
                   onClick={() => setShippingZone('delivery')}
-                  className={`flex flex-col items-center justify-center p-3 rounded-2xl border text-center transition-all ${
+                  className={`flex flex-col items-center justify-center p-3.5 rounded-2xl border text-center transition-all ${
                     shippingZone === 'delivery'
                       ? 'border-army-800 bg-army-100/90 text-army-950 font-semibold shadow-sm ring-1 ring-army-800/20'
                       : 'border-black/10 bg-white/60 text-black/70 hover:bg-white'
@@ -663,29 +660,14 @@ export function CartView({
 
                 <button
                   type="button"
-                  onClick={() => setShippingZone('sfm')}
-                  className={`flex flex-col items-center justify-center p-3 rounded-2xl border text-center transition-all ${
-                    shippingZone === 'sfm'
-                      ? 'border-army-800 bg-army-100/90 text-army-950 font-semibold shadow-sm ring-1 ring-army-800/20'
-                      : 'border-black/10 bg-white/60 text-black/70 hover:bg-white'
-                  }`}
-                >
-                  <span className="text-xs font-medium">📍 SFM</span>
-                  <span className="font-mono text-xs font-bold text-army-800 mt-0.5">
-                    {rates.sfm === 0 ? 'Gratis' : money(rates.sfm)}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
                   onClick={() => setShippingZone('other_city')}
-                  className={`flex flex-col items-center justify-center p-3 rounded-2xl border text-center transition-all ${
+                  className={`flex flex-col items-center justify-center p-3.5 rounded-2xl border text-center transition-all ${
                     shippingZone === 'other_city'
                       ? 'border-army-800 bg-army-100/90 text-army-950 font-semibold shadow-sm ring-1 ring-army-800/20'
                       : 'border-black/10 bg-white/60 text-black/70 hover:bg-white'
                   }`}
                 >
-                  <span className="text-xs font-medium">🚚 Otra ciudad</span>
+                  <span className="text-xs font-medium">🚚 Otra ciudad / Provincias</span>
                   <span className="font-mono text-xs font-bold text-army-800 mt-0.5">
                     {rates.otherCity === 0 ? 'Gratis' : money(rates.otherCity)}
                   </span>
@@ -1016,8 +998,6 @@ export function CartView({
                 : `${money(currentShippingFee)} (${
                     delivery === 'pickup'
                       ? 'Retiro'
-                      : shippingZone === 'sfm'
-                      ? 'SFM'
                       : shippingZone === 'other_city'
                       ? 'Otra ciudad'
                       : 'Delivery'

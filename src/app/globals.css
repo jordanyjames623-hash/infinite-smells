@@ -542,4 +542,157 @@ footer .text-black\/50 {
   cursor: pointer;
 }
 
+/* ==============================================================================
+   INFINITE PLATFORM — MODO CLARO ADMINISTRATIVO (LUXURY EXECUTIVE)
+   Activado cuando html o .admin-shell tienen la clase .admin-light o data-admin-theme="light"
+   ============================================================================== */
+html.admin-light body,
+html.admin-light .admin-shell,
+.admin-shell.admin-light,
+[data-admin-theme="light"] .admin-shell {
+  background-color: #f7f5ee !important;
+  color: #161c16 !important;
+}
+
+html.admin-light .admin-shell .bg-army-700\/20,
+html.admin-light .admin-shell .bg-emerald-900\/15,
+html.admin-light .admin-shell .bg-sand-300\/5 {
+  background-color: rgba(180, 190, 160, 0.18) !important;
+  filter: blur(120px) !important;
+}
+
+html.admin-light .admin-shell aside {
+  background-color: #ede9df !important;
+  border-right-color: rgba(0, 0, 0, 0.08) !important;
+  color: #161c16 !important;
+}
+
+html.admin-light .admin-shell aside .text-sand-50,
+html.admin-light .admin-shell aside .text-sand-100 {
+  color: #111411 !important;
+}
+
+html.admin-light .admin-shell aside .text-sand-200\/40,
+html.admin-light .admin-shell aside .text-sand-200\/50,
+html.admin-light .admin-shell aside .text-sand-200\/60,
+html.admin-light .admin-shell aside .text-sand-200\/65,
+html.admin-light .admin-shell aside .text-sand-200\/70 {
+  color: #555d54 !important;
+}
+
+html.admin-light .admin-shell aside a {
+  color: #454d44 !important;
+}
+
+html.admin-light .admin-shell aside a:hover {
+  background-color: rgba(0, 0, 0, 0.05) !important;
+  color: #0b0f0b !important;
+}
+
+html.admin-light .admin-shell aside .bg-white\/\[0\.08\],
+html.admin-light .admin-shell aside a[class*="bg-white"] {
+  background-color: #ffffff !important;
+  color: #047857 !important;
+  border: 1px solid rgba(0, 0, 0, 0.08) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04) !important;
+}
+
+html.admin-light .admin-shell header {
+  background-color: rgba(237, 233, 223, 0.88) !important;
+  border-bottom-color: rgba(0, 0, 0, 0.08) !important;
+  color: #161c16 !important;
+}
+
+html.admin-light .admin-shell header .text-sand-100,
+html.admin-light .admin-shell header .text-sand-200 {
+  color: #161c16 !important;
+}
+
+html.admin-light .admin-shell header .bg-white\/\[0\.04\] {
+  background-color: rgba(0, 0, 0, 0.06) !important;
+  border-color: rgba(0, 0, 0, 0.1) !important;
+  color: #161c16 !important;
+}
+
+html.admin-light .admin-shell .card,
+html.admin-light .admin-shell [class*="LiquidCard"],
+html.admin-light .admin-shell [class*="bg-white/[0.03]"],
+html.admin-light .admin-shell [class*="bg-white/[0.02]"],
+html.admin-light .admin-shell [class*="bg-emerald-950"],
+html.admin-light .admin-shell [class*="bg-black/"] {
+  background-color: rgba(255, 255, 255, 0.95) !important;
+  border-color: rgba(0, 0, 0, 0.08) !important;
+  color: #161c16 !important;
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.04) !important;
+}
+
+html.admin-light .admin-shell h1,
+html.admin-light .admin-shell h2,
+html.admin-light .admin-shell h3,
+html.admin-light .admin-shell h4,
+html.admin-light .admin-shell .font-display,
+html.admin-light .admin-shell .text-sand-50,
+html.admin-light .admin-shell .text-sand-100 {
+  color: #111411 !important;
+}
+
+html.admin-light .admin-shell p,
+html.admin-light .admin-shell .text-sand-200\/60,
+html.admin-light .admin-shell .text-sand-200\/70,
+html.admin-light .admin-shell .text-sand-200\/80 {
+  color: #4b524c !important;
+}
+
+html.admin-light .admin-shell .field,
+html.admin-light .admin-shell input:not([type="checkbox"]):not([type="radio"]),
+html.admin-light .admin-shell select,
+html.admin-light .admin-shell textarea {
+  background-color: #ffffff !important;
+  border: 1px solid rgba(0, 0, 0, 0.18) !important;
+  color: #111411 !important;
+}
+
+html.admin-light .admin-shell .field::placeholder,
+html.admin-light .admin-shell input::placeholder,
+html.admin-light .admin-shell textarea::placeholder {
+  color: rgba(0, 0, 0, 0.38) !important;
+}
+
+html.admin-light .admin-shell input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0) !important;
+  opacity: 0.7;
+}
+
+html.admin-light .admin-shell table {
+  color: #161c16 !important;
+}
+
+html.admin-light .admin-shell th {
+  color: #555d54 !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08) !important;
+}
+
+html.admin-light .admin-shell td {
+  color: #161c16 !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05) !important;
+}
+
+html.admin-light .admin-shell tr:hover {
+  background-color: rgba(0, 0, 0, 0.02) !important;
+}
+
+html.admin-light .admin-shell .btn-primary {
+  background-color: #047857 !important;
+  background-image: none !important;
+  border-color: #059669 !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(4, 120, 87, 0.25) !important;
+  text-shadow: none !important;
+}
+
+html.admin-light .admin-shell .btn-primary:hover {
+  background-color: #065f46 !important;
+}
+
+
 

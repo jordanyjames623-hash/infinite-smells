@@ -13,10 +13,10 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  Facebook,
   FileSpreadsheet,
   Globe,
   Instagram,
-  Facebook,
   Key,
   Layers,
   Lock,
@@ -28,6 +28,7 @@ import {
   Sun,
   Trash2,
   Truck,
+  UploadCloud,
   User,
   X,
 } from 'lucide-react'
@@ -77,10 +78,10 @@ export default function ConfiguracionPage() {
   const [storeTiktok, setStoreTiktok] = useState('')
   const [storeFacebook, setStoreFacebook] = useState('')
   const [savingStore, setSavingStore] = useState(false)
+  const [uploadingLogo, setUploadingLogo] = useState(false)
 
-  // Estado 5: Envíos
+  // Estado 5: Envíos (Solo Delivery y Otra Ciudad)
   const [feeDelivery, setFeeDelivery] = useState('150')
-  const [feeSfm, setFeeSfm] = useState('200')
   const [feeOtherCity, setFeeOtherCity] = useState('300')
   const [savingShipping, setSavingShipping] = useState(false)
 
@@ -148,7 +149,6 @@ export default function ConfiguracionPage() {
 
     const baseFee = String(map.get('shipping_fee') ?? '150')
     setFeeDelivery(String(map.get('shipping_fee_delivery') ?? baseFee))
-    setFeeSfm(String(map.get('shipping_fee_sfm') ?? '200'))
     setFeeOtherCity(String(map.get('shipping_fee_other_city') ?? map.get('shipping_fee_otra_ciudad') ?? '300'))
 
     if (settingsData.data.pinStatus) {
@@ -216,28 +216,85 @@ export default function ConfiguracionPage() {
     }
   }
 
-  // Acción 3: Cambiar Tema Visual
+  // Acción 3: Cambiar Tema Visual (Modo Claro / Modo Oscuro)
   function handleSelectTheme(newTheme: 'dark' | 'light' | 'system') {
     setTheme(newTheme)
     try {
       localStorage.setItem('infinite_admin_theme', newTheme)
-      if (newTheme === 'dark') {
-        document.documentElement.classList.add('dark')
-        localStorage.setItem('infinite_theme', 'dark')
-      } else if (newTheme === 'light') {
-        document.documentElement.classList.remove('dark')
-        localStorage.setItem('infinite_theme', 'light')
+
+      let isLight = false
+      if (newTheme === 'light') {
+        isLight = true
+      } else if (newTheme === 'dark') {
+        isLight = false
       } else {
         const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-        if (prefersDark) {
-          document.documentElement.classList.add('dark')
-        } else {
-          document.documentElement.classList.remove('dark')
-        }
+        isLight = !prefersDark
       }
+
+      if (isLight) {
+        document.documentElement.classList.add('admin-light')
+        document.documentElement.classList.remove('dark')
+        document.documentElement.setAttribute('data-admin-theme', 'light')
+        localStorage.setItem('infinite_theme', 'light')
+      } else {
+        document.documentElement.classList.remove('admin-light')
+        document.documentElement.classList.add('dark')
+        document.documentElement.setAttribute('data-admin-theme', 'dark')
+        localStorage.setItem('infinite_theme', 'dark')
+      }
+
+      window.dispatchEvent(new CustomEvent('infinite_theme_change', { detail: newTheme }))
       toast(`Tema visual cambiado a: ${newTheme === 'dark' ? 'Modo Oscuro' : newTheme === 'light' ? 'Modo Claro' : 'Automático'}`)
     } catch (e) {
       console.warn('Error guardando tema:', e)
+    }
+  }
+
+  // Subida Directa de Logo desde el Dispositivo
+  async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    if (!file.type.startsWith('image/')) {
+      return toast('Por favor selecciona una imagen válida (PNG, JPG o WEBP)', 'err')
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      return toast('La imagen del logo no debe superar los 5MB', 'err')
+    }
+
+    setUploadingLogo(true)
+    try {
+      const reader = new FileReader()
+      reader.onload = async (ev) => {
+        const base64Data = ev.target?.result as string
+        setStoreLogoUrl(base64Data)
+
+        // Intentar guardar en Supabase Storage
+        try {
+          const ext = file.name.split('.').pop() || 'png'
+          const fileName = `logo-${Date.now()}.${ext}`
+          const { data: upData, error: upErr } = await supabase.storage
+            .from('product-images')
+            .upload(`branding/${fileName}`, file, { upsert: true, contentType: file.type })
+
+          if (!upErr && upData) {
+            const { data: pubData } = supabase.storage.from('product-images').getPublicUrl(upData.path)
+            if (pubData?.publicUrl) {
+              setStoreLogoUrl(pubData.publicUrl)
+            }
+          }
+        } catch (stEx) {
+          console.warn('Subida a storage falló, usando base64 persistente:', stEx)
+        }
+
+        toast('¡Logo cargado! Presiona "Guardar Cambios" para confirmar.')
+      }
+      reader.readAsDataURL(file)
+    } catch (err: any) {
+      toast(err?.message || 'Error al procesar imagen', 'err')
+    } finally {
+      setUploadingLogo(false)
     }
   }
 
@@ -256,7 +313,6 @@ export default function ConfiguracionPage() {
         tiktokUrl: storeTiktok.trim() || undefined,
         facebookUrl: storeFacebook.trim() || undefined,
         shippingFeeDelivery: Number(feeDelivery) || 0,
-        shippingFeeSfm: Number(feeSfm) || 0,
         shippingFeeOtherCity: Number(feeOtherCity) || 0,
       })
 
@@ -273,7 +329,7 @@ export default function ConfiguracionPage() {
     }
   }
 
-  // Acción 5: Guardar Tarifas de Envío
+  // Acción 5: Guardar Tarifas de Envío (Sin SFM)
   async function handleSaveShipping(e: React.FormEvent) {
     e.preventDefault()
     setSavingShipping(true)
@@ -287,7 +343,6 @@ export default function ConfiguracionPage() {
         tiktokUrl: storeTiktok.trim() || undefined,
         facebookUrl: storeFacebook.trim() || undefined,
         shippingFeeDelivery: Number(feeDelivery) || 0,
-        shippingFeeSfm: Number(feeSfm) || 0,
         shippingFeeOtherCity: Number(feeOtherCity) || 0,
       })
 
@@ -295,7 +350,7 @@ export default function ConfiguracionPage() {
         return toast(res.error || 'Error al guardar tarifas', 'err')
       }
 
-      toast('Tarifas de envío actualizadas')
+      toast('Tarifas de envío guardadas exitosamente')
       settingsData.reload()
     } catch (e: any) {
       toast(e?.message || 'Error al guardar tarifas', 'err')
@@ -690,7 +745,7 @@ export default function ConfiguracionPage() {
                 <div className="border-b border-white/10 pb-3">
                   <h3 className="font-display text-base font-bold text-sand-50">Tema y Preferencias Visuales</h3>
                   <p className="text-xs text-sand-200/60">
-                    Personaliza la experiencia visual del panel administrativo y el catálogo.
+                    Personaliza la experiencia visual del panel administrativo y el catálogo en tiempo real.
                   </p>
                 </div>
 
@@ -788,14 +843,25 @@ export default function ConfiguracionPage() {
                     </p>
                   </div>
 
-                  {/* SECCIÓN LOGO */}
+                  {/* SECCIÓN LOGO (SUBIDA DIRECTA DESDE EL DISPOSITIVO) */}
                   <div className="rounded-2xl border border-white/10 bg-black/30 p-5 space-y-4">
-                    <label className="text-xs font-bold uppercase tracking-wider text-sand-100 block">
-                      Logo de la Tienda
-                    </label>
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold uppercase tracking-wider text-sand-100 block">
+                        Logo de la Tienda
+                      </label>
+                      {storeLogoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setStoreLogoUrl('')}
+                          className="text-xs text-rose-400/80 hover:text-rose-300 transition cursor-pointer"
+                        >
+                          Restablecer predeterminado (/logo.png)
+                        </button>
+                      )}
+                    </div>
 
                     <div className="flex flex-col sm:flex-row items-center gap-5">
-                      <div className="relative flex h-20 w-20 shrink-0 items-center justify-center rounded-full border border-army-400/40 bg-black/60 shadow-lift overflow-hidden">
+                      <div className="relative flex h-24 w-24 shrink-0 items-center justify-center rounded-full border-2 border-emerald-500/40 bg-black/60 shadow-lift overflow-hidden group">
                         <img
                           src={storeLogoUrl.trim() || '/logo.png'}
                           alt="Logo Infinite Smells"
@@ -804,26 +870,34 @@ export default function ConfiguracionPage() {
                             ;(e.target as HTMLImageElement).src = '/logo.png'
                           }}
                         />
+                        {uploadingLogo && (
+                          <div className="absolute inset-0 bg-black/75 flex items-center justify-center text-[10px] text-white font-bold animate-pulse">
+                            Subiendo…
+                          </div>
+                        )}
                       </div>
 
-                      <div className="flex-1 w-full space-y-2">
-                        <Field label="URL o Enlace de la Imagen del Logo" hint="Pega la URL de tu imagen (JPG, PNG o WebP)">
+                      <div className="flex-1 w-full space-y-2.5">
+                        <p className="text-xs text-sand-200/70 leading-relaxed">
+                          Sube el logo de tu marca directamente desde tu computadora o teléfono (PNG, JPG, SVG o WEBP). Se actualizará de inmediato en el encabezado del catálogo y comprobantes.
+                        </p>
+
+                        <div>
                           <input
-                            className="field font-mono text-xs"
-                            value={storeLogoUrl}
-                            onChange={(e) => setStoreLogoUrl(e.target.value)}
-                            placeholder="https://ejemplo.com/mi-logo.png (o deja vacío para usar /logo.png)"
+                            type="file"
+                            id="logo-file-picker"
+                            accept="image/*"
+                            onChange={handleLogoUpload}
+                            className="hidden"
                           />
-                        </Field>
-                        {storeLogoUrl && (
-                          <button
-                            type="button"
-                            onClick={() => setStoreLogoUrl('')}
-                            className="text-[11px] text-sand-200/50 hover:text-rose-300 transition"
+                          <label
+                            htmlFor="logo-file-picker"
+                            className="inline-flex items-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2.5 text-xs shadow-lift transition active:scale-95 cursor-pointer"
                           >
-                            Restablecer logo predeterminado
-                          </button>
-                        )}
+                            <UploadCloud size={16} />
+                            <span>{uploadingLogo ? 'Cargando imagen…' : 'Subir logo desde este dispositivo'}</span>
+                          </label>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -918,7 +992,7 @@ export default function ConfiguracionPage() {
             </div>
           )}
 
-          {/* ================= PESTAÑA 5: TARIFAS DE ENVÍOS ================= */}
+          {/* ================= PESTAÑA 5: TARIFAS DE ENVÍOS (SIN SFM) ================= */}
           {activeTab === 'envios' && (
             <div className="max-w-2xl space-y-6 animate-fade-in">
               <LiquidCard>
@@ -930,7 +1004,7 @@ export default function ConfiguracionPage() {
                     </p>
                   </div>
 
-                  <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Delivery (RD$)" hint="Urbano / Motor local">
                       <input
                         className="field font-mono font-semibold"
@@ -943,19 +1017,7 @@ export default function ConfiguracionPage() {
                       />
                     </Field>
 
-                    <Field label="SFM (RD$)" hint="San Francisco de Macorís">
-                      <input
-                        className="field font-mono font-semibold"
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={feeSfm}
-                        onChange={(e) => setFeeSfm(e.target.value)}
-                        required
-                      />
-                    </Field>
-
-                    <Field label="Otra ciudad (RD$)" hint="Envío nacional / Provincias">
+                    <Field label="Otra ciudad / Provincias (RD$)" hint="Envío nacional / Provincias">
                       <input
                         className="field font-mono font-semibold"
                         type="number"

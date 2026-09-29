@@ -138,6 +138,41 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [toastMsg, setToastMsg] = useState<{ msg: string; kind: 'ok' | 'err' } | null>(null)
   const [navOpen, setNavOpen] = useState(false)
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
+  const [adminTheme, setAdminTheme] = useState<'dark' | 'light'>('dark')
+
+  useEffect(() => {
+    function applyTheme() {
+      try {
+        const saved = localStorage.getItem('infinite_admin_theme') || 'dark'
+        let effective: 'dark' | 'light' = 'dark'
+        if (saved === 'light') {
+          effective = 'light'
+        } else if (saved === 'dark') {
+          effective = 'dark'
+        } else {
+          const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+          effective = prefersDark ? 'dark' : 'light'
+        }
+
+        setAdminTheme(effective)
+        if (effective === 'light') {
+          document.documentElement.classList.add('admin-light')
+          document.documentElement.setAttribute('data-admin-theme', 'light')
+        } else {
+          document.documentElement.classList.remove('admin-light')
+          document.documentElement.setAttribute('data-admin-theme', 'dark')
+        }
+      } catch {}
+    }
+
+    applyTheme()
+    window.addEventListener('infinite_theme_change', applyTheme)
+    window.addEventListener('storage', applyTheme)
+    return () => {
+      window.removeEventListener('infinite_theme_change', applyTheme)
+      window.removeEventListener('storage', applyTheme)
+    }
+  }, [])
 
   useEffect(() => {
     try {
@@ -565,7 +600,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   return (
     <AdminContext.Provider value={ctx}>
-      <div className="admin-shell relative isolate min-h-screen bg-[#07130b] text-sand-50 lg:grid lg:grid-cols-[280px_1fr]">
+      <div
+        className={`admin-shell relative isolate min-h-screen ${
+          adminTheme === 'light' ? 'admin-light bg-[#f7f5ee] text-[#161c16]' : 'bg-[#07130b] text-sand-50'
+        } lg:grid lg:grid-cols-[280px_1fr]`}
+      >
         {/* Capas ambientales de profundidad Liquid Glass */}
         <div aria-hidden className="fixed inset-0 -z-10 pointer-events-none">
           <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-army-700/20 blur-[130px]" />
@@ -574,7 +613,13 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </div>
 
         {/* Barra lateral (escritorio) */}
-        <aside className="sticky top-0 hidden h-screen flex-col justify-between border-r border-white/[0.08] bg-black/40 p-5 backdrop-blur-2xl lg:flex">
+        <aside
+          className={`sticky top-0 hidden h-screen flex-col justify-between border-r ${
+            adminTheme === 'light'
+              ? 'border-black/10 bg-[#ede9df] text-[#161c16]'
+              : 'border-white/[0.08] bg-black/40 text-sand-50'
+          } p-5 backdrop-blur-2xl lg:flex`}
+        >
           <div className="flex flex-col overflow-hidden">
             {/* Branding Infinite Platform */}
             <div className="mb-6 flex items-center gap-3 px-2 text-sand-50">
@@ -648,7 +693,13 @@ export function AdminShell({ children }: { children: ReactNode }) {
         {/* Área Principal de Contenido */}
         <div className="min-w-0 flex flex-col">
           {/* Header Superior Liquid Glass */}
-          <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-white/[0.08] bg-[#07130b]/75 px-4 py-3 backdrop-blur-2xl sm:px-8">
+          <header
+            className={`sticky top-0 z-30 flex items-center justify-between gap-3 border-b ${
+              adminTheme === 'light'
+                ? 'border-black/10 bg-[#ede9df]/90 text-[#161c16]'
+                : 'border-white/[0.08] bg-[#07130b]/75 text-sand-50'
+            } px-4 py-3 backdrop-blur-2xl sm:px-8`}
+          >
             <button
               type="button"
               onClick={() => setNavOpen(true)}

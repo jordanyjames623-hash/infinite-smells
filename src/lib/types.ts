@@ -356,8 +356,8 @@ export interface Priced {
 
 export interface ShippingRates {
   delivery: number
-  sfm: number
   otherCity: number
+  sfm?: number
 }
 
 export interface PublicSettings {
