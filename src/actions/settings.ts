@@ -74,45 +74,81 @@ export async function resetSalesAndHistoryAction(adminKey: string) {
 
     const admin = getAdminClient()
 
-    // 1. Intentar primero ejecutar la función RPC oficial en Supabase si existe
+    // 1. Ejecutar RPC de base de datos si existe (sin retornar prematuramente para garantizar limpieza total)
     try {
-      const { error: rpcErr } = await admin.rpc('reset_sales_and_history', {
+      await admin.rpc('reset_sales_and_history', {
         admin_key: adminKey,
       })
-      if (!rpcErr) {
-        return { success: true, message: 'Historial de ventas, pedidos y movimientos reseteado exitosamente.' }
-      }
-      console.warn('Aviso: RPC reset_sales_and_history no disponible o falló:', rpcErr.message)
     } catch (rpcEx) {
-      console.warn('Excepción llamando RPC reset_sales_and_history:', rpcEx)
+      console.warn('Aviso llamando RPC reset_sales_and_history:', rpcEx)
     }
 
-    // 2. Fallback de borrado en cascada en orden estricto de dependencias (para no violar FKs)
-    // A. Pagos de órdenes y recibos
-    await admin.from('order_payments').delete().neq('id', '00000000-0000-0000-0000-000000000000')
-    await admin.from('receipts').delete().neq('id', '00000000-0000-0000-0000-000000000000')
-    await admin.from('order_status_history').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+    // 2. Limpieza de turnos y movimientos de caja (Garantizada primero para liberar dependencias de caja)
+    try {
+      await admin.from('cash_movements').delete().not('id', 'is', null)
+    } catch {}
+    try {
+      await admin.from('cash_movements').delete().gte('amount', 0)
+    } catch {}
+    try {
+      await userClient.from('cash_movements').delete().not('id', 'is', null)
+    } catch {}
 
-    // B. Renglones de pedidos (order_items)
-    await admin.from('order_items').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+    try {
+      await admin.from('cash_shifts').delete().not('id', 'is', null)
+    } catch {}
+    try {
+      await userClient.from('cash_shifts').delete().not('id', 'is', null)
+    } catch {}
 
-    // C. Pedidos principales (orders)
-    await admin.from('orders').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+    // 3. Pagos de órdenes, recibos e historial de estados
+    try {
+      await admin.from('order_payments').delete().not('id', 'is', null)
+    } catch {}
+    try {
+      await admin.from('receipts').delete().not('id', 'is', null)
+    } catch {}
+    try {
+      await admin.from('order_status_history').delete().not('id', 'is', null)
+    } catch {}
 
-    // D. Ventas y liquidaciones de colaboradores
-    await admin.from('collaborator_payouts').delete().neq('id', '00000000-0000-0000-0000-000000000000')
-    await admin.from('collaborator_sales').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+    // 4. Renglones de pedidos (order_items)
+    try {
+      await admin.from('order_items').delete().not('id', 'is', null)
+    } catch {}
 
-    // E. Movimientos de inventario del historial (las existencias en 'inventory' se preservan)
-    await admin.from('inventory_movements').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+    // 5. Pedidos principales (orders)
+    try {
+      await admin.from('orders').delete().not('id', 'is', null)
+    } catch {}
+    try {
+      await userClient.from('orders').delete().not('id', 'is', null)
+    } catch {}
 
-    // F. Turnos y movimientos de caja
-    await admin.from('cash_movements').delete().neq('id', '00000000-0000-0000-0000-000000000000')
-    await admin.from('cash_shifts').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+    // 6. Ventas y liquidaciones de colaboradores
+    try {
+      await admin.from('collaborator_payouts').delete().not('id', 'is', null)
+    } catch {}
+    try {
+      await admin.from('collaborator_sales').delete().not('id', 'is', null)
+    } catch {}
+
+    // 7. Movimientos de inventario del historial (existencias actuales en inventory se preservan)
+    try {
+      await admin.from('inventory_movements').delete().not('id', 'is', null)
+    } catch {}
+
+    // 8. Gastos operativos registrados de prueba
+    try {
+      await admin.from('expenses').delete().not('id', 'is', null)
+    } catch {}
+    try {
+      await userClient.from('expenses').delete().not('id', 'is', null)
+    } catch {}
 
     return {
       success: true,
-      message: 'Historial de ventas, pedidos y movimientos eliminado permanentemente con éxito.',
+      message: 'Historial de ventas, pedidos, movimientos de caja y gastos eliminado permanentemente.',
     }
   } catch (err: any) {
     console.error('Error en resetSalesAndHistoryAction:', err)

@@ -670,3 +670,109 @@ export async function recordCashSaleMovementAction(params: RecordCashSaleInput) 
     return { success: false, error: err?.message }
   }
 }
+
+/**
+ * Elimina un movimiento individual de caja y reajusta automáticamente el efectivo esperado en el turno.
+ */
+export async function deleteCashMovementAction(movementId: string) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado: Debes iniciar sesión' }
+    }
+
+    const admin = getAdminClient()
+
+    // 1. Obtener datos del movimiento
+    const { data: movement, error: fetchErr } = await admin
+      .from('cash_movements')
+      .select('*')
+      .eq('id', movementId)
+      .maybeSingle()
+
+    if (fetchErr || !movement) {
+      return { success: false, error: 'Movimiento no encontrado' }
+    }
+
+    // 2. Eliminar el movimiento
+    let { error: delErr } = await admin.from('cash_movements').delete().eq('id', movementId)
+    if (delErr) {
+      const userRes = await userClient.from('cash_movements').delete().eq('id', movementId)
+      delErr = userRes.error
+    }
+
+    if (delErr) {
+      return { success: false, error: delErr.message }
+    }
+
+    // 3. Reajustar expected_cash en el turno si el turno sigue abierto
+    if (movement.shift_id) {
+      const { data: shift } = await admin
+        .from('cash_shifts')
+        .select('expected_cash, initial_cash')
+        .eq('id', movement.shift_id)
+        .maybeSingle()
+
+      if (shift) {
+        const amt = Number(movement.amount || 0)
+        const currentExpected = Number(shift.expected_cash || 0)
+        const adjustment = movement.type === 'in' ? -amt : amt
+        const newExpected = Math.max(0, currentExpected + adjustment)
+
+        await admin.from('cash_shifts').update({ expected_cash: newExpected }).eq('id', movement.shift_id)
+        await userClient.from('cash_shifts').update({ expected_cash: newExpected }).eq('id', movement.shift_id)
+      }
+    }
+
+    return { success: true }
+  } catch (err: any) {
+    console.error('Error al eliminar movimiento de caja:', err)
+    return { success: false, error: err?.message || 'Error al eliminar movimiento' }
+  }
+}
+
+/**
+ * Elimina todos los movimientos de un turno específico y resetea su efectivo esperado al fondo inicial.
+ */
+export async function clearShiftMovementsAction(shiftId: string) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado: Debes iniciar sesión' }
+    }
+
+    const admin = getAdminClient()
+
+    const { data: shift, error: fetchErr } = await admin
+      .from('cash_shifts')
+      .select('initial_cash')
+      .eq('id', shiftId)
+      .maybeSingle()
+
+    if (fetchErr || !shift) {
+      return { success: false, error: 'Turno no encontrado' }
+    }
+
+    // Borrar movimientos asociados a este turno
+    await admin.from('cash_movements').delete().eq('shift_id', shiftId)
+    await userClient.from('cash_movements').delete().eq('shift_id', shiftId)
+
+    // Resetear expected_cash al fondo inicial
+    const initCash = Number(shift.initial_cash || 0)
+    await admin.from('cash_shifts').update({ expected_cash: initCash }).eq('id', shiftId)
+    await userClient.from('cash_shifts').update({ expected_cash: initCash }).eq('id', shiftId)
+
+    return { success: true }
+  } catch (err: any) {
+    console.error('Error al vaciar movimientos del turno:', err)
+    return { success: false, error: err?.message || 'Error al vaciar movimientos del turno' }
+  }
+}

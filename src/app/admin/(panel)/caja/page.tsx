@@ -27,6 +27,7 @@ import {
   Printer,
   RotateCcw,
   Sparkles,
+  Trash2,
   TrendingDown,
   Unlock,
   User,
@@ -41,6 +42,8 @@ import {
   fetchCashShiftDataAction,
   executeDailyClosingAction,
   fetchDailyClosingStatusAction,
+  deleteCashMovementAction,
+  clearShiftMovementsAction,
 } from '@/actions/cash'
 
 export default function CajaPage() {
@@ -264,6 +267,35 @@ export default function CajaPage() {
       cardDiff,
     }
   }, [orders, expenses, initialFund, activeShift, countedCash, countedCards])
+
+  async function handleDeleteSingleMovement(id: string, reason: string) {
+    if (!confirm(`¿Deseas eliminar el movimiento "${reason}"? Se recalculará el efectivo esperado.`)) return
+    try {
+      const res = await deleteCashMovementAction(id)
+      if (!res.success) {
+        return toast(res.error || 'Error al eliminar movimiento', 'err')
+      }
+      toast('Movimiento eliminado y saldo recalculado')
+      shiftData.reload()
+    } catch (e: any) {
+      toast(e?.message || 'Error al eliminar', 'err')
+    }
+  }
+
+  async function handleClearAllMovements() {
+    if (!activeShift) return
+    if (!confirm('¿Deseas vaciar TODOS los movimientos de este turno? El efectivo esperado volverá al fondo inicial.')) return
+    try {
+      const res = await clearShiftMovementsAction(activeShift.id)
+      if (!res.success) {
+        return toast(res.error || 'Error al vaciar movimientos', 'err')
+      }
+      toast('Movimientos de caja vaciados exitosamente')
+      shiftData.reload()
+    } catch (e: any) {
+      toast(e?.message || 'Error al vaciar movimientos', 'err')
+    }
+  }
 
   const handlePrint = () => {
     window.print()
@@ -594,12 +626,25 @@ export default function CajaPage() {
 
               {/* MOVIMIENTOS REGISTRADOS */}
               <LiquidCard>
-                <div className="mb-4 flex items-center justify-between border-b border-white/[0.08] pb-3">
-                  <h3 className="font-display text-base font-bold text-sand-50">Movimientos del Turno</h3>
-                  <span className="text-xs text-sand-200/50">
-                    Turno aperturado a las{' '}
-                    {new Date(activeShift.opened_at).toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' })}
-                  </span>
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
+                  <div>
+                    <h3 className="font-display text-base font-bold text-sand-50">Movimientos del Turno</h3>
+                    <span className="text-xs text-sand-200/50">
+                      Turno aperturado a las{' '}
+                      {new Date(activeShift.opened_at).toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </div>
+                  {movements.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleClearAllMovements}
+                      className="text-xs font-semibold text-rose-400 hover:text-rose-300 flex items-center gap-1.5 px-3 py-1 rounded-xl border border-rose-500/20 bg-rose-500/10 hover:bg-rose-500/20 transition cursor-pointer"
+                      title="Eliminar todos los movimientos de este turno"
+                    >
+                      <Trash2 size={13} />
+                      <span>Vaciar movimientos</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="overflow-x-auto">
@@ -610,12 +655,13 @@ export default function CajaPage() {
                         <th className={th}>TIPO</th>
                         <th className={th}>MOTIVO</th>
                         <th className={`${th} text-right`}>MONTO</th>
+                        <th className={`${th} text-right w-16`}>ACCIÓN</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/[0.04]">
                       {movements.length === 0 ? (
                         <tr>
-                          <td colSpan={4} className="py-8 text-center text-sm text-sand-200/40">
+                          <td colSpan={5} className="py-8 text-center text-sm text-sand-200/40">
                             No hay movimientos manuales registrados en este turno.
                           </td>
                         </tr>
@@ -646,6 +692,16 @@ export default function CajaPage() {
                               }`}
                             >
                               {m.type === 'in' ? '+' : '-'} {money(m.amount)}
+                            </td>
+                            <td className={`${td} text-right`}>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteSingleMovement(m.id, m.reason)}
+                                className="p-1 rounded-lg text-rose-400/60 hover:text-rose-300 hover:bg-rose-500/10 transition cursor-pointer"
+                                title="Eliminar este movimiento"
+                              >
+                                <Trash2 size={14} />
+                              </button>
                             </td>
                           </tr>
                         ))
