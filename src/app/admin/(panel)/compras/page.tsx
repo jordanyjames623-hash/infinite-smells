@@ -36,6 +36,7 @@ import {
   deletePurchaseOrderAction,
   type PurchaseOrderItemInput,
 } from '@/actions/purchases'
+import { printPurchaseOrder } from '@/lib/purchaseOrderDoc'
 
 const COMMON_SIZES = ['100ml', '105ml', '200ml', '50ml', '75ml', '125ml', '150ml', 'Tester', '30ml']
 
@@ -612,6 +613,22 @@ Favor confirmar disponibilidad y tarifas de envío.`
                               <Eye size={15} />
                             </button>
 
+                            {/* BOTÓN IMPRIMIR / PDF RÁPIDO */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const targetStoreObj = stores.find((s) => s.id === o.store_id)
+                                printPurchaseOrder({
+                                  ...o,
+                                  storeName: targetStoreObj?.name || 'Tienda Principal',
+                                })
+                              }}
+                              className="p-1.5 text-sand-200/60 hover:text-white hover:bg-white/10 rounded-lg transition"
+                              title="Imprimir o exportar orden a PDF formal"
+                            >
+                              <Printer size={15} />
+                            </button>
+
                             {/* BOTÓN CONCLUIR / AJUSTAR (CUANDO RESPONDE EL SUPLIDOR) */}
                             {!isReceived && (
                               <button
@@ -1112,7 +1129,7 @@ Favor confirmar disponibilidad y tarifas de envío.`
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => printPurchaseOrder(previewOrder)}
                   className="rounded-full border border-white/15 bg-white/5 hover:bg-white/10 text-sand-100 px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
                 >
                   <Printer size={13} /> Imprimir / PDF
