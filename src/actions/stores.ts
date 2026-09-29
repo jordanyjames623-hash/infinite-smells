@@ -1,0 +1,115 @@
+'use server'
+
+import { getAdminClient } from '@/lib/supabase/admin'
+import { createSupabaseServer } from '@/lib/supabase/server'
+
+export interface DeleteStoreOptions {
+  forceReassignToStoreId?: string
+}
+
+export async function deleteStoreAction(storeId: string, options?: DeleteStoreOptions) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado: Debes iniciar sesión' }
+    }
+
+    const admin = getAdminClient()
+
+    // 1. Verificar perfil y rol de administrador
+    const { data: profile } = await admin
+      .from('profiles')
+      .select('id, role, active, default_company_id')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    if (!profile || !profile.active) {
+      return { success: false, error: 'Acceso denegado' }
+    }
+
+    if (profile.role !== 'admin') {
+      return { success: false, error: 'Solo los administradores pueden eliminar puntos de venta' }
+    }
+
+    // 2. Obtener datos de la sucursal
+    const { data: store, error: storeErr } = await admin
+      .from('stores')
+      .select('*')
+      .eq('id', storeId)
+      .maybeSingle()
+
+    if (storeErr || !store) {
+      return { success: false, error: 'Punto de venta no encontrado' }
+    }
+
+    const companyId = store.company_id || profile.default_company_id
+
+    // 3. Validar que no sea la única sucursal
+    const { count: totalStores } = await admin
+      .from('stores')
+      .select('*', { count: 'exact', head: true })
+      .or(`company_id.eq.${companyId},company_id.is.null`)
+
+    if ((totalStores ?? 0) <= 1) {
+      return {
+        success: false,
+        error: 'No puedes eliminar la única sucursal existente. Tu empresa debe tener al menos un punto de venta.',
+      }
+    }
+
+    // 4. Validar si es el punto online
+    if (store.is_online) {
+      return {
+        success: false,
+        error: 'No puedes eliminar el punto de venta "Online" del catálogo. Primero edita otra sucursal y márcala como Online.',
+      }
+    }
+
+    // 5. Verificar órdenes asociadas
+    const { count: ordersCount } = await admin
+      .from('orders')
+      .select('*', { count: 'exact', head: true })
+      .eq('store_id', storeId)
+
+    if ((ordersCount ?? 0) > 0) {
+      if (options?.forceReassignToStoreId) {
+        // Reasignar órdenes, gastos y movimientos a la sucursal destino
+        const targetId = options.forceReassignToStoreId
+        await admin.from('orders').update({ store_id: targetId }).eq('store_id', storeId)
+        await admin.from('expenses').update({ store_id: targetId }).eq('store_id', storeId)
+        await admin.from('inventory_movements').update({ store_id: targetId }).eq('store_id', storeId)
+        await admin.from('cash_shifts').update({ store_id: targetId }).eq('store_id', storeId)
+        await admin.from('purchase_orders').update({ store_id: targetId }).eq('store_id', storeId)
+      } else {
+        return {
+          success: false,
+          hasOrders: true,
+          ordersCount: ordersCount ?? 0,
+          error: `Esta sucursal tiene ${ordersCount} pedido(s) registrado(s). Puedes reasignar sus pedidos a otra sucursal para poder eliminarla, o desactivarla marcándola como Inactiva.`,
+        }
+      }
+    }
+
+    // 6. Limpiar dependencias sin conflicto
+    await admin.from('store_users').delete().eq('store_id', storeId)
+    await admin.from('inventory').delete().eq('store_id', storeId)
+    await admin.from('inventory_movements').delete().eq('store_id', storeId)
+    await admin.from('expenses').delete().eq('store_id', storeId)
+    await admin.from('cash_shifts').delete().eq('store_id', storeId)
+
+    // 7. Eliminar la sucursal
+    const { error: delErr } = await admin.from('stores').delete().eq('id', storeId)
+    if (delErr) {
+      return { success: false, error: delErr.message }
+    }
+
+    return { success: true }
+  } catch (err: any) {
+    console.error('Error al eliminar sucursal:', err)
+    return { success: false, error: err?.message || 'Error inesperado al eliminar punto de venta' }
+  }
+}
