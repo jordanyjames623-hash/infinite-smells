@@ -1017,19 +1017,38 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
     let validProdId = params.productId
     let targetProductName = params.productName
 
-    try {
-      const { data: pData } = await admin
-        .from('products')
-        .select('id, name')
-        .or(`id.eq.${params.productId},name.ilike.%${params.productName}%`)
-        .limit(1)
-        .maybeSingle()
+    if (params.productId) {
+      try {
+        const { data: pById } = await admin
+          .from('products')
+          .select('id, name')
+          .eq('id', params.productId)
+          .maybeSingle()
 
-      if (pData) {
-        validProdId = pData.id
-        targetProductName = pData.name
-      }
-    } catch {}
+        if (pById) {
+          validProdId = pById.id
+          targetProductName = pById.name
+        }
+      } catch {}
+    }
+
+    if (!validProdId || validProdId === params.productId) {
+      try {
+        const cleanName = (params.productName || '').trim()
+        if (cleanName) {
+          const { data: pList } = await admin
+            .from('products')
+            .select('id, name')
+            .ilike('name', `%${cleanName}%`)
+            .limit(1)
+
+          if (pList && pList.length > 0) {
+            validProdId = pList[0].id
+            targetProductName = pList[0].name
+          }
+        }
+      } catch {}
+    }
 
     let targetStoreId = params.storeId || null
     let targetInvRow: { id: string; store_id: string; quantity: number } | null = null
@@ -1057,15 +1076,29 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
         .gt('quantity', 0)
         .order('quantity', { ascending: false })
         .limit(1)
-        .maybeSingle()
 
-      if (anyInv && Number(anyInv.quantity || 0) > 0) {
-        targetInvRow = anyInv
-        targetStoreId = anyInv.store_id
+      if (anyInv && anyInv.length > 0 && Number(anyInv[0].quantity || 0) > 0) {
+        targetInvRow = anyInv[0]
+        targetStoreId = anyInv[0].store_id
       }
     }
 
-    // 4. Si aún no hay targetStoreId, tomar la primera sucursal activa
+    // 4. Si no hay existencias > 0, tomar cualquier fila existente de inventario
+    if (!targetInvRow) {
+      const { data: anyExisting } = await admin
+        .from('inventory')
+        .select('id, store_id, quantity')
+        .eq('product_id', validProdId)
+        .order('quantity', { ascending: false })
+        .limit(1)
+
+      if (anyExisting && anyExisting.length > 0) {
+        targetInvRow = anyExisting[0]
+        targetStoreId = anyExisting[0].store_id
+      }
+    }
+
+    // 5. Si aún no hay targetStoreId, tomar la primera sucursal activa
     if (!targetStoreId) {
       const { data: firstStore } = await admin.from('stores').select('id').limit(1)
       if (firstStore && firstStore.length > 0) {
@@ -1076,8 +1109,32 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
     let discounted = false
     const noteText = `Apertura Frasco Madre Decants (${params.bottleVolume}ml): ${targetProductName}`
 
-    // 5. Intentar RPC adjust_inventory con admin y userClient
-    if (targetStoreId) {
+    // 6. Descuento directo en la fila de inventario localizada (con Service Role admin)
+    if (targetInvRow) {
+      const curStock = Number(targetInvRow.quantity || 0)
+      const nextStock = Math.max(0, curStock - 1)
+      const { error: updErr } = await admin
+        .from('inventory')
+        .update({ quantity: nextStock })
+        .eq('id', targetInvRow.id)
+
+      if (!updErr) {
+        discounted = true
+        targetStoreId = targetInvRow.store_id
+        try {
+          await admin.from('inventory_movements').insert({
+            store_id: targetStoreId,
+            product_id: validProdId,
+            delta: -1,
+            reason: 'adjustment',
+            note: noteText,
+          })
+        } catch {}
+      }
+    }
+
+    // 7. Si no se descontó con la fila directa, intentar RPC adjust_inventory
+    if (!discounted && targetStoreId) {
       try {
         const { error: rpcErr } = await admin.rpc('adjust_inventory', {
           p_product: validProdId,
@@ -1103,47 +1160,30 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
       }
     }
 
-    // 6. Actualización directa de la fila de inventario si RPC falló
-    if (!discounted && targetInvRow) {
-      const curStock = Number(targetInvRow.quantity || 0)
-      const nextStock = Math.max(0, curStock - 1)
-      const { error: updErr } = await admin
-        .from('inventory')
-        .update({ quantity: nextStock })
-        .eq('id', targetInvRow.id)
-
-      if (!updErr) {
-        discounted = true
-        try {
-          await admin.from('inventory_movements').insert({
-            store_id: targetStoreId || targetInvRow.store_id,
-            product_id: validProdId,
-            delta: -1,
-            reason: 'adjustment',
-            note: noteText,
-          })
-        } catch {}
-      }
-    }
-
-    // 7. Si aún no se pudo descontar pero sabemos la sucursal, buscar cualquier fila de inventario y actualizarla
+    // 8. Si no existe fila en inventory para esa sucursal, crear o insertar con cantidad 0
     if (!discounted && targetStoreId) {
-      const { data: invRowAny } = await admin
-        .from('inventory')
-        .select('id, quantity')
-        .eq('product_id', validProdId)
-        .eq('store_id', targetStoreId)
-        .maybeSingle()
-
-      if (invRowAny) {
-        const curStock = Number(invRowAny.quantity || 0)
-        const nextStock = Math.max(0, curStock - 1)
-        const { error: uErr } = await admin
-          .from('inventory')
-          .update({ quantity: nextStock })
-          .eq('id', invRowAny.id)
-        if (!uErr) discounted = true
-      }
+      try {
+        const { error: upsertErr } = await admin.from('inventory').upsert(
+          {
+            product_id: validProdId,
+            store_id: targetStoreId,
+            quantity: 0,
+          },
+          { onConflict: 'product_id,store_id' },
+        )
+        if (!upsertErr) {
+          discounted = true
+          try {
+            await admin.from('inventory_movements').insert({
+              store_id: targetStoreId,
+              product_id: validProdId,
+              delta: -1,
+              reason: 'adjustment',
+              note: noteText,
+            })
+          } catch {}
+        }
+      } catch {}
     }
 
     if (!discounted) {

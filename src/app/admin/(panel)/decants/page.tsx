@@ -179,106 +179,28 @@ export default function DecantsPage() {
         return
       }
 
-      let discounted = false
-
-      // 1. Resolver el ID real del producto matriz desde el catálogo cargado o por nombre
+      // 1. Resolver el ID real del producto matriz desde el catálogo cargado o por coincidencia de nombre
       const matchedProd = products.find(
         (p) => p.id === b.productId || p.name.trim().toLowerCase() === b.name.trim().toLowerCase(),
       )
       const targetProductId = matchedProd?.id || b.productId
 
-      // 2. Determinar la sucursal y la fila de inventario buscando en Supabase cliente
-      let targetStore = storeId || (stores && stores.length > 0 ? stores[0].id : '')
-      let targetInvId: string | null = null
-      let curQty = 1
+      // 2. Ejecutar la Server Action con permisos administrativos para descontar en la sucursal con existencias
+      const res = await openMotherBottleAction({
+        storeId: storeId || undefined,
+        productId: targetProductId,
+        productName: b.name,
+        bottleVolume: b.bottleVolumeMl,
+        cost: b.bottleCost,
+        price5ml: b.price5ml,
+        price10ml: b.price10ml,
+      })
 
-      try {
-        const { data: localInv } = await supabase
-          .from('inventory')
-          .select('id, store_id, quantity')
-          .eq('product_id', targetProductId)
-          .gt('quantity', 0)
-          .order('quantity', { ascending: false })
-          .limit(1)
-
-        if (localInv && localInv.length > 0) {
-          targetStore = localInv[0].store_id
-          targetInvId = localInv[0].id
-          curQty = Number(localInv[0].quantity || 1)
-        }
-      } catch (err) {
-        console.warn('Aviso buscando stock local:', err)
+      if (!res.success && !res.discounted) {
+        throw new Error(res.error || `No se pudo descontar la unidad de "${b.name}" del inventario.`)
       }
 
-      // 3. Intentar RPC oficial adjust_inventory con el cliente autenticado
-      if (targetStore && targetProductId) {
-        try {
-          const { error: rpcErr } = await supabase.rpc('adjust_inventory', {
-            p_product: targetProductId,
-            p_store: targetStore,
-            p_delta: -1,
-            p_reason: 'adjustment',
-            p_note: `Apertura Frasco Matriz Decants (${b.bottleVolumeMl}ml): ${b.name}`,
-          })
-          if (!rpcErr) {
-            discounted = true
-          } else {
-            console.warn('adjust_inventory cliente arrojó:', rpcErr)
-          }
-        } catch (e) {
-          console.warn('adjust_inventory exception:', e)
-        }
-      }
-
-      // 4. Si el RPC falló pero encontramos la fila en inventory, actualizar directamente desde cliente
-      if (!discounted && targetInvId) {
-        try {
-          const nextStock = Math.max(0, curQty - 1)
-          const { error: updErr } = await supabase
-            .from('inventory')
-            .update({ quantity: nextStock })
-            .eq('id', targetInvId)
-
-          if (!updErr) {
-            discounted = true
-            try {
-              await supabase.from('inventory_movements').insert({
-                store_id: targetStore,
-                product_id: targetProductId,
-                delta: -1,
-                reason: 'adjustment',
-                note: `Apertura Frasco Matriz Decants (${b.bottleVolumeMl}ml): ${b.name}`,
-              })
-            } catch {}
-          }
-        } catch (updEx) {
-          console.warn('Update directo cliente falló:', updEx)
-        }
-      }
-
-      // 5. Refuerzo mediante Server Action si el cliente aún no pudo descontar
-      if (!discounted) {
-        const res = await openMotherBottleAction({
-          storeId: targetStore || undefined,
-          productId: targetProductId,
-          productName: b.name,
-          bottleVolume: b.bottleVolumeMl,
-          cost: b.bottleCost,
-          price5ml: b.price5ml,
-          price10ml: b.price10ml,
-        })
-        if (res.success || res.discounted) {
-          discounted = true
-        } else if (res.error) {
-          throw new Error(res.error)
-        }
-      }
-
-      if (!discounted) {
-        throw new Error(`No se pudo descontar la unidad de "${b.name}" del inventario.`)
-      }
-
-      toast(`¡Se descontó 1 frasco de "${b.name}" del inventario físico con éxito!`)
+      toast(res.message || `¡Se descontó 1 frasco de "${b.name}" del inventario físico con éxito!`)
       productsLoad.reload()
       reloadBottles()
     } catch (e: any) {
