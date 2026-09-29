@@ -3,11 +3,11 @@
 import { useEffect, useState } from 'react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Field, Loading, PageTitle } from '@/components/admin/ui'
-import { rows, run, useLoad } from '@/components/admin/hooks'
+import { rows, useLoad } from '@/components/admin/hooks'
 import { waNumber } from '@/lib/format'
 import Link from 'next/link'
 import { AlertTriangle, Trash2, Lock, X, FileSpreadsheet, Layers } from 'lucide-react'
-import { saveSettingsAction } from '@/actions/settings'
+import { saveSettingsAction, resetSalesAndHistoryAction } from '@/actions/settings'
 
 export default function ConfiguracionPage() {
   const { supabase, toast } = useAdmin()
@@ -71,17 +71,15 @@ export default function ConfiguracionPage() {
 
     setResetting(true)
     try {
-      const { error } = await supabase.rpc('reset_sales_and_history', {
-        admin_key: resetPassword,
-      })
-
-      if (error) {
-        throw new Error(error.message || 'Error al ejecutar en la base de datos')
+      const res = await resetSalesAndHistoryAction(resetPassword)
+      if (!res.success) {
+        throw new Error(res.error || 'Error al ejecutar en la base de datos')
       }
 
-      toast('Historial de ventas, pedidos y movimientos eliminado con éxito')
+      toast(res.message || 'Historial de ventas, pedidos y movimientos eliminado con éxito')
       setShowResetModal(false)
       setResetPassword('')
+      data.reload()
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : (e as { message?: string })?.message || 'Error al eliminar historial'
       toast(msg, 'err')
@@ -204,12 +202,13 @@ export default function ConfiguracionPage() {
             </div>
           </div>
 
-          <div className="card border border-red-200/90 bg-red-50/20 p-6 space-y-4">
-            <div className="flex items-center gap-2.5 text-red-700">
+          {/* SECCIÓN: ZONA DE PELIGRO ARMONIZADA Y LEGIBLE */}
+          <div className="rounded-3xl border border-rose-500/30 bg-gradient-to-br from-rose-950/20 via-black/40 to-black/60 p-6 space-y-4 backdrop-blur-xl shadow-lift">
+            <div className="flex items-center gap-2.5 text-rose-400">
               <AlertTriangle className="h-5 w-5 shrink-0" />
-              <h2 className="font-display text-lg font-semibold text-red-950">Zona de peligro</h2>
+              <h2 className="font-display text-lg font-bold text-sand-50">Zona de peligro</h2>
             </div>
-            <p className="text-xs leading-relaxed text-black/65">
+            <p className="text-xs leading-relaxed text-sand-200/70">
               Esta acción borra permanentemente todos los pedidos, las ventas de mostrador (POS), el historial de cambios de estados y los registros de movimientos de inventario. Tu catálogo de productos, existencias actuales y clientes se mantendrán intactos.
             </p>
             <div>
@@ -219,9 +218,9 @@ export default function ConfiguracionPage() {
                   setResetPassword('')
                   setShowResetModal(true)
                 }}
-                className="inline-flex items-center gap-2 rounded-xl border border-red-300 bg-white px-4 py-2.5 text-xs font-semibold text-red-700 shadow-sm transition hover:bg-red-50 active:scale-95"
+                className="inline-flex items-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 px-4 py-2.5 text-xs font-bold text-rose-300 shadow-sm transition active:scale-95 cursor-pointer"
               >
-                <Trash2 className="h-4 w-4" />
+                <Trash2 className="h-4 w-4 text-rose-400" />
                 Borrar historial de ventas y pedidos
               </button>
             </div>
@@ -229,36 +228,40 @@ export default function ConfiguracionPage() {
         </div>
       )}
 
+      {/* MODAL DE CONFIRMACIÓN ARMONIZADO CON EL TEMA OSCURO */}
       {showResetModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl space-y-5 animate-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-start justify-between">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md animate-fade-in">
+          <div
+            className="w-full max-w-md rounded-3xl border border-rose-500/30 bg-[#0e1711] p-6 shadow-2xl space-y-5 text-sand-50 animate-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between border-b border-white/10 pb-4">
               <div className="flex items-center gap-3">
-                <div className="grid h-10 w-10 place-items-center rounded-2xl bg-red-100 text-red-700">
+                <div className="grid h-11 w-11 place-items-center rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400 shrink-0 shadow-sm">
                   <Lock className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-display text-lg font-bold text-black">Confirmar eliminación</h3>
-                  <p className="text-xs text-black/50">Esta acción no se puede deshacer</p>
+                  <h3 className="font-display text-lg font-bold text-sand-50">Confirmar eliminación</h3>
+                  <p className="text-xs text-rose-300/70 mt-0.5">Esta acción no se puede deshacer</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowResetModal(false)}
-                className="rounded-full p-1.5 text-black/40 hover:bg-black/5 hover:text-black"
+                className="grid h-8 w-8 place-items-center rounded-full text-sand-200/60 hover:text-white hover:bg-white/10 transition cursor-pointer"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
-            <p className="text-xs leading-relaxed text-black/65">
-              Para confirmar el borrado total de ventas, pedidos y movimientos de inventario, ingresa la contraseña de autorización:
-            </p>
+            <div className="rounded-2xl border border-rose-500/25 bg-rose-950/25 p-3.5 text-xs leading-relaxed text-rose-200">
+              Para confirmar el borrado total de ventas, pedidos y movimientos de inventario, ingresa la contraseña de autorización maestra:
+            </div>
 
             <Field label="Contraseña de autorización">
               <input
                 type="password"
-                className="field"
+                className="field !border-white/15 !bg-black/50 !text-sand-50 placeholder:text-sand-200/30 focus:!border-rose-500 py-2.5 text-sm"
                 placeholder="Ingresa la contraseña..."
                 autoFocus
                 value={resetPassword}
@@ -269,12 +272,12 @@ export default function ConfiguracionPage() {
               />
             </Field>
 
-            <div className="flex items-center justify-end gap-2.5 pt-2">
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-white/10">
               <button
                 type="button"
                 onClick={() => setShowResetModal(false)}
                 disabled={resetting}
-                className="rounded-xl px-4 py-2.5 text-xs font-semibold text-black/60 hover:bg-black/5"
+                className="rounded-2xl border border-white/10 bg-white/5 hover:bg-white/10 px-4 py-2.5 text-xs font-semibold text-sand-200 transition cursor-pointer"
               >
                 Cancelar
               </button>
@@ -282,7 +285,7 @@ export default function ConfiguracionPage() {
                 type="button"
                 onClick={handleResetHistory}
                 disabled={resetting || !resetPassword}
-                className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-semibold text-white shadow-md transition hover:bg-red-700 disabled:opacity-50 active:scale-95"
+                className="inline-flex items-center gap-2 rounded-2xl bg-rose-600 hover:bg-rose-500 px-5 py-2.5 text-xs font-bold text-white shadow-lift transition disabled:opacity-40 disabled:pointer-events-none active:scale-95 cursor-pointer"
               >
                 {resetting ? (
                   'Eliminando…'

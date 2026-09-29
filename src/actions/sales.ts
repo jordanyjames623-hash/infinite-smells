@@ -1017,7 +1017,7 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
 
     // 1. Si se especificó storeId, revisar si esa sucursal tiene existencias registradas > 0
     if (targetStoreId) {
-      let { data: storeInv } = await userClient
+      let { data: storeInv } = await admin
         .from('inventory')
         .select('id, store_id, quantity')
         .eq('product_id', params.productId)
@@ -1025,13 +1025,13 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
         .maybeSingle()
 
       if (!storeInv) {
-        const adminRes = await admin
+        const userRes = await userClient
           .from('inventory')
           .select('id, store_id, quantity')
           .eq('product_id', params.productId)
           .eq('store_id', targetStoreId)
           .maybeSingle()
-        storeInv = adminRes.data
+        storeInv = userRes.data
       }
 
       if (storeInv && Number(storeInv.quantity || 0) > 0) {
@@ -1041,7 +1041,7 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
 
     // 2. Si la sucursal actual no tiene stock, buscar en CUALQUIER sucursal que tenga existencias > 0
     if (!targetInvRow) {
-      let { data: anyInvWithStock } = await userClient
+      let { data: anyInvWithStock } = await admin
         .from('inventory')
         .select('id, store_id, quantity')
         .eq('product_id', params.productId)
@@ -1051,7 +1051,7 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
         .maybeSingle()
 
       if (!anyInvWithStock) {
-        const adminAny = await admin
+        const userAny = await userClient
           .from('inventory')
           .select('id, store_id, quantity')
           .eq('product_id', params.productId)
@@ -1059,7 +1059,7 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
           .order('quantity', { ascending: false })
           .limit(1)
           .maybeSingle()
-        anyInvWithStock = adminAny.data
+        anyInvWithStock = userAny.data
       }
 
       if (anyInvWithStock && Number(anyInvWithStock.quantity || 0) > 0) {

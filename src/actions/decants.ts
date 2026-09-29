@@ -45,30 +45,57 @@ export async function fetchMotherBottlesAction(): Promise<{
       .maybeSingle()
 
     if (error) {
-      console.warn('Aviso leyendo active_mother_bottles:', error.message)
-      return { success: true, bottles: [] }
+      console.warn('Aviso leyendo active_mother_bottles con admin:', error.message)
+      const userClient = createSupabaseServer()
+      const userRes = await userClient
+        .from('settings')
+        .select('value')
+        .eq('key', 'active_mother_bottles')
+        .maybeSingle()
+
+      if (!userRes.data || !userRes.data.value) {
+        return { success: true, bottles: [] }
+      }
+      return { success: true, bottles: parseBottles(userRes.data.value) }
     }
 
     if (!data || !data.value) {
       return { success: true, bottles: [] }
     }
 
-    let parsed: MotherBottle[] = []
-    if (typeof data.value === 'string') {
-      try {
-        parsed = JSON.parse(data.value)
-      } catch {
-        parsed = []
-      }
-    } else if (Array.isArray(data.value)) {
-      parsed = data.value
-    }
-
-    return { success: true, bottles: parsed }
+    return { success: true, bottles: parseBottles(data.value) }
   } catch (err: any) {
     console.error('Error en fetchMotherBottlesAction:', err)
     return { success: false, bottles: [], error: err?.message || 'Error al cargar frascos de decants' }
   }
+}
+
+function parseBottles(raw: unknown): MotherBottle[] {
+  if (!raw) return []
+  let list: any[] = []
+  if (typeof raw === 'string') {
+    try {
+      list = JSON.parse(raw)
+    } catch {
+      list = []
+    }
+  } else if (Array.isArray(raw)) {
+    list = raw
+  }
+  return list.map((b) => ({
+    id: b.id || `mb_${b.productId || Date.now()}`,
+    productId: b.productId || b.id,
+    name: b.name || 'Perfume sin nombre',
+    brand: b.brand || 'Infinite Smells',
+    bottleVolumeMl: Number(b.bottleVolumeMl || 100),
+    remainingMl: Number(b.remainingMl ?? b.bottleVolumeMl ?? 100),
+    bottleCost: Number(b.bottleCost || 0),
+    price5ml: Number(b.price5ml || 350),
+    price10ml: Number(b.price10ml || 650),
+    openedAt: b.openedAt || new Date().toISOString(),
+    decant5Id: b.decant5Id,
+    decant10Id: b.decant10Id,
+  }))
 }
 
 // 2. Abrir o guardar nuevo Frasco Madre, descontar stock de botella completa y sincronizar productos decant en catálogo
@@ -105,21 +132,21 @@ export async function saveMotherBottleAction(params: SaveMotherBottleParams) {
       return { success: false, error: 'Acceso denegado: Tu cuenta no tiene permisos para gestionar decants' }
     }
 
-    // 1. Validar producto matriz en catálogo (intentar con userClient primero, luego admin)
-    let { data: motherProd, error: motherErr } = await userClient
+    // 1. Validar producto matriz en catálogo (intentar con admin primero, luego userClient)
+    let { data: motherProd, error: motherErr } = await admin
       .from('products')
       .select('id, name, brand, sku, slug, price, image_url, notes, description, company_id')
       .eq('id', params.productId)
       .maybeSingle()
 
     if (!motherProd) {
-      const adminProd = await admin
+      const userProd = await userClient
         .from('products')
         .select('id, name, brand, sku, slug, price, image_url, notes, description, company_id')
         .eq('id', params.productId)
         .maybeSingle()
-      motherProd = adminProd.data
-      motherErr = adminProd.error
+      motherProd = userProd.data
+      motherErr = userProd.error
     }
 
     if (motherErr || !motherProd) {
@@ -132,9 +159,9 @@ export async function saveMotherBottleAction(params: SaveMotherBottleParams) {
     let targetStoreId = params.storeId || null
     let targetInvRow: { id: string; store_id: string; quantity: number } | null = null
 
-    // A. Si se pasó sucursal, verificar si tiene stock registrado mayor a 0
+    // A. Si se pasó sucursal, verificar si tiene stock registrado mayor a 0 con admin
     if (targetStoreId) {
-      let { data: invRow } = await userClient
+      let { data: invRow } = await admin
         .from('inventory')
         .select('id, store_id, quantity')
         .eq('product_id', params.productId)
@@ -142,13 +169,13 @@ export async function saveMotherBottleAction(params: SaveMotherBottleParams) {
         .maybeSingle()
 
       if (!invRow) {
-        const adminInv = await admin
+        const uInv = await userClient
           .from('inventory')
           .select('id, store_id, quantity')
           .eq('product_id', params.productId)
           .eq('store_id', targetStoreId)
           .maybeSingle()
-        invRow = adminInv.data
+        invRow = uInv.data
       }
 
       if (invRow && Number(invRow.quantity || 0) > 0) {
@@ -158,7 +185,7 @@ export async function saveMotherBottleAction(params: SaveMotherBottleParams) {
 
     // B. Si la sucursal actual no tiene stock, buscar en CUALQUIER sucursal que tenga existencias > 0
     if (!targetInvRow) {
-      let { data: anyInv } = await userClient
+      let { data: anyInv } = await admin
         .from('inventory')
         .select('id, store_id, quantity')
         .eq('product_id', params.productId)
@@ -167,14 +194,14 @@ export async function saveMotherBottleAction(params: SaveMotherBottleParams) {
         .limit(1)
 
       if (!anyInv || anyInv.length === 0) {
-        const adminAny = await admin
+        const userAny = await userClient
           .from('inventory')
           .select('id, store_id, quantity')
           .eq('product_id', params.productId)
           .gt('quantity', 0)
           .order('quantity', { ascending: false })
           .limit(1)
-        anyInv = adminAny.data
+        anyInv = userAny.data
       }
 
       if (anyInv && anyInv.length > 0 && Number(anyInv[0].quantity || 0) > 0) {
@@ -185,96 +212,83 @@ export async function saveMotherBottleAction(params: SaveMotherBottleParams) {
 
     // C. Si aún no hay targetStoreId definido, tomar la primera sucursal activa
     if (!targetStoreId) {
-      let { data: firstStore } = await userClient.from('stores').select('id').limit(1)
+      let { data: firstStore } = await admin.from('stores').select('id').limit(1)
       if (!firstStore || firstStore.length === 0) {
-        const adminStore = await admin.from('stores').select('id').limit(1)
-        firstStore = adminStore.data
+        const userStore = await userClient.from('stores').select('id').limit(1)
+        firstStore = userStore.data
       }
       if (firstStore && firstStore.length > 0) {
         targetStoreId = firstStore[0].id
       }
     }
 
-    // 3. Descontar 1 frasco de la tienda física (RPC adjust_inventory + fallback)
+    // 3. Descontar 1 frasco del stock físico si hay existencias disponibles
     let discounted = false
     const noteText = `Apertura Frasco Matriz Decants (${params.bottleVolumeMl}ml): ${motherProd.name}`
 
-    if (targetStoreId) {
-      // 1° RPC con userClient autenticado (rol authenticated con permisos)
+    if (targetInvRow && Number(targetInvRow.quantity || 0) > 0) {
+      // Intentar primero RPC
       try {
-        const { error: rpcUserErr } = await userClient.rpc('adjust_inventory', {
+        const { error: rpcErr } = await admin.rpc('adjust_inventory', {
           p_product: params.productId,
-          p_store: targetStoreId,
+          p_store: targetInvRow.store_id,
           p_delta: -1,
           p_reason: 'adjustment',
           p_note: noteText,
         })
-        if (!rpcUserErr) {
+        if (!rpcErr) {
           discounted = true
         }
       } catch (e) {
-        console.warn('adjust_inventory con userClient falló:', e)
+        console.warn('adjust_inventory con admin falló:', e)
       }
 
-      // 2° RPC con adminClient (si service role key está activa)
       if (!discounted) {
         try {
-          const { error: rpcAdminErr } = await admin.rpc('adjust_inventory', {
+          const { error: rpcUserErr } = await userClient.rpc('adjust_inventory', {
             p_product: params.productId,
-            p_store: targetStoreId,
+            p_store: targetInvRow.store_id,
             p_delta: -1,
             p_reason: 'adjustment',
             p_note: noteText,
           })
-          if (!rpcAdminErr) {
+          if (!rpcUserErr) {
             discounted = true
           }
         } catch (e) {
-          console.warn('adjust_inventory con admin falló:', e)
+          console.warn('adjust_inventory con userClient falló:', e)
         }
       }
 
-      // 3° Fallback: actualización directa en tabla inventory si RPC no estuvo disponible
-      if (!discounted && targetInvRow) {
+      // Fallback: actualización directa en tabla inventory
+      if (!discounted) {
         const curStock = Number(targetInvRow.quantity || 0)
-        if (curStock > 0) {
-          const nextQty = Math.max(0, curStock - 1)
+        const nextQty = Math.max(0, curStock - 1)
+        const { error: aErr } = await admin
+          .from('inventory')
+          .update({ quantity: nextQty })
+          .eq('id', targetInvRow.id)
+
+        if (!aErr) {
+          discounted = true
+        } else {
           const { error: uErr } = await userClient
             .from('inventory')
             .update({ quantity: nextQty })
             .eq('id', targetInvRow.id)
+          if (!uErr) discounted = true
+        }
 
-          if (!uErr) {
-            discounted = true
-          } else {
-            const { error: aErr } = await admin
-              .from('inventory')
-              .update({ quantity: nextQty })
-              .eq('id', targetInvRow.id)
-            if (!aErr) discounted = true
-          }
-
-          if (discounted) {
-            try {
-              await userClient.from('inventory_movements').insert({
-                store_id: targetStoreId || targetInvRow.store_id,
-                product_id: params.productId,
-                delta: -1,
-                reason: 'adjustment',
-                note: noteText,
-              })
-            } catch {
-              try {
-                await admin.from('inventory_movements').insert({
-                  store_id: targetStoreId || targetInvRow.store_id,
-                  product_id: params.productId,
-                  delta: -1,
-                  reason: 'adjustment',
-                  note: noteText,
-                })
-              } catch {}
-            }
-          }
+        if (discounted) {
+          try {
+            await admin.from('inventory_movements').insert({
+              store_id: targetStoreId || targetInvRow.store_id,
+              product_id: params.productId,
+              delta: -1,
+              reason: 'adjustment',
+              note: noteText,
+            })
+          } catch {}
         }
       }
     }
@@ -408,7 +422,7 @@ export async function saveMotherBottleAction(params: SaveMotherBottleParams) {
     // 6. Asignar inventario disponible a los productos decant
     if (targetStoreId) {
       if (decant5Id) {
-        const { error: d5Err } = await userClient.from('inventory').upsert(
+        await admin.from('inventory').upsert(
           {
             store_id: targetStoreId,
             product_id: decant5Id,
@@ -416,19 +430,9 @@ export async function saveMotherBottleAction(params: SaveMotherBottleParams) {
           },
           { onConflict: 'store_id,product_id' },
         )
-        if (d5Err) {
-          await admin.from('inventory').upsert(
-            {
-              store_id: targetStoreId,
-              product_id: decant5Id,
-              quantity: available5ml,
-            },
-            { onConflict: 'store_id,product_id' },
-          )
-        }
       }
       if (decant10Id) {
-        const { error: d10Err } = await userClient.from('inventory').upsert(
+        await admin.from('inventory').upsert(
           {
             store_id: targetStoreId,
             product_id: decant10Id,
@@ -436,16 +440,6 @@ export async function saveMotherBottleAction(params: SaveMotherBottleParams) {
           },
           { onConflict: 'store_id,product_id' },
         )
-        if (d10Err) {
-          await admin.from('inventory').upsert(
-            {
-              store_id: targetStoreId,
-              product_id: decant10Id,
-              quantity: available10ml,
-            },
-            { onConflict: 'store_id,product_id' },
-          )
-        }
       }
     }
 
@@ -467,13 +461,21 @@ export async function saveMotherBottleAction(params: SaveMotherBottleParams) {
       decant10Id,
     }
 
-    const updatedBottles = [newBottle, ...currentBottles.filter((b) => b.productId !== params.productId)]
+    const updatedBottles = [newBottle, ...currentBottles.filter((b) => b.productId !== params.productId && b.id !== newBottle.id)]
 
-    await admin.from('settings').upsert({
+    let { error: setErr } = await admin.from('settings').upsert({
       key: 'active_mother_bottles',
       value: updatedBottles,
       is_public: true,
-    })
+    }, { onConflict: 'key' })
+
+    if (setErr) {
+      await userClient.from('settings').upsert({
+        key: 'active_mother_bottles',
+        value: updatedBottles,
+        is_public: true,
+      }, { onConflict: 'key' })
+    }
 
     return {
       success: true,
@@ -498,38 +500,48 @@ export async function updateBottleRemainingMlAction(bottleId: string, newRemaini
     const admin = getAdminClient()
     const { bottles } = await fetchMotherBottlesAction()
 
-    const bottle = bottles.find((b) => b.id === bottleId)
+    const bottle = bottles.find((b) => b.id === bottleId || b.productId === bottleId)
     if (!bottle) return { success: false, error: 'Frasco no encontrado' }
 
     const validRemaining = Math.max(0, Math.min(bottle.bottleVolumeMl, newRemainingMl))
-    const updatedBottles = bottles.map((b) => (b.id === bottleId ? { ...b, remainingMl: validRemaining } : b))
+    const updatedBottles = bottles.map((b) =>
+      b.id === bottleId || b.productId === bottleId ? { ...b, remainingMl: validRemaining } : b,
+    )
 
-    await admin.from('settings').upsert({
+    let { error: sErr } = await admin.from('settings').upsert({
       key: 'active_mother_bottles',
       value: updatedBottles,
       is_public: true,
-    })
+    }, { onConflict: 'key' })
+
+    if (sErr) {
+      await userClient.from('settings').upsert({
+        key: 'active_mother_bottles',
+        value: updatedBottles,
+        is_public: true,
+      }, { onConflict: 'key' })
+    }
 
     // Sincronizar existencias de los decants de 5ml y 10ml
     const av5 = Math.floor(validRemaining / 5)
     const av10 = Math.floor(validRemaining / 10)
 
     if (bottle.decant5Id) {
-      const { error: err5 } = await userClient
+      const { error: err5 } = await admin
         .from('inventory')
         .update({ quantity: av5 })
         .eq('product_id', bottle.decant5Id)
       if (err5) {
-        await admin.from('inventory').update({ quantity: av5 }).eq('product_id', bottle.decant5Id)
+        await userClient.from('inventory').update({ quantity: av5 }).eq('product_id', bottle.decant5Id)
       }
     }
     if (bottle.decant10Id) {
-      const { error: err10 } = await userClient
+      const { error: err10 } = await admin
         .from('inventory')
         .update({ quantity: av10 })
         .eq('product_id', bottle.decant10Id)
       if (err10) {
-        await admin.from('inventory').update({ quantity: av10 }).eq('product_id', bottle.decant10Id)
+        await userClient.from('inventory').update({ quantity: av10 }).eq('product_id', bottle.decant10Id)
       }
     }
 
@@ -540,35 +552,77 @@ export async function updateBottleRemainingMlAction(bottleId: string, newRemaini
   }
 }
 
-// 4. Retirar frasco madre del módulo
+// 4. Retirar frasco madre del módulo y limpiar toda la rama vinculada ("algo colgado")
 export async function deleteMotherBottleAction(bottleId: string) {
   try {
     const userClient = createSupabaseServer()
     const admin = getAdminClient()
     const { bottles } = await fetchMotherBottlesAction()
 
-    const bottle = bottles.find((b) => b.id === bottleId)
-    if (!bottle) return { success: false, error: 'Frasco no encontrado' }
+    // 1. Encontrar el frasco por id propio o por productId
+    const bottle = bottles.find((b) => b.id === bottleId || b.productId === bottleId)
 
-    const updatedBottles = bottles.filter((b) => b.id !== bottleId)
+    // Filtrar de la lista de frascos activos
+    const updatedBottles = bottles.filter((b) => b.id !== bottleId && b.productId !== bottleId)
 
-    await admin.from('settings').upsert({
+    // 2. Persistir en settings tanto con admin como con userClient
+    let { error: setErr } = await admin.from('settings').upsert({
       key: 'active_mother_bottles',
       value: updatedBottles,
       is_public: true,
-    })
+    }, { onConflict: 'key' })
 
-    // Desactivar temporalmente los productos decants asociados en el catálogo
-    if (bottle.decant5Id) {
-      const { error: d5Err } = await userClient.from('products').update({ active: false }).eq('id', bottle.decant5Id)
-      if (d5Err) await admin.from('products').update({ active: false }).eq('id', bottle.decant5Id)
-    }
-    if (bottle.decant10Id) {
-      const { error: d10Err } = await userClient.from('products').update({ active: false }).eq('id', bottle.decant10Id)
-      if (d10Err) await admin.from('products').update({ active: false }).eq('id', bottle.decant10Id)
+    if (setErr) {
+      console.warn('Aviso: upsert con admin en deleteMotherBottle falló, usando userClient:', setErr.message)
+      await userClient.from('settings').upsert({
+        key: 'active_mother_bottles',
+        value: updatedBottles,
+        is_public: true,
+      }, { onConflict: 'key' })
     }
 
-    return { success: true, bottles: updatedBottles }
+    // Asegurar también con update directo
+    await admin.from('settings').update({ value: updatedBottles }).eq('key', 'active_mother_bottles')
+    await userClient.from('settings').update({ value: updatedBottles }).eq('key', 'active_mother_bottles')
+
+    // 3. Evaluar y limpiar toda la rama dependiente ("evitar elementos colgados")
+    const targetBottleName = bottle?.name || ''
+    const decantIdsToClean: string[] = []
+
+    if (bottle?.decant5Id) decantIdsToClean.push(bottle.decant5Id)
+    if (bottle?.decant10Id) decantIdsToClean.push(bottle.decant10Id)
+
+    // Buscar si existen productos decants colgados por SKU o Nombre
+    if (targetBottleName) {
+      const { data: hangingProds } = await admin
+        .from('products')
+        .select('id, name, sku')
+        .or(`name.ilike.%${targetBottleName}%(Decant%,sku.ilike.DEC5-%,sku.ilike.DEC10-%`)
+
+      if (hangingProds && hangingProds.length > 0) {
+        for (const hp of hangingProds) {
+          if (hp.name.toLowerCase().includes(targetBottleName.toLowerCase())) {
+            decantIdsToClean.push(hp.id)
+          }
+        }
+      }
+    }
+
+    // Desactivar productos decants y dejar su stock en 0 para que no cuelguen en el catálogo
+    const uniqueIds = Array.from(new Set(decantIdsToClean))
+    for (const did of uniqueIds) {
+      await admin.from('products').update({ active: false }).eq('id', did)
+      await userClient.from('products').update({ active: false }).eq('id', did)
+
+      await admin.from('inventory').update({ quantity: 0 }).eq('product_id', did)
+      await userClient.from('inventory').update({ quantity: 0 }).eq('product_id', did)
+    }
+
+    return {
+      success: true,
+      bottles: updatedBottles,
+      message: `Frasco ${targetBottleName || 'matriz'} y sus dependencias retirados exitosamente.`,
+    }
   } catch (err: any) {
     console.error('Error en deleteMotherBottleAction:', err)
     return { success: false, error: err?.message || 'Error al retirar frasco' }

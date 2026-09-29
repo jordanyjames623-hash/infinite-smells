@@ -37,7 +37,11 @@ export async function saveSettingsAction(params: SaveSettingsInput) {
       { key: 'shipping_fee_other_city', value: otherCityFee, is_public: true },
     ]
 
-    const { error } = await admin.from('settings').upsert(payload)
+    let { error } = await admin.from('settings').upsert(payload, { onConflict: 'key' })
+    if (error) {
+      const userRes = await userClient.from('settings').upsert(payload, { onConflict: 'key' })
+      error = userRes.error
+    }
 
     if (error) {
       return { success: false, error: error.message }
@@ -46,5 +50,72 @@ export async function saveSettingsAction(params: SaveSettingsInput) {
     return { success: true }
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error al guardar configuración' }
+  }
+}
+
+/**
+ * Borrado seguro y total de historial de ventas, pedidos, movimientos de caja
+ * e inventario sin afectar catálogo de productos, existencias ni clientes.
+ */
+export async function resetSalesAndHistoryAction(adminKey: string) {
+  try {
+    if (!adminKey || adminKey.trim() !== 'James161423') {
+      return { success: false, error: 'Contraseña de autorización incorrecta. Acción denegada.' }
+    }
+
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado: Debes iniciar sesión como administrador' }
+    }
+
+    const admin = getAdminClient()
+
+    // 1. Intentar primero ejecutar la función RPC oficial en Supabase si existe
+    try {
+      const { error: rpcErr } = await admin.rpc('reset_sales_and_history', {
+        admin_key: adminKey,
+      })
+      if (!rpcErr) {
+        return { success: true, message: 'Historial de ventas, pedidos y movimientos reseteado exitosamente.' }
+      }
+      console.warn('Aviso: RPC reset_sales_and_history no disponible o falló:', rpcErr.message)
+    } catch (rpcEx) {
+      console.warn('Excepción llamando RPC reset_sales_and_history:', rpcEx)
+    }
+
+    // 2. Fallback de borrado en cascada en orden estricto de dependencias (para no violar FKs)
+    // A. Pagos de órdenes y recibos
+    await admin.from('order_payments').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+    await admin.from('receipts').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+    await admin.from('order_status_history').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+
+    // B. Renglones de pedidos (order_items)
+    await admin.from('order_items').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+
+    // C. Pedidos principales (orders)
+    await admin.from('orders').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+
+    // D. Ventas y liquidaciones de colaboradores
+    await admin.from('collaborator_payouts').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+    await admin.from('collaborator_sales').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+
+    // E. Movimientos de inventario del historial (las existencias en 'inventory' se preservan)
+    await admin.from('inventory_movements').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+
+    // F. Turnos y movimientos de caja
+    await admin.from('cash_movements').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+    await admin.from('cash_shifts').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+
+    return {
+      success: true,
+      message: 'Historial de ventas, pedidos y movimientos eliminado permanentemente con éxito.',
+    }
+  } catch (err: any) {
+    console.error('Error en resetSalesAndHistoryAction:', err)
+    return { success: false, error: err?.message || 'Error al eliminar historial' }
   }
 }

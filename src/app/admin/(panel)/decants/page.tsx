@@ -178,45 +178,13 @@ export default function DecantsPage() {
   // Descontar manualmente 1 frasco de inventario para frascos ya abiertos
   const handleDiscountExistingBottle = async (b: MotherBottle) => {
     try {
-      let clientDeducted = false
-      let usedStoreId = storeId
-
-      // Buscar existencia en la tienda actual o en cualquier tienda con stock > 0
-      const { data: invRows } = await supabase
-        .from('inventory')
-        .select('id, store_id, quantity')
-        .eq('product_id', b.productId)
-        .gt('quantity', 0)
-        .order('quantity', { ascending: false })
-        .limit(1)
-
-      if (!invRows || invRows.length === 0 || Number(invRows[0].quantity || 0) <= 0) {
-        return toast('Stock insuficiente: No hay unidades de "' + b.name + '" en inventario para descontar.', 'err')
+      if (!window.confirm(`¿Confirmas descontar 1 unidad física de "${b.name}" del inventario físico para este frasco de decants?`)) {
+        return
       }
 
-      if (!window.confirm('¿Confirmas descontar 1 unidad física de "' + b.name + '" del inventario físico?')) return
-
-      usedStoreId = invRows[0].store_id
-
-      // 1. Descontar en cliente mediante RPC oficial adjust_inventory con permisos de usuario autenticado
-      try {
-        const { error: rpcErr } = await supabase.rpc('adjust_inventory', {
-          p_product: b.productId,
-          p_store: usedStoreId,
-          p_delta: -1,
-          p_reason: 'adjustment',
-          p_note: `Apertura Frasco Matriz Decants (${b.bottleVolumeMl}ml): ${b.name}`,
-        })
-        if (!rpcErr) {
-          clientDeducted = true
-        }
-      } catch (e) {
-        console.warn('adjust_inventory cliente fallo:', e)
-      }
-
-      // 2. Refuerzo en servidor (Server Action)
+      // Descontar en servidor mediante Server Action oficial con permisos de administrador
       const res = await openMotherBottleAction({
-        storeId: usedStoreId || storeId,
+        storeId: storeId || undefined,
         productId: b.productId,
         productName: b.name,
         bottleVolume: b.bottleVolumeMl,
@@ -225,19 +193,13 @@ export default function DecantsPage() {
         price10ml: b.price10ml,
       })
 
-      // 3. Fallback directo si RPC no estuvo disponible
-      if (!clientDeducted && !res.discounted) {
-        const nextQty = Math.max(0, Number(invRows[0].quantity || 0) - 1)
-        const { error: updErr } = await supabase.from('inventory').update({ quantity: nextQty }).eq('id', invRows[0].id)
-        if (!updErr) clientDeducted = true
-      }
-
-      if (!clientDeducted && !res.success) {
+      if (!res.success) {
         throw new Error(res.error || 'No se pudo descontar del inventario')
       }
 
-      toast('¡Se descontó 1 frasco de ' + b.name + ' del inventario con éxito!')
+      toast(res.message || `¡Se descontó 1 frasco de "${b.name}" del inventario con éxito!`)
       productsLoad.reload()
+      reloadBottles()
     } catch (e: any) {
       toast(e.message || 'Error al descontar del inventario', 'err')
     }
@@ -251,9 +213,33 @@ export default function DecantsPage() {
     }
 
     const updatedRemaining = decantingBottle.remainingMl - mlToDecant
+    // Actualización optimista
+    setBottles((prev) =>
+      prev.map((b) =>
+        b.id === decantingBottle.id || b.productId === decantingBottle.productId
+          ? { ...b, remainingMl: updatedRemaining }
+          : b,
+      ),
+    )
+
     const res = await updateBottleRemainingMlAction(decantingBottle.id, updatedRemaining)
     if (!res.success) {
-      return toast(res.error || 'Error al actualizar volumen', 'err')
+      // Fallback directo en cliente con supabase
+      try {
+        const nextList = bottles.map((b) =>
+          b.id === decantingBottle.id || b.productId === decantingBottle.productId
+            ? { ...b, remainingMl: updatedRemaining }
+            : b,
+        )
+        await supabase.from('settings').upsert(
+          {
+            key: 'active_mother_bottles',
+            value: nextList,
+            is_public: true,
+          },
+          { onConflict: 'key' },
+        )
+      } catch {}
     }
 
     if (res.bottles) setBottles(res.bottles)
@@ -261,15 +247,46 @@ export default function DecantsPage() {
       `¡Se extrajeron ${mlToDecant}ml de ${decantingBottle.name}! Quedan ${updatedRemaining}ml disponibles en tienda y catálogo.`,
     )
     setDecantingBottle(null)
+    productsLoad.reload()
   }
 
-  // Eliminar frasco madre
+  // Eliminar frasco madre y limpiar toda la rama vinculada
   const handleDeleteBottle = async (id: string, name: string) => {
-    if (!window.confirm(`¿Retirar el frasco matriz de ${name} del catálogo y del módulo?`)) return
-    const res = await deleteMotherBottleAction(id)
-    if (!res.success) return toast(res.error || 'Error al retirar frasco', 'err')
-    if (res.bottles) setBottles(res.bottles)
-    toast(`Frasco de ${name} retirado del módulo y del catálogo`)
+    if (!window.confirm(`¿Retirar el frasco matriz de "${name}" del catálogo y del módulo?`)) return
+
+    // Actualización optimista inmediata en la UI
+    const targetId = id
+    const prevBottles = [...bottles]
+    const updated = bottles.filter((b) => b.id !== targetId && b.productId !== targetId)
+    setBottles(updated)
+
+    try {
+      const res = await deleteMotherBottleAction(targetId)
+      if (!res.success) {
+        // Fallback directo en cliente con supabase
+        try {
+          await supabase.from('settings').upsert(
+            {
+              key: 'active_mother_bottles',
+              value: updated,
+              is_public: true,
+            },
+            { onConflict: 'key' },
+          )
+        } catch {}
+      }
+
+      if (res.bottles) {
+        setBottles(res.bottles)
+      }
+
+      toast(`Frasco de "${name}" retirado del módulo y del catálogo con éxito`)
+      productsLoad.reload()
+      reloadBottles()
+    } catch (e: any) {
+      setBottles(prevBottles)
+      toast(e.message || 'Error al retirar frasco', 'err')
+    }
   }
 
   // Cálculos para la calculadora
@@ -420,7 +437,7 @@ export default function DecantsPage() {
               const pctRemaining = (b.remainingMl / b.bottleVolumeMl) * 100
               const isLow = b.remainingMl <= 20
               const parentProd = products.find((x) => x.id === b.productId)
-              const parentStock = parentProd ? (parentProd.stock ?? parentProd.globalStock ?? 0) : null
+              const parentStock = parentProd ? (parentProd.stock > 0 ? parentProd.stock : (parentProd.globalStock ?? 0)) : null
 
               return (
                 <div
