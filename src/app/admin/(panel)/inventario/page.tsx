@@ -52,6 +52,7 @@ export default function InventarioPage() {
 
   const { supabase, isManager, storeId, myStores, toast } = useAdmin()
   const [q, setQ] = useState('')
+  const [filterType, setFilterType] = useState<'all' | 'bottles' | 'decants'>('all')
   const [dlg, setDlg] = useState<{ product: Row; mode: 'restock' | 'adjustment' } | null>(null)
   const [qty, setQty] = useState('')
   const [note, setNote] = useState('')
@@ -72,17 +73,29 @@ export default function InventarioPage() {
   const cost = useMemo(() => new Map((data.data?.costs ?? []).map((c) => [c.product_id, Number(c.unit_cost)])), [data.data])
   const names = useMemo(() => new Map((data.data?.products ?? []).map((p) => [p.id, p.name])), [data.data])
 
-  const list = (data.data?.products ?? []).filter((p) => {
+  const isDecant = (p: Row) =>
+    Boolean(p.sku?.toUpperCase().startsWith('DEC') || p.name.toLowerCase().includes('decant'))
+
+  const prods = data.data?.products ?? []
+  const bottleProds = prods.filter((p) => !isDecant(p))
+  const decantProds = prods.filter((p) => isDecant(p))
+
+  const list = prods.filter((p) => {
+    if (filterType === 'bottles' && isDecant(p)) return false
+    if (filterType === 'decants' && !isDecant(p)) return false
     const t = q.trim().toLowerCase()
     return !t || p.name.toLowerCase().includes(t) || p.sku.toLowerCase().includes(t)
   })
-  const units = (data.data?.inv ?? []).reduce((n, i) => n + i.quantity, 0)
-  const totalCost = (data.data?.products ?? []).reduce((n, p) => n + (stock.get(p.id) ?? 0) * (cost.get(p.id) ?? 0), 0)
-  const totalValue = (data.data?.products ?? []).reduce((n, p) => n + (stock.get(p.id) ?? 0) * Number(p.price), 0)
 
-  const prods = data.data?.products ?? []
-  const activeProductsCount = prods.filter((p) => (stock.get(p.id) ?? 0) > 0).length
-  const lowStockCount = prods.filter((p) => (stock.get(p.id) ?? 0) <= 3).length
+  // Unidades disponibles: calculadas exclusivamente sobre frascos completos (los decants no inflan existencias de perfumes)
+  const units = bottleProds.reduce((n, p) => n + (stock.get(p.id) ?? 0), 0)
+  const activeProductsCount = bottleProds.filter((p) => (stock.get(p.id) ?? 0) > 0).length
+  const decantUnits = decantProds.reduce((n, p) => n + (stock.get(p.id) ?? 0), 0)
+
+  const totalCost = prods.reduce((n, p) => n + (stock.get(p.id) ?? 0) * (cost.get(p.id) ?? 0), 0)
+  const totalValue = prods.reduce((n, p) => n + (stock.get(p.id) ?? 0) * Number(p.price), 0)
+
+  const lowStockCount = bottleProds.filter((p) => (stock.get(p.id) ?? 0) <= 3).length
   const activeWithCost = prods.filter((p) => Number(p.price) > 0 && (cost.get(p.id) ?? 0) > 0)
   const avgMargin = activeWithCost.length > 0
     ? activeWithCost.reduce((acc, p) => {
@@ -167,15 +180,20 @@ export default function InventarioPage() {
               Unidades Disponibles
             </span>
             <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-mono font-bold text-sand-200">
-              Catálogo
+              Frascos
             </span>
           </div>
           <p className="font-display text-3xl font-extrabold tracking-tight text-sand-50 mt-2 tabular-nums">
             {units.toLocaleString()} <span className="text-base font-normal text-sand-200/50">uds</span>
           </p>
-          <span className="text-xs text-sand-200/60 mt-1 block">
-            En {activeProductsCount} referencias activas
-          </span>
+          <div className="flex items-center justify-between text-xs text-sand-200/60 mt-1">
+            <span>En {activeProductsCount} referencias de frascos</span>
+            {decantUnits > 0 && (
+              <span className="text-[10px] text-emerald-400/80 font-mono font-bold" title="Unidades de decants preparadas">
+                +{decantUnits} decants
+              </span>
+            )}
+          </div>
         </div>
 
         {/* 3. Nivel Bajo */}
@@ -217,7 +235,49 @@ export default function InventarioPage() {
         </div>
       </div>
 
-      <input className="field mb-4 max-w-md" placeholder="Buscar producto o SKU…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <input
+          className="field max-w-md"
+          placeholder="Buscar producto o SKU…"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <div className="flex items-center gap-1.5 self-start sm:self-auto bg-white/[0.04] p-1 rounded-2xl border border-white/10 text-xs">
+          <button
+            type="button"
+            onClick={() => setFilterType('all')}
+            className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
+              filterType === 'all'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-sand-200/60 hover:text-sand-50'
+            }`}
+          >
+            Todos ({prods.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilterType('bottles')}
+            className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
+              filterType === 'bottles'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-sand-200/60 hover:text-sand-50'
+            }`}
+          >
+            Frascos ({bottleProds.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilterType('decants')}
+            className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
+              filterType === 'decants'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-sand-200/60 hover:text-sand-50'
+            }`}
+          >
+            Decants ({decantProds.length})
+          </button>
+        </div>
+      </div>
 
       {data.loading && !data.data ? (
         <Loading error={data.error} />
@@ -238,7 +298,14 @@ export default function InventarioPage() {
                 return (
                   <tr key={p.id} className="border-b border-white/5 last:border-0 hover:bg-white/[0.02] transition">
                     <td className={td}>
-                      <p className="font-medium text-sand-50">{p.name}</p>
+                      <div className="flex items-center gap-2">
+                        <p className="font-medium text-sand-50">{p.name}</p>
+                        {isDecant(p) && (
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                            Decant
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs text-sand-200/50 font-mono mt-0.5">{p.sku}</p>
                     </td>
                     <td className={`${td} text-center`}>
