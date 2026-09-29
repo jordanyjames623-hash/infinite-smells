@@ -24,6 +24,9 @@ import {
   Users,
   X,
   MessageCircle,
+  Building2,
+  Package,
+  ShoppingCart,
 } from 'lucide-react'
 import type { PurchaseOrder, Supplier } from '@/lib/types'
 import {
@@ -823,18 +826,34 @@ Favor confirmar disponibilidad y tarifas de envío.`
       {/* ================= MODAL NUEVA ORDEN DE COMPRA ================= */}
       {modalOrder && (
         <Modal
-          title="Nueva Orden de Compra"
+          size="4xl"
+          title={
+            <div className="flex items-center gap-3">
+              <div className="grid h-11 w-11 place-items-center rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 shrink-0 shadow-sm">
+                <ShoppingCart size={22} />
+              </div>
+              <div>
+                <h2 className="font-display text-2xl font-bold text-sand-50">Nueva Orden de Compra</h2>
+                <p className="text-xs text-sand-200/60 font-sans font-normal mt-0.5">
+                  Abastecimiento de inventario y pedidos a proveedores oficiales
+                </p>
+              </div>
+            </div>
+          }
           onClose={() => setModalOrder(false)}
           footer={
-            <div className="flex items-center justify-between w-full">
-              <div className="text-xs text-sand-200/60 font-mono">
-                Total Estimado: <strong className="text-emerald-400 font-display text-sm">{money(newOrderTotal)}</strong>
+            <div className="flex flex-col sm:flex-row items-center justify-between w-full gap-4">
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-sand-200/60 uppercase tracking-wider font-semibold">Total Estimado:</span>
+                <span className="font-display text-2xl sm:text-3xl font-extrabold text-emerald-400 font-mono tabular-nums">
+                  {money(newOrderTotal)}
+                </span>
               </div>
-              <div className="flex gap-2">
+              <div className="flex items-center gap-3">
                 <button
                   type="button"
                   onClick={() => setModalOrder(false)}
-                  className="rounded-full border border-white/10 px-4 py-2 text-xs font-semibold text-sand-200 hover:bg-white/10"
+                  className="rounded-2xl border border-white/10 bg-white/5 hover:bg-white/10 px-5 py-2.5 text-xs font-semibold text-sand-200 transition cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -842,80 +861,97 @@ Favor confirmar disponibilidad y tarifas de envío.`
                   type="button"
                   disabled={isSavingOrder || orderItems.length === 0}
                   onClick={handleCreateOrder}
-                  className="btn-primary !px-5 !py-2 text-xs disabled:opacity-50"
+                  className="btn-primary !px-6 !py-2.5 text-xs font-bold shadow-lift flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
                 >
-                  {isSavingOrder ? 'Emitiendo...' : 'Vista Previa & Emitir'}
+                  <FileText size={15} />
+                  <span>{isSavingOrder ? 'Emitiendo orden…' : 'Vista Previa & Emitir'}</span>
                 </button>
               </div>
             </div>
           }
         >
-          <form onSubmit={handleCreateOrder} className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Field label="Proveedor (Suplidor) *">
-                <select
-                  value={orderSupplierId}
-                  onChange={(e) => setOrderSupplierId(e.target.value)}
-                  className="field !border-white/10 !bg-white/5 !text-sand-50"
-                >
-                  <option value="" className="bg-army-950 text-white">
-                    Seleccionar proveedor...
-                  </option>
-                  {suppliers.map((s) => (
-                    <option key={s.id} value={s.id} className="bg-army-950 text-white">
-                      {s.name}
+          <form onSubmit={handleCreateOrder} className="space-y-6">
+            {/* 1. SELECCIÓN DE PROVEEDOR Y SUCURSAL */}
+            <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-white/5 pb-2.5">
+                <span className="text-xs font-bold uppercase tracking-wider text-sand-200/80 flex items-center gap-2">
+                  <Building2 size={14} className="text-emerald-400" />
+                  1. Proveedor y Sucursal de Destino
+                </span>
+                <span className="text-[11px] text-sand-200/40">Campos obligatorios (*)</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Field label="Proveedor (Suplidor) *">
+                  <select
+                    value={orderSupplierId}
+                    onChange={(e) => setOrderSupplierId(e.target.value)}
+                    className="field !border-white/10 !bg-white/5 !text-sand-50"
+                  >
+                    <option value="" className="bg-army-950 text-white">
+                      Seleccionar proveedor...
                     </option>
-                  ))}
-                </select>
-              </Field>
+                    {suppliers.map((s) => (
+                      <option key={s.id} value={s.id} className="bg-army-950 text-white">
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
 
-              <Field label="Sucursal de Destino / Almacén *">
-                <select
-                  value={orderStoreId || storeId}
-                  onChange={(e) => setOrderStoreId(e.target.value)}
-                  className="field !border-white/10 !bg-white/5 !text-sand-50"
-                >
-                  {stores.map((s) => (
-                    <option key={s.id} value={s.id} className="bg-army-950 text-white">
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+                <Field label="Sucursal de Destino / Almacén *">
+                  <select
+                    value={orderStoreId || storeId}
+                    onChange={(e) => setOrderStoreId(e.target.value)}
+                    className="field !border-white/10 !bg-white/5 !text-sand-50"
+                  >
+                    {stores.map((s) => (
+                      <option key={s.id} value={s.id} className="bg-army-950 text-white">
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
             </div>
 
-            {/* BUSCADOR DE PRODUCTOS DEL CATÁLOGO */}
-            <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-3 space-y-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-sand-200/70 block">
-                Buscar Fragancia para Agregar a la Orden
-              </span>
+            {/* 2. BUSCADOR DE PRODUCTOS DEL CATÁLOGO */}
+            <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 space-y-3">
+              <div className="flex items-center justify-between border-b border-white/5 pb-2.5">
+                <span className="text-xs font-bold uppercase tracking-wider text-sand-200/80 flex items-center gap-2">
+                  <Search size={14} className="text-emerald-400" />
+                  2. Buscar Fragancia para Agregar a la Orden
+                </span>
+                <span className="text-[11px] text-emerald-400 font-mono">
+                  {filteredProductsToAdd.length > 0 ? `${filteredProductsToAdd.length} resultados encontrados` : 'Escribe para buscar'}
+                </span>
+              </div>
               <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-sand-200/40" />
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-sand-200/40 pointer-events-none" />
                 <input
                   type="text"
                   placeholder="Escribe el nombre, marca o SKU de la fragancia..."
                   value={prodSearch}
                   onChange={(e) => setProdSearch(e.target.value)}
-                  className="field !pl-9 !h-9 text-xs !border-white/10 !bg-white/5"
+                  className="field !pl-10 !py-2.5 text-sm !border-white/10 !bg-white/5"
                 />
               </div>
 
               {filteredProductsToAdd.length > 0 && (
-                <div className="divide-y divide-white/5 rounded-xl border border-white/10 bg-black/60 backdrop-blur-xl overflow-hidden shadow-lift">
+                <div className="divide-y divide-white/5 rounded-2xl border border-white/10 bg-black/75 backdrop-blur-xl overflow-hidden shadow-lift max-h-56 overflow-y-auto">
                   {filteredProductsToAdd.map((p) => (
                     <button
                       key={p.id}
                       type="button"
                       onClick={() => addProductToOrder(p)}
-                      className="w-full flex items-center justify-between p-2.5 text-left text-xs hover:bg-white/5 transition"
+                      className="w-full flex items-center justify-between p-3.5 text-left text-xs hover:bg-white/5 transition cursor-pointer"
                     >
                       <div>
-                        <p className="font-semibold text-sand-50">{p.name}</p>
-                        <p className="text-[11px] text-sand-200/50">{p.brand || p.sku || 'Catálogo'}</p>
+                        <p className="font-semibold text-sand-50 text-sm">{p.name}</p>
+                        <p className="text-[11px] text-sand-200/50 mt-0.5">{p.brand || p.sku || 'Catálogo'}</p>
                       </div>
                       <div className="text-right">
-                        <span className="font-mono text-emerald-400 font-semibold">{money(p.suggestedCost)}</span>
-                        <span className="block text-[10px] text-sand-200/40">Costo base</span>
+                        <span className="font-mono text-emerald-400 font-bold text-sm block">{money(p.suggestedCost)}</span>
+                        <span className="text-[10px] text-sand-200/40 font-mono">Costo base</span>
                       </div>
                     </button>
                   ))}
@@ -923,111 +959,142 @@ Favor confirmar disponibilidad y tarifas de envío.`
               )}
             </div>
 
-            {/* TABLA DE RENGLONES CON SIZE, UNIDADES Y PRECIO */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-sand-200/70">
-                  Renglones de la Orden ({orderItems.length})
+            {/* 3. RENGLONES DE LA ORDEN CON SIZE, UNIDADES Y PRECIO */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+                <span className="text-xs font-bold uppercase tracking-wider text-sand-200/80 flex items-center gap-2">
+                  <Package size={14} className="text-emerald-400" />
+                  3. Renglones de la Orden ({orderItems.length})
                 </span>
-                <span className="text-[11px] text-sand-200/40">
-                  Ajusta Size, unidades y costo unitario
+                <span className="text-xs text-sand-200/50 font-mono">
+                  Subtotal: <strong className="text-emerald-400 font-bold">{money(newOrderSubtotal)}</strong>
                 </span>
               </div>
 
               {orderItems.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-white/10 p-6 text-center text-xs text-sand-200/40">
-                  Usa el buscador arriba para agregar las fragancias que deseas pedir.
+                <div className="rounded-2xl border border-dashed border-white/15 bg-white/[0.01] p-10 text-center space-y-2">
+                  <div className="grid h-12 w-12 place-items-center rounded-2xl bg-white/[0.04] text-sand-200/40 mx-auto border border-white/10">
+                    <Package size={22} />
+                  </div>
+                  <p className="font-semibold text-sand-100 text-sm">No hay fragancias agregadas a la orden</p>
+                  <p className="text-xs text-sand-200/50 max-w-md mx-auto">
+                    Usa el buscador de arriba para agregar las fragancias que deseas pedir al suplidor.
+                  </p>
                 </div>
               ) : (
-                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
                   {orderItems.map((it, idx) => {
                     const rowSubtotal = (Number(it.quantity) || 1) * (Number(it.unitCost) || 0)
 
                     return (
                       <div
                         key={idx}
-                        className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-white/20 transition-all shadow-sm"
                       >
-                        <div className="min-w-[140px] flex-1">
-                          <p className="font-semibold text-sand-50 leading-tight">{it.productName}</p>
-                          <p className="text-[10px] text-sand-200/50">{it.brand || it.sku || 'Fragancia'}</p>
-                        </div>
-
-                        {/* SELECTOR DE SIZE */}
-                        <div className="w-24">
-                          <label className="text-[9px] uppercase tracking-wider text-sand-200/40 block mb-0.5">Size</label>
-                          <input
-                            type="text"
-                            list={`sizes-${idx}`}
-                            value={it.size || '100ml'}
-                            onChange={(e) => updateOrderItem(idx, { size: e.target.value })}
-                            className="w-full rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-center font-semibold text-sand-100 text-xs outline-none focus:border-emerald-500"
-                            placeholder="100ml"
-                          />
-                          <datalist id={`sizes-${idx}`}>
-                            {COMMON_SIZES.map((sz) => (
-                              <option key={sz} value={sz} />
-                            ))}
-                          </datalist>
-                        </div>
-
-                        {/* UNIDADES CON CONTADOR */}
-                        <div className="w-24">
-                          <label className="text-[9px] uppercase tracking-wider text-sand-200/40 block mb-0.5 text-center">Cant.</label>
-                          <div className="flex items-center rounded-lg border border-white/10 bg-white/5 overflow-hidden">
-                            <button
-                              type="button"
-                              onClick={() => updateOrderItem(idx, { quantity: Math.max(1, it.quantity - 1) })}
-                              className="px-1.5 py-1 text-sand-200/60 hover:text-white hover:bg-white/10"
-                            >
-                              <Minus size={10} />
-                            </button>
-                            <input
-                              type="number"
-                              min="1"
-                              value={it.quantity}
-                              onChange={(e) => updateOrderItem(idx, { quantity: Math.max(1, Number(e.target.value) || 1) })}
-                              className="w-full bg-transparent text-center font-bold text-sand-50 text-xs outline-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => updateOrderItem(idx, { quantity: it.quantity + 1 })}
-                              className="px-1.5 py-1 text-sand-200/60 hover:text-white hover:bg-white/10"
-                            >
-                              <Plus size={10} />
-                            </button>
+                        <div className="min-w-[180px] flex-1">
+                          <p className="font-bold text-sand-50 text-sm leading-snug">{it.productName}</p>
+                          <div className="flex items-center gap-2 mt-1">
+                            <span className="text-[11px] font-semibold text-sand-200/50 uppercase tracking-wider">
+                              {it.brand || 'Fragancia'}
+                            </span>
+                            {it.sku && (
+                              <span className="text-[10px] font-mono text-sand-200/40 bg-white/5 px-2 py-0.5 rounded">
+                                {it.sku}
+                              </span>
+                            )}
                           </div>
                         </div>
 
-                        {/* COSTO UNITARIO RD$ */}
-                        <div className="w-24">
-                          <label className="text-[9px] uppercase tracking-wider text-sand-200/40 block mb-0.5 text-right">Costo Unit.</label>
-                          <input
-                            type="number"
-                            step="any"
-                            min="0"
-                            value={it.unitCost}
-                            onChange={(e) => updateOrderItem(idx, { unitCost: Math.max(0, Number(e.target.value) || 0) })}
-                            className="w-full rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-right font-mono text-sand-50 text-xs outline-none focus:border-emerald-500"
-                          />
-                        </div>
+                        {/* CONTROLES ALINEADOS */}
+                        <div className="flex flex-wrap items-center gap-3.5">
+                          {/* SELECTOR DE SIZE */}
+                          <div className="w-28 text-center">
+                            <label className="text-[10px] uppercase tracking-wider text-sand-200/50 block mb-1 font-semibold">
+                              Presentación
+                            </label>
+                            <input
+                              type="text"
+                              list={`sizes-${idx}`}
+                              value={it.size || '100ml'}
+                              onChange={(e) => updateOrderItem(idx, { size: e.target.value })}
+                              className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-center font-semibold text-sand-100 text-xs outline-none focus:border-emerald-500 transition"
+                              placeholder="100ml"
+                            />
+                            <datalist id={`sizes-${idx}`}>
+                              {COMMON_SIZES.map((sz) => (
+                                <option key={sz} value={sz} />
+                              ))}
+                            </datalist>
+                          </div>
 
-                        {/* SUBTOTAL DE FILA */}
-                        <div className="w-24 text-right">
-                          <label className="text-[9px] uppercase tracking-wider text-sand-200/40 block mb-0.5">Subtotal</label>
-                          <span className="font-mono font-bold text-emerald-400 text-xs">
-                            {money(rowSubtotal)}
-                          </span>
-                        </div>
+                          {/* UNIDADES CON CONTADOR */}
+                          <div className="w-32 text-center">
+                            <label className="text-[10px] uppercase tracking-wider text-sand-200/50 block mb-1 font-semibold">
+                              Cantidad
+                            </label>
+                            <div className="flex items-center rounded-xl border border-white/10 bg-white/5 overflow-hidden">
+                              <button
+                                type="button"
+                                onClick={() => updateOrderItem(idx, { quantity: Math.max(1, it.quantity - 1) })}
+                                className="px-2.5 py-1.5 text-sand-200/60 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                              >
+                                <Minus size={12} />
+                              </button>
+                              <input
+                                type="number"
+                                min="1"
+                                value={it.quantity}
+                                onChange={(e) => updateOrderItem(idx, { quantity: Math.max(1, Number(e.target.value) || 1) })}
+                                className="w-full bg-transparent text-center font-bold text-sand-50 text-xs outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => updateOrderItem(idx, { quantity: it.quantity + 1 })}
+                                className="px-2.5 py-1.5 text-sand-200/60 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                              >
+                                <Plus size={12} />
+                              </button>
+                            </div>
+                          </div>
 
-                        {/* ELIMINAR */}
-                        <button
-                          type="button"
-                          onClick={() => removeOrderItem(idx)}
-                          className="p-1 text-sand-200/40 hover:text-rose-400 hover:bg-rose-500/10 rounded transition"
-                        >
-                          <X size={14} />
-                        </button>
+                          {/* COSTO UNITARIO RD$ */}
+                          <div className="w-32 text-center">
+                            <label className="text-[10px] uppercase tracking-wider text-sand-200/50 block mb-1 font-semibold">
+                              Costo Unit.
+                            </label>
+                            <div className="relative">
+                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-sand-200/40">RD$</span>
+                              <input
+                                type="number"
+                                step="any"
+                                min="0"
+                                value={it.unitCost}
+                                onChange={(e) => updateOrderItem(idx, { unitCost: Math.max(0, Number(e.target.value) || 0) })}
+                                className="w-full rounded-xl border border-white/10 bg-white/5 pl-8 pr-2.5 py-1.5 text-center font-mono font-semibold text-sand-50 text-xs outline-none focus:border-emerald-500 transition"
+                              />
+                            </div>
+                          </div>
+
+                          {/* SUBTOTAL DE FILA */}
+                          <div className="w-28 text-center">
+                            <label className="text-[10px] uppercase tracking-wider text-sand-200/50 block mb-1 font-semibold">
+                              Subtotal
+                            </label>
+                            <span className="font-mono font-bold text-emerald-400 text-sm block py-1 tabular-nums">
+                              {money(rowSubtotal)}
+                            </span>
+                          </div>
+
+                          {/* ELIMINAR */}
+                          <button
+                            type="button"
+                            onClick={() => removeOrderItem(idx)}
+                            className="p-2 text-sand-200/40 hover:text-rose-400 hover:bg-rose-500/10 rounded-xl transition cursor-pointer self-center"
+                            title="Eliminar renglón"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
                       </div>
                     )
                   })}
@@ -1035,79 +1102,92 @@ Favor confirmar disponibilidad y tarifas de envío.`
               )}
             </div>
 
-            {/* COSTOS DE MANEJO, ENVÍO Y LIQUIDACIÓN TOTAL */}
-            <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-3 space-y-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-sand-200/70 block">
-                Costos Adicionales de Flete y Preparación
-              </span>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Costo de Manejo / Embalaje (RD$)">
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    placeholder="0.00"
-                    value={orderHandling}
-                    onChange={(e) => setOrderHandling(e.target.value)}
-                    className="field !h-9 text-xs font-mono !border-white/10 !bg-white/5"
-                  />
-                </Field>
-                <Field label="Envío / Flete (RD$)">
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    placeholder="0.00"
-                    value={orderShipping}
-                    onChange={(e) => setOrderShipping(e.target.value)}
-                    className="field !h-9 text-xs font-mono !border-white/10 !bg-white/5"
+            {/* 4. COSTOS ADICIONALES Y RESUMEN FINANCIERO */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 space-y-4">
+                <span className="text-xs font-bold uppercase tracking-wider text-sand-200/80 flex items-center gap-2">
+                  <Truck size={14} className="text-emerald-400" />
+                  4. Gastos de Flete y Embalaje
+                </span>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Manejo / Embalaje (RD$)">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      placeholder="0.00"
+                      value={orderHandling}
+                      onChange={(e) => setOrderHandling(e.target.value)}
+                      className="field !py-2.5 text-xs font-mono font-semibold !border-white/10 !bg-white/5"
+                    />
+                  </Field>
+                  <Field label="Envío / Flete (RD$)">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      placeholder="0.00"
+                      value={orderShipping}
+                      onChange={(e) => setOrderShipping(e.target.value)}
+                      className="field !py-2.5 text-xs font-mono font-semibold !border-white/10 !bg-white/5"
+                    />
+                  </Field>
+                </div>
+                <Field label="Notas o Referencia preliminar">
+                  <textarea
+                    rows={2}
+                    value={orderNotes}
+                    onChange={(e) => setOrderNotes(e.target.value)}
+                    placeholder="Condiciones de pago, plazo de entrega o notas especiales..."
+                    className="field !border-white/10 !bg-white/5 !text-sand-50 text-xs py-2.5"
                   />
                 </Field>
               </div>
 
               {/* RESUMEN FINAL DEL TOTAL */}
-              <div className="pt-2 border-t border-white/10 space-y-1 text-xs">
-                <div className="flex justify-between text-sand-200/60">
-                  <span>Subtotal Fragancias:</span>
-                  <span className="font-mono">{money(newOrderSubtotal)}</span>
-                </div>
-                {newOrderHandlingNum > 0 && (
-                  <div className="flex justify-between text-sand-200/60">
-                    <span>+ Manejo:</span>
-                    <span className="font-mono text-amber-300/80">+{money(newOrderHandlingNum)}</span>
+              <div className="rounded-2xl border border-emerald-500/25 bg-emerald-950/20 p-5 flex flex-col justify-between space-y-4 backdrop-blur-md">
+                <span className="text-xs font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-2">
+                  <FileText size={14} className="text-emerald-400" />
+                  Liquidación de la Orden
+                </span>
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex justify-between text-sand-200/70">
+                    <span>Subtotal Fragancias ({orderItems.length} renglones):</span>
+                    <span className="font-mono font-semibold text-sand-100">{money(newOrderSubtotal)}</span>
                   </div>
-                )}
-                {newOrderShippingNum > 0 && (
-                  <div className="flex justify-between text-sand-200/60">
-                    <span>+ Envío / Flete:</span>
-                    <span className="font-mono text-amber-300/80">+{money(newOrderShippingNum)}</span>
+                  {newOrderHandlingNum > 0 && (
+                    <div className="flex justify-between text-amber-300/90">
+                      <span>+ Costo de Manejo / Embalaje:</span>
+                      <span className="font-mono font-semibold">+{money(newOrderHandlingNum)}</span>
+                    </div>
+                  )}
+                  {newOrderShippingNum > 0 && (
+                    <div className="flex justify-between text-amber-300/90">
+                      <span>+ Costo de Envío / Flete:</span>
+                      <span className="font-mono font-semibold">+{money(newOrderShippingNum)}</span>
+                    </div>
+                  )}
+                  <div className="border-t border-white/10 pt-3 flex items-baseline justify-between">
+                    <div>
+                      <span className="font-display text-xs font-bold uppercase tracking-wider text-sand-100 block">
+                        TOTAL ESTIMADO A PAGAR
+                      </span>
+                      <span className="text-[10px] text-emerald-400/70 font-mono">RD$ calculado</span>
+                    </div>
+                    <span className="font-display text-2xl sm:text-3xl font-extrabold text-emerald-400 tabular-nums">
+                      {money(newOrderTotal)}
+                    </span>
                   </div>
-                )}
-                <div className="flex justify-between items-center pt-1 font-bold text-sand-50 text-sm">
-                  <span>TOTAL GENERAL ESTIMADO:</span>
-                  <span className="font-display font-extrabold text-emerald-400 text-lg font-mono">
-                    {money(newOrderTotal)}
-                  </span>
                 </div>
               </div>
             </div>
-
-            <Field label="Notas o Referencia preliminar">
-              <textarea
-                rows={2}
-                value={orderNotes}
-                onChange={(e) => setOrderNotes(e.target.value)}
-                placeholder="Condiciones de pago, plazo de entrega o notas especiales..."
-                className="field !border-white/10 !bg-white/5 !text-sand-50 text-xs"
-              />
-            </Field>
           </form>
         </Modal>
       )}
-
       {/* ================= MODAL VISTA PREVIA & COMPARTIR ================= */}
       {previewOrder && (
         <Modal
+          size="4xl"
           title={`Vista Previa — Orden de Compra #${previewOrder.order_number || 'OC'}`}
           onClose={() => setPreviewOrder(null)}
           footer={
@@ -1264,6 +1344,7 @@ Favor confirmar disponibilidad y tarifas de envío.`
       {/* ================= MODAL CONCLUIR / AJUSTAR ORDEN (AL RECIBIR FACTURA) ================= */}
       {modalConclude && concludeOrder && (
         <Modal
+          size="4xl"
           title={`Concluir Orden #${concludeOrder.order_number} — Ajuste según Factura de Suplidor`}
           onClose={() => setModalConclude(false)}
           footer={

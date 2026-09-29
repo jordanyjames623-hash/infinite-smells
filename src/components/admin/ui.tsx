@@ -54,41 +54,74 @@ export function LiquidCard({
 
 export function Modal({
   title,
+  subtitle,
   onClose,
   children,
   footer,
   wide = false,
+  size,
+  className = '',
 }: {
-  title: string
+  title: ReactNode
+  subtitle?: ReactNode
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
   wide?: boolean
+  size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl' | '4xl' | '5xl'
+  className?: string
 }) {
+  const maxWClass = size
+    ? size === '5xl'
+      ? 'sm:max-w-5xl'
+      : size === '4xl'
+      ? 'sm:max-w-4xl'
+      : size === '3xl'
+      ? 'sm:max-w-3xl'
+      : size === '2xl'
+      ? 'sm:max-w-2xl'
+      : size === 'xl'
+      ? 'sm:max-w-xl'
+      : size === 'lg'
+      ? 'sm:max-w-lg'
+      : size === 'md'
+      ? 'sm:max-w-md'
+      : 'sm:max-w-sm'
+    : wide
+    ? 'sm:max-w-4xl'
+    : 'sm:max-w-xl'
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 backdrop-blur-md sm:items-center sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-6 md:p-8 backdrop-blur-md overflow-y-auto"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
-        className={`flex max-h-[92vh] w-full animate-sheet-in flex-col overflow-hidden rounded-t-[32px] border border-white/15 bg-army-950/95 text-sand-50 shadow-lift sm:rounded-[32px] ${
-          wide ? 'sm:max-w-3xl' : 'sm:max-w-xl'
-        }`}
+        className={`flex max-h-[90vh] my-auto w-full animate-sheet-in flex-col overflow-hidden rounded-[28px] sm:rounded-[32px] border border-white/15 bg-army-950/95 text-sand-50 shadow-lift ${maxWClass} ${className}`}
       >
-        <div className="flex items-center justify-between border-b border-white/10 px-6 py-4.5 bg-white/[0.02]">
-          <h2 className="font-display text-2xl font-semibold text-sand-50">{title}</h2>
+        <div className="flex items-center justify-between border-b border-white/10 px-6 py-5 sm:px-8 bg-white/[0.02]">
+          <div>
+            {typeof title === 'string' ? (
+              <h2 className="font-display text-2xl font-bold text-sand-50">{title}</h2>
+            ) : (
+              title
+            )}
+            {subtitle && (
+              <div className="mt-1 text-xs text-sand-200/70 font-sans">{subtitle}</div>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="grid h-9 w-9 place-items-center rounded-full text-sand-200/70 hover:bg-white/10 hover:text-white transition"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-sand-200/70 hover:bg-white/10 hover:text-white transition cursor-pointer"
           >
             <X size={18} />
           </button>
         </div>
-        <div className="overflow-y-auto px-6 py-5.5 text-sand-100">{children}</div>
+        <div className="overflow-y-auto px-6 py-6 sm:px-8 sm:py-7 text-sand-100">{children}</div>
         {footer && (
-          <div className="flex flex-wrap justify-end gap-2.5 border-t border-white/10 bg-black/20 px-6 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-black/30 px-6 py-4.5 sm:px-8">
             {footer}
           </div>
         )}
