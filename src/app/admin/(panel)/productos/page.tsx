@@ -75,12 +75,14 @@ export default function ProductosPage() {
   const [sortBy, setSortBy] = useState<string>('name_asc')
 
   const data = useLoad(async () => {
-    const products = await rows<Product>(supabase.from('products').select('*').order('name'))
-    const categories = await rows<Category>(supabase.from('categories').select('*').order('sort_order'))
-    const costs = isManager ? await rows<{ product_id: string; unit_cost: number }>(supabase.from('product_costs').select('*')) : []
-    const inv = storeId
-      ? await rows<{ product_id: string; quantity: number }>(supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId))
-      : []
+    const [products, categories, costs, inv] = await Promise.all([
+      rows<Product>(supabase.from('products').select('*').order('name')),
+      rows<Category>(supabase.from('categories').select('*').order('sort_order')),
+      isManager ? rows<{ product_id: string; unit_cost: number }>(supabase.from('product_costs').select('*')) : Promise.resolve([]),
+      storeId
+        ? rows<{ product_id: string; quantity: number }>(supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId))
+        : Promise.resolve([]),
+    ])
     return { products, categories, costs, inv }
   }, [storeId, isManager])
 

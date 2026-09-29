@@ -156,12 +156,14 @@ export default function VentaPage() {
 
   const items = useLoad(async () => {
     if (!storeId) return [] as Item[]
-    const products = await rows<{ id: string; name: string; sku: string; brand: string | null; price: number }>(
-      supabase.from('products').select('id,name,sku,brand,price').eq('active', true).order('name'),
-    )
-    const inv = await rows<{ product_id: string; quantity: number }>(
-      supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId),
-    )
+    const [products, inv] = await Promise.all([
+      rows<{ id: string; name: string; sku: string; brand: string | null; price: number }>(
+        supabase.from('products').select('id,name,sku,brand,price').eq('active', true).order('name'),
+      ),
+      rows<{ product_id: string; quantity: number }>(
+        supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId),
+      ),
+    ])
     const m = new Map(inv.map((i) => [i.product_id, i.quantity]))
     return products.map((p) => ({ ...p, price: Number(p.price), stock: m.get(p.id) ?? 0 })) as Item[]
   }, [storeId])
@@ -204,10 +206,18 @@ export default function VentaPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cartKey, code, items.data])
 
-  const shown = (items.data ?? []).filter((i) => {
+  const shown = useMemo(() => {
     const t = q.trim().toLowerCase()
-    return !t || i.name.toLowerCase().includes(t) || i.sku.toLowerCase().includes(t) || (i.brand ?? '').toLowerCase().includes(t)
-  })
+    const all = items.data ?? []
+    if (!t) return all.slice(0, 48)
+    return all.filter((i) => {
+      return (
+        i.name.toLowerCase().includes(t) ||
+        i.sku.toLowerCase().includes(t) ||
+        (i.brand ?? '').toLowerCase().includes(t)
+      )
+    }).slice(0, 72)
+  }, [items.data, q])
 
   // Funciones POS
   function add(i: Item) {

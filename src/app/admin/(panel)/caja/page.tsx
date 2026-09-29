@@ -102,8 +102,9 @@ export default function CajaPage() {
     }
   }, [activeShift])
 
-  // Cargar órdenes del día seleccionado para el cuadre Z
+  // Cargar órdenes del día seleccionado para el cuadre Z (solo cuando se consulta Cierre Z o Historial)
   const ordersData = useLoad(async () => {
+    if (activeTab === 'turno') return []
     const start = new Date(`${selectedDate}T00:00:00`).toISOString()
     const end = new Date(new Date(`${selectedDate}T00:00:00`).getTime() + 86400000).toISOString()
 
@@ -116,10 +117,11 @@ export default function CajaPage() {
 
     if (storeId) q = q.eq('store_id', storeId)
     return rows<any>(q)
-  }, [selectedDate, storeId])
+  }, [selectedDate, storeId, activeTab])
 
-  // Cargar gastos del día seleccionado
+  // Cargar gastos del día seleccionado (solo para Cierre Z o Historial)
   const expensesData = useLoad(async () => {
+    if (activeTab === 'turno') return []
     const start = new Date(`${selectedDate}T00:00:00`).toISOString()
     const end = new Date(new Date(`${selectedDate}T00:00:00`).getTime() + 86400000).toISOString()
 
@@ -131,13 +133,13 @@ export default function CajaPage() {
 
     if (storeId) q = q.eq('store_id', storeId)
     return rows<any>(q)
-  }, [selectedDate, storeId])
+  }, [selectedDate, storeId, activeTab])
 
   // Cargar si ya se cerró el día seleccionado en la base de datos
   useEffect(() => {
     let active = true
     async function checkClosing() {
-      if (!storeId) return
+      if (!storeId || activeTab === 'turno') return
       try {
         const res = await fetchDailyClosingStatusAction(storeId, selectedDate)
         if (active && res.success && res.closing) {
@@ -163,7 +165,7 @@ export default function CajaPage() {
     return () => {
       active = false
     }
-  }, [storeId, selectedDate])
+  }, [storeId, selectedDate, activeTab])
 
   // Inicializar cajero por defecto con el usuario actual logueado
   useEffect(() => {

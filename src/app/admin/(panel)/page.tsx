@@ -71,7 +71,7 @@ export default function DashboardHome() {
 
   const compId = company?.id
 
-  // Cargar datos del día de hoy y de ayer para la comparativa + Balance General
+  // Cargar datos del día de hoy y de ayer para la comparativa + Balance General (100% PARALELO)
   const todayData = useLoad(async () => {
     const today = todayStr()
     const yesterday = daysAgoStr(1)
@@ -118,48 +118,52 @@ export default function DashboardHome() {
     }
 
     // 3. Gastos de hoy
-    let expensesResult: any[] = []
-    if (can('expenses', 'view') || canViewProfit) {
-      let qExpenses = supabase
-        .from('expenses')
-        .select('id, amount, created_at, store_id, company_id')
-        .gte('created_at', todayStart)
-        .lt('created_at', todayEnd)
+    const canSeeExpenses = can('expenses', 'view') || canViewProfit
+    let qExpenses = canSeeExpenses
+      ? supabase
+          .from('expenses')
+          .select('id, amount, created_at, store_id, company_id')
+          .gte('created_at', todayStart)
+          .lt('created_at', todayEnd)
+      : null
 
+    if (qExpenses) {
       if (storeId) qExpenses = qExpenses.eq('store_id', storeId)
       else if (compId) qExpenses = qExpenses.eq('company_id', compId)
-
-      expensesResult = await rows<{ amount: number }>(qExpenses).catch(() => [])
     }
 
     // 4. BALANCE GENERAL ACUMULADO DEL NEGOCIO (Solo si puede ver ganancia/balance)
-    let allOrdersRes: any[] = []
-    let allExpensesRes: any[] = []
+    let qAllOrders = canViewProfit
+      ? supabase.from('orders').select('id, total, notes').neq('status', 'cancelled')
+      : null
+    if (qAllOrders && compId) qAllOrders = qAllOrders.eq('company_id', compId)
 
-    if (canViewProfit) {
-      let qAllOrders = supabase
-        .from('orders')
-        .select('id, total, notes')
-        .neq('status', 'cancelled')
-      if (compId) qAllOrders = qAllOrders.eq('company_id', compId)
+    let qAllExpenses = canViewProfit
+      ? supabase.from('expenses').select('id, amount')
+      : null
+    if (qAllExpenses && compId) qAllExpenses = qAllExpenses.eq('company_id', compId)
 
-      let qAllExpenses = supabase
-        .from('expenses')
-        .select('id, amount')
-      if (compId) qAllExpenses = qAllExpenses.eq('company_id', compId)
-
-      const [resOrders, resExp] = await Promise.all([
-        rows<{ total: number; notes: string | null }>(qAllOrders).catch(() => []),
-        rows<{ amount: number }>(qAllExpenses).catch(() => []),
-      ])
-      allOrdersRes = resOrders
-      allExpensesRes = resExp
-    }
-
-    const [todayOrders, yesterdayOrders] = await Promise.all([
+    // CONSULTAS 100% PARALELAS: Un solo viaje de ida y vuelta a la red
+    const [todayOrders, yesterdayOrders, expensesResult, allOrdersRes, allExpensesRes] = await Promise.all([
       rows<TodayOrder>(qToday),
       rows<{ total: number; notes: string | null }>(qYesterday),
+      qExpenses ? rows<{ amount: number }>(qExpenses).catch(() => []) : Promise.resolve([]),
+      qAllOrders ? rows<{ total: number; notes: string | null }>(qAllOrders).catch(() => []) : Promise.resolve([]),
+      qAllExpenses ? rows<{ amount: number }>(qAllExpenses).catch(() => []) : Promise.resolve([]),
     ])
+
+    // Si hoy no hubo pedidos, cargar los 6 últimos pedidos recientes como fallback
+    let recentFallback: TodayOrder[] = []
+    if (todayOrders.length === 0) {
+      let qRecent = supabase
+        .from('orders')
+        .select('id, order_number, customer_name, total, status, created_at, source, store_id, notes')
+        .order('created_at', { ascending: false })
+        .limit(6)
+      if (compId) qRecent = qRecent.eq('company_id', compId)
+      else if (storeId) qRecent = qRecent.eq('store_id', storeId)
+      recentFallback = await rows<TodayOrder>(qRecent).catch(() => [])
+    }
 
     // Calcular ventas de hoy y gastos de hoy
     let salesToday = 0
@@ -237,24 +241,12 @@ export default function DashboardHome() {
       pctVsYesterday,
       expensesToday,
       balanceDisplay,
-      ordersToday: todayOrders,
+      ordersToday: todayOrders.length > 0 ? todayOrders : recentFallback,
       ordersCount: todayOrders.filter((o) => !o.notes?.includes('[GASTO:') && !o.notes?.includes('[COTIZACION:')).length,
       totalOrdersAllTime: allOrdersRes?.length ?? 0,
       totalSalesAllTime: totalAllSales,
     }
   }, [storeId, compId, canViewProfit, permissions, profile?.id])
-
-  // Cargar pedidos recientes si hoy aún no hay suficientes
-  const fallbackRecent = useLoad(async () => {
-    let q = supabase
-      .from('orders')
-      .select('id, order_number, customer_name, total, status, created_at, source, store_id, notes')
-      .order('created_at', { ascending: false })
-      .limit(6)
-    if (compId) q = q.eq('company_id', compId)
-    else if (storeId) q = q.eq('store_id', storeId)
-    return rows<TodayOrder>(q)
-  }, [storeId, compId])
 
   const tData = todayData.data
   const salesToday = tData?.salesToday ?? 0
@@ -263,9 +255,7 @@ export default function DashboardHome() {
   const pctVsYesterday = tData?.pctVsYesterday ?? 0
   const isUp = pctVsYesterday >= 0
 
-  const activeOrders = (tData?.ordersToday && tData.ordersToday.length > 0)
-    ? tData.ordersToday
-    : (fallbackRecent.data ?? [])
+  const activeOrders = tData?.ordersToday ?? []
 
   const currentStoreName = stores.find((s) => s.id === storeId)?.name
 
@@ -513,7 +503,7 @@ export default function DashboardHome() {
             <div className="relative flex h-28 w-28 items-center justify-center rounded-3xl bg-emerald-900/30 border border-emerald-500/40 p-4 shadow-lift">
               <Smartphone size={56} className="text-emerald-300" />
               <div className="absolute -bottom-1 -right-1 grid h-8 w-8 place-items-center rounded-full bg-emerald-500 text-black shadow-lg">
-                <CheckCircle2 size={18} className="text-army-950 stroke-[3]" />
+                <CheckCircle2 size={18} className="text-army-950 stroke-[3] text-black" />
               </div>
             </div>
           </div>

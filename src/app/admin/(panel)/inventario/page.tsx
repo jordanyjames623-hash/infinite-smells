@@ -60,12 +60,14 @@ export default function InventarioPage() {
 
   const data = useLoad(async () => {
     if (!storeId) return { products: [], inv: [], costs: [], moves: [] }
-    const products = await rows<Row>(supabase.from('products').select('id,name,sku,price,active').order('name'))
-    const inv = await rows<{ product_id: string; quantity: number }>(supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId))
-    const costs = isManager ? await rows<{ product_id: string; unit_cost: number }>(supabase.from('product_costs').select('*')) : []
-    const moves = isManager
-      ? await rows<Move>(supabase.from('inventory_movements').select('*').eq('store_id', storeId).order('created_at', { ascending: false }).limit(25))
-      : []
+    const [products, inv, costs, moves] = await Promise.all([
+      rows<Row>(supabase.from('products').select('id,name,sku,price,active').order('name')),
+      rows<{ product_id: string; quantity: number }>(supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId)),
+      isManager ? rows<{ product_id: string; unit_cost: number }>(supabase.from('product_costs').select('*')) : Promise.resolve([]),
+      isManager
+        ? rows<Move>(supabase.from('inventory_movements').select('*').eq('store_id', storeId).order('created_at', { ascending: false }).limit(25))
+        : Promise.resolve([]),
+    ])
     return { products, inv, costs, moves }
   }, [storeId, isManager])
 
@@ -73,37 +75,61 @@ export default function InventarioPage() {
   const cost = useMemo(() => new Map((data.data?.costs ?? []).map((c) => [c.product_id, Number(c.unit_cost)])), [data.data])
   const names = useMemo(() => new Map((data.data?.products ?? []).map((p) => [p.id, p.name])), [data.data])
 
+  const prods = useMemo(() => data.data?.products ?? [], [data.data?.products])
+
   const isDecant = (p: Row) =>
     Boolean(p.sku?.toUpperCase().startsWith('DEC') || p.name.toLowerCase().includes('decant'))
 
-  const prods = data.data?.products ?? []
-  const bottleProds = prods.filter((p) => !isDecant(p))
-  const decantProds = prods.filter((p) => isDecant(p))
+  const { bottleProds, decantProds } = useMemo(() => {
+    const bottles: Row[] = []
+    const decants: Row[] = []
+    prods.forEach((p) => {
+      if (p.sku?.toUpperCase().startsWith('DEC') || p.name.toLowerCase().includes('decant')) {
+        decants.push(p)
+      } else {
+        bottles.push(p)
+      }
+    })
+    return { bottleProds: bottles, decantProds: decants }
+  }, [prods])
 
-  const list = prods.filter((p) => {
-    if (filterType === 'bottles' && isDecant(p)) return false
-    if (filterType === 'decants' && !isDecant(p)) return false
+  const list = useMemo(() => {
     const t = q.trim().toLowerCase()
-    return !t || p.name.toLowerCase().includes(t) || p.sku.toLowerCase().includes(t)
-  })
+    return prods.filter((p) => {
+      const isDec = p.sku?.toUpperCase().startsWith('DEC') || p.name.toLowerCase().includes('decant')
+      if (filterType === 'bottles' && isDec) return false
+      if (filterType === 'decants' && !isDec) return false
+      return !t || p.name.toLowerCase().includes(t) || p.sku.toLowerCase().includes(t)
+    })
+  }, [prods, filterType, q])
 
-  // Unidades disponibles: calculadas exclusivamente sobre frascos completos (los decants no inflan existencias de perfumes)
-  const units = bottleProds.reduce((n, p) => n + (stock.get(p.id) ?? 0), 0)
-  const activeProductsCount = bottleProds.filter((p) => (stock.get(p.id) ?? 0) > 0).length
-  const decantUnits = decantProds.reduce((n, p) => n + (stock.get(p.id) ?? 0), 0)
+  const { units, activeProductsCount, decantUnits, totalCost, totalValue, lowStockCount, avgMargin } = useMemo(() => {
+    const u = bottleProds.reduce((n, p) => n + (stock.get(p.id) ?? 0), 0)
+    const activeCount = bottleProds.filter((p) => (stock.get(p.id) ?? 0) > 0).length
+    const dUnits = decantProds.reduce((n, p) => n + (stock.get(p.id) ?? 0), 0)
+    const tCost = prods.reduce((n, p) => n + (stock.get(p.id) ?? 0) * (cost.get(p.id) ?? 0), 0)
+    const tValue = prods.reduce((n, p) => n + (stock.get(p.id) ?? 0) * Number(p.price), 0)
+    const lowCount = bottleProds.filter((p) => (stock.get(p.id) ?? 0) <= 3).length
 
-  const totalCost = prods.reduce((n, p) => n + (stock.get(p.id) ?? 0) * (cost.get(p.id) ?? 0), 0)
-  const totalValue = prods.reduce((n, p) => n + (stock.get(p.id) ?? 0) * Number(p.price), 0)
+    const activeWithCost = prods.filter((p) => Number(p.price) > 0 && (cost.get(p.id) ?? 0) > 0)
+    const margin = activeWithCost.length > 0
+      ? activeWithCost.reduce((acc, p) => {
+          const c = cost.get(p.id) ?? 0
+          const pr = Number(p.price)
+          return acc + (((pr - c) / pr) * 100)
+        }, 0) / activeWithCost.length
+      : 0
 
-  const lowStockCount = bottleProds.filter((p) => (stock.get(p.id) ?? 0) <= 3).length
-  const activeWithCost = prods.filter((p) => Number(p.price) > 0 && (cost.get(p.id) ?? 0) > 0)
-  const avgMargin = activeWithCost.length > 0
-    ? activeWithCost.reduce((acc, p) => {
-        const c = cost.get(p.id) ?? 0
-        const pr = Number(p.price)
-        return acc + (((pr - c) / pr) * 100)
-      }, 0) / activeWithCost.length
-    : 0
+    return {
+      units: u,
+      activeProductsCount: activeCount,
+      decantUnits: dUnits,
+      totalCost: tCost,
+      totalValue: tValue,
+      lowStockCount: lowCount,
+      avgMargin: margin,
+    }
+  }, [bottleProds, decantProds, prods, stock, cost])
 
   async function save() {
     if (!dlg) return
