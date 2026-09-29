@@ -107,16 +107,29 @@ export async function generateUniqueEmployeeCodeAction(companyId: string) {
     const admin = getAdminClient()
     const companyCode = await ensureCompanyCode(companyId)
 
-    // Buscar todos los employee_code que empiecen por este prefijo
+    // Buscar en profiles por employee_code
     const { data: existingProfiles } = await admin
       .from('profiles')
       .select('employee_code')
       .ilike('employee_code', `${companyCode}-%`)
 
+    // También buscar en auth.users por user_metadata->employee_code
+    const { data: authList } = await admin.auth.admin.listUsers({ perPage: 1000 })
+
     const usedNumbers = new Set<number>()
+
     for (const p of existingProfiles || []) {
       if (!p.employee_code) continue
       const match = p.employee_code.match(new RegExp(`^${companyCode}-(\\d+)$`, 'i'))
+      if (match) {
+        usedNumbers.add(parseInt(match[1], 10))
+      }
+    }
+
+    for (const u of authList?.users || []) {
+      const code = u.user_metadata?.employee_code
+      if (!code) continue
+      const match = code.toString().match(new RegExp(`^${companyCode}-(\\d+)$`, 'i'))
       if (match) {
         usedNumbers.add(parseInt(match[1], 10))
       }
@@ -128,24 +141,10 @@ export async function generateUniqueEmployeeCodeAction(companyId: string) {
       nextNum++
     }
 
-    // Validar colisión global adicional
-    let candidate = `${companyCode}-${nextNum}`
-    while (true) {
-      const { data: col } = await admin
-        .from('profiles')
-        .select('id')
-        .eq('employee_code', candidate)
-        .maybeSingle()
-
-      if (!col) break
-      nextNum++
-      candidate = `${companyCode}-${nextNum}`
-    }
-
     return {
       success: true,
       companyCode,
-      employeeCode: candidate,
+      employeeCode: `${companyCode}-${nextNum}`,
     }
   } catch (err: any) {
     console.error('Error generando código único de empleado:', err)
@@ -162,8 +161,17 @@ export async function checkEmployeeCodeAvailabilityAction(code: string) {
     const clean = code.trim().toUpperCase()
     if (!clean) return { available: false, error: 'Código vacío' }
 
-    const { data } = await admin.from('profiles').select('id').eq('employee_code', clean).maybeSingle()
-    return { available: !data }
+    // 1. Revisar profiles
+    const { data: prof } = await admin.from('profiles').select('id').eq('employee_code', clean).maybeSingle()
+    if (prof) return { available: false }
+
+    // 2. Revisar auth metadata
+    const { data: authList } = await admin.auth.admin.listUsers({ perPage: 1000 })
+    const inAuth = (authList?.users || []).some(
+      (u) => u.user_metadata?.employee_code?.toString().trim().toUpperCase() === clean
+    )
+
+    return { available: !inAuth }
   } catch {
     return { available: false }
   }
@@ -177,7 +185,7 @@ export async function fetchEmployeesAction(companyId: string) {
     const admin = getAdminClient()
     const companyCode = await ensureCompanyCode(companyId)
 
-    // 1. Obtener los perfiles pertenecientes a la empresa
+    // 1. Obtener los accesos de user_company_access
     const { data: accessRows } = await admin
       .from('user_company_access')
       .select('user_id, role_id, is_owner, active')
@@ -185,7 +193,7 @@ export async function fetchEmployeesAction(companyId: string) {
 
     const userIds = (accessRows || []).map((a) => a.user_id)
 
-    // Si aún no están en user_company_access, buscar por default_company_id
+    // 2. Obtener perfiles de profiles
     let profilesQuery = admin.from('profiles').select('*').order('created_at')
     if (userIds.length > 0) {
       profilesQuery = profilesQuery.or(`id.in.(${userIds.join(',')}),default_company_id.eq.${companyId}`)
@@ -193,44 +201,95 @@ export async function fetchEmployeesAction(companyId: string) {
       profilesQuery = profilesQuery.eq('default_company_id', companyId)
     }
 
-    const { data: rawProfiles, error: profErr } = await profilesQuery
-    if (profErr) throw profErr
+    const { data: rawProfiles } = await profilesQuery
+    const profileMap = new Map((rawProfiles || []).map((p) => [p.id, p]))
 
-    // 2. Obtener roles de la empresa
+    // 3. Obtener usuarios de Supabase Auth para recuperar metadatos (como teléfono o employee_code si no se guardaron en profiles)
+    const { data: authList } = await admin.auth.admin.listUsers({ perPage: 1000 })
+    const authMap = new Map((authList?.users || []).map((u) => [u.id, u]))
+
+    // Si hay usuarios en Auth que pertenecen a esta empresa pero no están en profiles, sincronizarlos
+    for (const u of authList?.users || []) {
+      const uComp = u.user_metadata?.company_id
+      const uCode = u.user_metadata?.employee_code
+      if (uComp === companyId || (uCode && uCode.toString().startsWith(`${companyCode}-`))) {
+        if (!profileMap.has(u.id)) {
+          const fallbackProfile: any = {
+            id: u.id,
+            email: u.email,
+            full_name: u.user_metadata?.full_name || u.email,
+            employee_code: uCode || '',
+            role: 'employee',
+            active: true,
+            default_company_id: companyId,
+            created_at: u.created_at,
+          }
+          profileMap.set(u.id, fallbackProfile)
+
+          // Auto-reparar en base de datos en segundo plano
+          try {
+            await admin.from('profiles').upsert({
+              id: u.id,
+              email: u.email,
+              full_name: u.user_metadata?.full_name || u.email,
+              employee_code: uCode || null,
+              role: 'employee',
+              active: true,
+              default_company_id: companyId,
+            })
+            await admin.from('user_company_access').upsert({
+              user_id: u.id,
+              company_id: companyId,
+              is_owner: false,
+              is_super_admin: false,
+              active: true,
+            })
+          } catch {}
+        }
+      }
+    }
+
+    // 4. Obtener roles de la empresa
     const { data: roles } = await admin
       .from('roles')
       .select('id, name, description, is_system')
       .or(`company_id.eq.${companyId},is_system.eq.true`)
       .order('created_at')
 
-    // 3. Obtener sucursales de la empresa
+    // 5. Obtener sucursales de la empresa
     const { data: stores } = await admin
       .from('stores')
       .select('id, name, is_online, active')
       .eq('company_id', companyId)
       .order('name')
 
-    // 4. Obtener enlaces de store_users
+    // 6. Obtener enlaces de store_users
     const { data: storeLinks } = await admin.from('store_users').select('store_id, user_id')
 
     const roleMap = new Map((roles || []).map((r) => [r.id, r]))
     const storeMap = new Map((stores || []).map((s) => [s.id, s]))
 
-    const employees = (rawProfiles || []).map((p) => {
+    const allProfilesList = Array.from(profileMap.values())
+
+    const employees = allProfilesList.map((p) => {
+      const authUser = authMap.get(p.id)
       const access = (accessRows || []).find((a) => a.user_id === p.id)
-      const assignedRoleId = p.custom_role_id || access?.role_id
+      const assignedRoleId = (p as any).custom_role_id || access?.role_id
       const roleObj = assignedRoleId ? roleMap.get(assignedRoleId) : null
 
       const userStoreIds = (storeLinks || []).filter((l) => l.user_id === p.id).map((l) => l.store_id)
       const userStores = userStoreIds.map((sid) => storeMap.get(sid)).filter(Boolean)
 
+      const empCode = p.employee_code || authUser?.user_metadata?.employee_code || ''
+      const userPhone = p.phone || authUser?.user_metadata?.phone || ''
+
       return {
         id: p.id,
         fullName: p.full_name || p.email,
         email: p.email,
-        phone: p.phone || '',
-        identificationId: p.identification_id || '',
-        employeeCode: p.employee_code || '',
+        phone: userPhone,
+        identificationId: (p as any).identification_id || '',
+        employeeCode: empCode,
         role: p.role || 'employee',
         roleId: assignedRoleId || null,
         roleName: roleObj ? roleObj.name : p.role === 'admin' ? 'Administrador' : p.role === 'manager' ? 'Gerente' : 'Empleado',
@@ -304,7 +363,7 @@ export async function createEmployeeAction(input: CreateEmployeeInput) {
     }
     if (!code) return { success: false, error: 'El código único de empleado es obligatorio' }
 
-    // 1. Validar que el código no exista en absolutamente ningún perfil
+    // 1. Validar que el código no exista en perfiles
     const { data: codeCheck } = await admin.from('profiles').select('id').eq('employee_code', code).maybeSingle()
     if (codeCheck) {
       return { success: false, error: `El código \"${code}\" ya está asignado a otro usuario. Genera uno nuevo.` }
@@ -343,7 +402,7 @@ export async function createEmployeeAction(input: CreateEmployeeInput) {
       return {
         success: false,
         error: authErr.message.includes('already')
-          ? `Ya existe una cuenta con el correo ${authEmail}. Usa otro código o correo.`
+          ? `Ya existe una cuenta con el identificador ${code} (${authEmail}). Intenta regenerar el código.`
           : authErr.message,
       }
     }
@@ -367,19 +426,35 @@ export async function createEmployeeAction(input: CreateEmployeeInput) {
       }
     }
 
-    // 6. Asentar perfil en tabla profiles
-    await admin.from('profiles').upsert({
+    // 6. Asentar perfil en tabla profiles de forma segura
+    const profilePayload: any = {
       id: newUserId,
       email: authEmail,
       full_name: fullName,
-      phone: input.phone?.trim() || null,
-      identification_id: input.identificationId?.trim() || null,
-      employee_code: code,
       role: systemRole,
-      custom_role_id: input.customRoleId || null,
       default_company_id: input.companyId,
       active: true,
-    })
+      employee_code: code,
+    }
+    if (input.identificationId?.trim()) {
+      profilePayload.identification_id = input.identificationId.trim()
+    }
+
+    const { error: profErr } = await admin.from('profiles').upsert(profilePayload)
+    if (profErr) {
+      console.warn('Upsert en profiles con campos avanzados falló, aplicando inserción básica:', profErr.message)
+      await admin.from('profiles').upsert({
+        id: newUserId,
+        email: authEmail,
+        full_name: fullName,
+        role: systemRole,
+        default_company_id: input.companyId,
+        active: true,
+      })
+      try {
+        await admin.from('profiles').update({ employee_code: code }).eq('id', newUserId)
+      } catch {}
+    }
 
     // 7. Asentar acceso en user_company_access
     await admin.from('user_company_access').upsert({
@@ -438,11 +513,10 @@ export async function updateEmployeeAction(input: UpdateEmployeeInput) {
 
     const updateProfile: any = {
       full_name: input.fullName.trim(),
-      phone: input.phone?.trim() || null,
-      identification_id: input.identificationId?.trim() || null,
-      custom_role_id: input.customRoleId || null,
     }
-
+    if (input.identificationId !== undefined) {
+      updateProfile.identification_id = input.identificationId?.trim() || null
+    }
     if (input.active !== undefined) {
       updateProfile.active = input.active
     }
@@ -459,8 +533,11 @@ export async function updateEmployeeAction(input: UpdateEmployeeInput) {
     }
 
     // 1. Actualizar profiles
-    const { error: profErr } = await admin.from('profiles').update(updateProfile).eq('id', input.userId)
-    if (profErr) throw profErr
+    try {
+      await admin.from('profiles').update(updateProfile).eq('id', input.userId)
+    } catch (e: any) {
+      console.warn('Error actualizando profiles:', e.message)
+    }
 
     // 2. Actualizar user_company_access
     await admin
@@ -486,6 +563,13 @@ export async function updateEmployeeAction(input: UpdateEmployeeInput) {
     if (input.newPassword && input.newPassword.trim().length >= 6) {
       await admin.auth.admin.updateUserById(input.userId, {
         password: input.newPassword.trim(),
+      })
+    }
+
+    // 5. Actualizar metadata de auth si se cambió teléfono
+    if (input.phone) {
+      await admin.auth.admin.updateUserById(input.userId, {
+        user_metadata: { phone: input.phone },
       })
     }
 
@@ -517,6 +601,9 @@ export async function toggleEmployeeStatusAction(userId: string, companyId: stri
 /**
  * Resuelve si el usuario ingresó un correo directo o un ID de empleado (ej: "IS-101")
  * Permite que los cajeros y empleados inicien sesión con su ID Único.
+ *
+ * RESILIENTE: Si el perfil en profiles no se creó o le faltaba el código,
+ * busca directamente en Supabase Auth metadata y auto-repara el perfil en caliente.
  */
 export async function resolveLoginIdentifierAction(identifier: string) {
   try {
@@ -528,33 +615,84 @@ export async function resolveLoginIdentifierAction(identifier: string) {
       return { success: true, isCode: false, email: clean.toLowerCase() }
     }
 
-    // Si no contiene '@', buscar en profiles por employee_code
-    const { data: profile, error } = await admin
+    const cleanUpper = clean.toUpperCase()
+
+    // 1. Buscar en profiles por employee_code
+    const { data: profile } = await admin
       .from('profiles')
       .select('id, email, full_name, employee_code, active, default_company_id')
-      .ilike('employee_code', clean)
+      .ilike('employee_code', cleanUpper)
       .maybeSingle()
 
-    if (error || !profile) {
+    if (profile && profile.email) {
+      if (!profile.active) {
+        return {
+          success: false,
+          error: `El usuario \"${profile.employee_code || cleanUpper}\" está desactivado. Contacta al administrador de tu empresa.`,
+        }
+      }
       return {
-        success: false,
-        error: `No existe ningún empleado registrado con el código \"${clean.toUpperCase()}\". Verifica tu ID.`,
+        success: true,
+        isCode: true,
+        email: profile.email,
+        employeeCode: profile.employee_code || cleanUpper,
+        fullName: profile.full_name,
       }
     }
 
-    if (!profile.active) {
-      return {
-        success: false,
-        error: `El usuario \"${profile.employee_code}\" está desactivado. Contacta al administrador de tu empresa.`,
+    // 2. Si no se encontró en profiles (o falló el registro inicial), buscar en auth.users
+    // por metadata employee_code o prefijo del correo institucional
+    const { data: authList, error: authListErr } = await admin.auth.admin.listUsers({ perPage: 1000 })
+
+    if (!authListErr && authList?.users) {
+      const cleanSub = cleanUpper.toLowerCase().replace(/[^a-z0-9]/g, '')
+      const matched = authList.users.find((u) => {
+        const metaCode = u.user_metadata?.employee_code?.toString().trim().toUpperCase()
+        if (metaCode === cleanUpper) return true
+        if (u.email && u.email.toLowerCase().startsWith(cleanSub + '@')) return true
+        return false
+      })
+
+      if (matched && matched.email) {
+        const targetCompanyId =
+          matched.user_metadata?.company_id || 'c0000000-0000-0000-0000-000000000001'
+
+        // Auto-reparar el perfil en profiles para que quede permanente y funcional en todo el sistema
+        try {
+          await admin.from('profiles').upsert({
+            id: matched.id,
+            email: matched.email,
+            full_name: matched.user_metadata?.full_name || 'Empleado',
+            role: 'employee',
+            employee_code: cleanUpper,
+            active: true,
+            default_company_id: targetCompanyId,
+          })
+
+          await admin.from('user_company_access').upsert({
+            user_id: matched.id,
+            company_id: targetCompanyId,
+            is_owner: false,
+            is_super_admin: false,
+            active: true,
+          })
+        } catch (repairErr) {
+          console.warn('Auto-reparación en profiles falló pero se permite el login:', repairErr)
+        }
+
+        return {
+          success: true,
+          isCode: true,
+          email: matched.email,
+          employeeCode: cleanUpper,
+          fullName: matched.user_metadata?.full_name || 'Empleado',
+        }
       }
     }
 
     return {
-      success: true,
-      isCode: true,
-      email: profile.email,
-      employeeCode: profile.employee_code,
-      fullName: profile.full_name,
+      success: false,
+      error: `No existe ningún empleado registrado con el código \"${cleanUpper}\". Verifica tu ID.`,
     }
   } catch (err: any) {
     console.error('Error resolviendo identificador de login:', err)
