@@ -180,13 +180,41 @@ export default function DecantsPage() {
       }
 
       let discounted = false
-      const targetStore = storeId || (stores && stores.length > 0 ? stores[0].id : '')
 
-      // 1. Ejecutar RPC adjust_inventory directamente con el cliente autenticado (permisos Admin Super)
-      if (targetStore) {
+      // 1. Resolver el ID real del producto matriz desde el catálogo cargado o por nombre
+      const matchedProd = products.find(
+        (p) => p.id === b.productId || p.name.trim().toLowerCase() === b.name.trim().toLowerCase(),
+      )
+      const targetProductId = matchedProd?.id || b.productId
+
+      // 2. Determinar la sucursal y la fila de inventario buscando en Supabase cliente
+      let targetStore = storeId || (stores && stores.length > 0 ? stores[0].id : '')
+      let targetInvId: string | null = null
+      let curQty = 1
+
+      try {
+        const { data: localInv } = await supabase
+          .from('inventory')
+          .select('id, store_id, quantity')
+          .eq('product_id', targetProductId)
+          .gt('quantity', 0)
+          .order('quantity', { ascending: false })
+          .limit(1)
+
+        if (localInv && localInv.length > 0) {
+          targetStore = localInv[0].store_id
+          targetInvId = localInv[0].id
+          curQty = Number(localInv[0].quantity || 1)
+        }
+      } catch (err) {
+        console.warn('Aviso buscando stock local:', err)
+      }
+
+      // 3. Intentar RPC oficial adjust_inventory con el cliente autenticado
+      if (targetStore && targetProductId) {
         try {
           const { error: rpcErr } = await supabase.rpc('adjust_inventory', {
-            p_product: b.productId,
+            p_product: targetProductId,
             p_store: targetStore,
             p_delta: -1,
             p_reason: 'adjustment',
@@ -195,38 +223,44 @@ export default function DecantsPage() {
           if (!rpcErr) {
             discounted = true
           } else {
-            console.warn('adjust_inventory cliente error:', rpcErr)
+            console.warn('adjust_inventory cliente arrojó:', rpcErr)
           }
-        } catch (clientErr) {
-          console.warn('Aviso: RPC en cliente falló:', clientErr)
+        } catch (e) {
+          console.warn('adjust_inventory exception:', e)
         }
       }
 
-      // Si targetStore no tenía o falló, probar con las demás tiendas activas
-      if (!discounted && stores && stores.length > 0) {
-        for (const st of stores) {
-          if (st.id === targetStore) continue
-          try {
-            const { error: rpcErr2 } = await supabase.rpc('adjust_inventory', {
-              p_product: b.productId,
-              p_store: st.id,
-              p_delta: -1,
-              p_reason: 'adjustment',
-              p_note: `Apertura Frasco Matriz Decants (${b.bottleVolumeMl}ml): ${b.name}`,
-            })
-            if (!rpcErr2) {
-              discounted = true
-              break
-            }
-          } catch {}
+      // 4. Si el RPC falló pero encontramos la fila en inventory, actualizar directamente desde cliente
+      if (!discounted && targetInvId) {
+        try {
+          const nextStock = Math.max(0, curQty - 1)
+          const { error: updErr } = await supabase
+            .from('inventory')
+            .update({ quantity: nextStock })
+            .eq('id', targetInvId)
+
+          if (!updErr) {
+            discounted = true
+            try {
+              await supabase.from('inventory_movements').insert({
+                store_id: targetStore,
+                product_id: targetProductId,
+                delta: -1,
+                reason: 'adjustment',
+                note: `Apertura Frasco Matriz Decants (${b.bottleVolumeMl}ml): ${b.name}`,
+              })
+            } catch {}
+          }
+        } catch (updEx) {
+          console.warn('Update directo cliente falló:', updEx)
         }
       }
 
-      // 2. Refuerzo mediante Server Action si el cliente no lo aplicó
+      // 5. Refuerzo mediante Server Action si el cliente aún no pudo descontar
       if (!discounted) {
         const res = await openMotherBottleAction({
           storeId: targetStore || undefined,
-          productId: b.productId,
+          productId: targetProductId,
           productName: b.name,
           bottleVolume: b.bottleVolumeMl,
           cost: b.bottleCost,
