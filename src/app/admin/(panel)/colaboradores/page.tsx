@@ -624,19 +624,19 @@ export default function ColaboradoresPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5">
                   <button
                     type="button"
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-100 active:scale-95"
+                    className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-semibold text-emerald-200 shadow-sm backdrop-blur-xl transition hover:border-emerald-500/50 hover:bg-emerald-500/20 hover:text-white active:scale-95 cursor-pointer inline-flex items-center gap-1.5"
                     onClick={() => setModalPayout({ open: true, amount: String(collabPendingCommission), note: '' })}
                   >
-                    <CreditCard size={15} className="text-emerald-400" />
-                    <span className="font-bold text-sand-50">Entregar comisión</span>
+                    <CreditCard size={14} className="text-emerald-400" />
+                    <span>Entregar comisión</span>
                   </button>
 
                   <button
                     type="button"
-                    className="btn-primary flex items-center gap-2"
+                    className="btn-primary btn-sm inline-flex items-center gap-1.5 shadow-lift"
                     onClick={() =>
                       setModalAssign({
                         open: true,
@@ -648,7 +648,7 @@ export default function ColaboradoresPage() {
                       })
                     }
                   >
-                    <PackagePlus size={16} /> Asignar mercancía
+                    <PackagePlus size={14} /> <span>Asignar mercancía</span>
                   </button>
                 </div>
               </div>
