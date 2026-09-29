@@ -1010,18 +1010,29 @@ export interface OpenMotherBottleParams {
  */
 export async function openMotherBottleAction(params: OpenMotherBottleParams) {
   try {
+    const userClient = createSupabaseServer()
     const admin = getAdminClient()
     let targetStoreId = params.storeId || null
     let targetInvRow: { id: string; store_id: string; quantity: number } | null = null
 
     // 1. Si se especificó storeId, revisar si esa sucursal tiene existencias registradas > 0
     if (targetStoreId) {
-      const { data: storeInv } = await admin
+      let { data: storeInv } = await userClient
         .from('inventory')
         .select('id, store_id, quantity')
         .eq('product_id', params.productId)
         .eq('store_id', targetStoreId)
         .maybeSingle()
+
+      if (!storeInv) {
+        const adminRes = await admin
+          .from('inventory')
+          .select('id, store_id, quantity')
+          .eq('product_id', params.productId)
+          .eq('store_id', targetStoreId)
+          .maybeSingle()
+        storeInv = adminRes.data
+      }
 
       if (storeInv && Number(storeInv.quantity || 0) > 0) {
         targetInvRow = storeInv
@@ -1030,7 +1041,7 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
 
     // 2. Si la sucursal actual no tiene stock, buscar en CUALQUIER sucursal que tenga existencias > 0
     if (!targetInvRow) {
-      const { data: anyInvWithStock } = await admin
+      let { data: anyInvWithStock } = await userClient
         .from('inventory')
         .select('id, store_id, quantity')
         .eq('product_id', params.productId)
@@ -1038,6 +1049,18 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
         .order('quantity', { ascending: false })
         .limit(1)
         .maybeSingle()
+
+      if (!anyInvWithStock) {
+        const adminAny = await admin
+          .from('inventory')
+          .select('id, store_id, quantity')
+          .eq('product_id', params.productId)
+          .gt('quantity', 0)
+          .order('quantity', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+        anyInvWithStock = adminAny.data
+      }
 
       if (anyInvWithStock && Number(anyInvWithStock.quantity || 0) > 0) {
         targetInvRow = anyInvWithStock
@@ -1054,43 +1077,82 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
     }
 
     let discounted = false
+    const noteText = 'Apertura Frasco Madre Decants (' + params.bottleVolume + 'ml): ' + params.productName
 
-    // 4. Intentar primero el RPC oficial adjust_inventory
+    // 4. Intentar primero el RPC oficial adjust_inventory con userClient autenticado
     try {
-      const { error: rpcErr } = await admin.rpc('adjust_inventory', {
+      const { error: rpcErr } = await userClient.rpc('adjust_inventory', {
         p_product: params.productId,
         p_store: targetStoreId,
         p_delta: -1,
         p_reason: 'adjustment',
-        p_note: 'Apertura Frasco Madre Decants (' + params.bottleVolume + 'ml): ' + params.productName,
+        p_note: noteText,
       })
       if (!rpcErr) {
         discounted = true
       }
     } catch (e) {
-      console.warn('Aviso: adjust_inventory RPC falló, usando actualización directa:', e)
+      console.warn('Aviso: adjust_inventory RPC con userClient falló:', e)
+    }
+
+    // Fallback RPC con admin
+    if (!discounted) {
+      try {
+        const { error: rpcErr2 } = await admin.rpc('adjust_inventory', {
+          p_product: params.productId,
+          p_store: targetStoreId,
+          p_delta: -1,
+          p_reason: 'adjustment',
+          p_note: noteText,
+        })
+        if (!rpcErr2) {
+          discounted = true
+        }
+      } catch (e) {
+        console.warn('Aviso: adjust_inventory RPC con admin falló:', e)
+      }
     }
 
     // 5. Refuerzo / actualización directa en tabla inventory
-    const currentQty = Number(targetInvRow.quantity || 0)
-    const nextStock = Math.max(0, currentQty - 1)
+    if (!discounted) {
+      const currentQty = Number(targetInvRow.quantity || 0)
+      const nextStock = Math.max(0, currentQty - 1)
 
-    const { error: updErr } = await admin
-      .from('inventory')
-      .update({ quantity: nextStock })
-      .eq('id', targetInvRow.id)
+      let { error: updErr } = await userClient
+        .from('inventory')
+        .update({ quantity: nextStock })
+        .eq('id', targetInvRow.id)
 
-    if (!updErr) {
-      discounted = true
-      try {
-        await admin.from('inventory_movements').insert({
-          store_id: targetInvRow.store_id,
-          product_id: params.productId,
-          delta: -1,
-          reason: 'adjustment',
-          note: 'Apertura Frasco Madre Decants (' + params.bottleVolume + 'ml): ' + params.productName,
-        })
-      } catch {}
+      if (updErr) {
+        const adminUpd = await admin
+          .from('inventory')
+          .update({ quantity: nextStock })
+          .eq('id', targetInvRow.id)
+        updErr = adminUpd.error
+      }
+
+      if (!updErr) {
+        discounted = true
+        try {
+          await userClient.from('inventory_movements').insert({
+            store_id: targetStoreId || targetInvRow.store_id,
+            product_id: params.productId,
+            delta: -1,
+            reason: 'adjustment',
+            note: noteText,
+          })
+        } catch {
+          try {
+            await admin.from('inventory_movements').insert({
+              store_id: targetStoreId || targetInvRow.store_id,
+              product_id: params.productId,
+              delta: -1,
+              reason: 'adjustment',
+              note: noteText,
+            })
+          } catch {}
+        }
+      }
     }
 
     if (!discounted) {

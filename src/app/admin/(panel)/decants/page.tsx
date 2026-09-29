@@ -130,7 +130,7 @@ export default function DecantsPage() {
     const p10 = Number(price10ml) || 850
 
     try {
-      // Abrir frasco madre, descontar 1 unidad en servidor y registrar decants en el catálogo de Supabase
+      // 1. Abrir frasco madre, descontar 1 unidad en servidor y registrar decants en el catálogo
       const res = await saveMotherBottleAction({
         storeId: storeId || undefined,
         productId: product.id,
@@ -146,10 +146,29 @@ export default function DecantsPage() {
         throw new Error(res.error || 'No se pudo abrir el frasco de decants')
       }
 
+      // 2. Si el servidor no pudo aplicar el RPC (ej. fallback a anon sin service role),
+      // el cliente autenticado lo descuenta directamente usando adjust_inventory RPC
+      if (!res.discounted) {
+        try {
+          const effectiveStoreId = res.storeId || storeId
+          if (effectiveStoreId) {
+            await supabase.rpc('adjust_inventory', {
+              p_product: product.id,
+              p_store: effectiveStoreId,
+              p_delta: -1,
+              p_reason: 'adjustment',
+              p_note: `Apertura Frasco Matriz Decants (${bottleVolume}ml): ${product.name}`,
+            })
+          }
+        } catch (clientRpcErr) {
+          console.warn('Aviso: RPC cliente en apertura:', clientRpcErr)
+        }
+      }
+
       if (res.bottles) setBottles(res.bottles)
       setShowAddModal(false)
       setSelectedProductId('')
-      toast(res.message || `¡Frasco de ${product.name} abierto! Decants vinculados en tiempo real al catálogo.`)
+      toast(res.message || `¡Frasco de ${product.name} abierto! Se descontó 1 unidad de stock y los decants están listos en el catálogo.`)
       productsLoad.reload()
     } catch (err: any) {
       toast(err.message || 'Error al abrir frasco', 'err')
@@ -162,6 +181,7 @@ export default function DecantsPage() {
       let clientDeducted = false
       let usedStoreId = storeId
 
+      // Buscar existencia en la tienda actual o en cualquier tienda con stock > 0
       const { data: invRows } = await supabase
         .from('inventory')
         .select('id, store_id, quantity')
@@ -174,13 +194,27 @@ export default function DecantsPage() {
         return toast('Stock insuficiente: No hay unidades de "' + b.name + '" en inventario para descontar.', 'err')
       }
 
-      if (!window.confirm('¿Confirmas descontar 1 unidad física de "' + b.name + '" del inventario de la tienda?')) return
+      if (!window.confirm('¿Confirmas descontar 1 unidad física de "' + b.name + '" del inventario físico?')) return
 
       usedStoreId = invRows[0].store_id
-      const nextQty = Math.max(0, Number(invRows[0].quantity || 0) - 1)
-      await supabase.from('inventory').update({ quantity: nextQty }).eq('id', invRows[0].id)
-      clientDeducted = true
 
+      // 1. Descontar en cliente mediante RPC oficial adjust_inventory con permisos de usuario autenticado
+      try {
+        const { error: rpcErr } = await supabase.rpc('adjust_inventory', {
+          p_product: b.productId,
+          p_store: usedStoreId,
+          p_delta: -1,
+          p_reason: 'adjustment',
+          p_note: `Apertura Frasco Matriz Decants (${b.bottleVolumeMl}ml): ${b.name}`,
+        })
+        if (!rpcErr) {
+          clientDeducted = true
+        }
+      } catch (e) {
+        console.warn('adjust_inventory cliente fallo:', e)
+      }
+
+      // 2. Refuerzo en servidor (Server Action)
       const res = await openMotherBottleAction({
         storeId: usedStoreId || storeId,
         productId: b.productId,
@@ -191,8 +225,18 @@ export default function DecantsPage() {
         price10ml: b.price10ml,
       })
 
-      if (!res.success && !clientDeducted) throw new Error(res.error || 'No se pudo descontar')
-      toast(res.message || ('¡Se descontó 1 frasco de ' + b.name + ' del inventario!'))
+      // 3. Fallback directo si RPC no estuvo disponible
+      if (!clientDeducted && !res.discounted) {
+        const nextQty = Math.max(0, Number(invRows[0].quantity || 0) - 1)
+        const { error: updErr } = await supabase.from('inventory').update({ quantity: nextQty }).eq('id', invRows[0].id)
+        if (!updErr) clientDeducted = true
+      }
+
+      if (!clientDeducted && !res.success) {
+        throw new Error(res.error || 'No se pudo descontar del inventario')
+      }
+
+      toast('¡Se descontó 1 frasco de ' + b.name + ' del inventario con éxito!')
       productsLoad.reload()
     } catch (e: any) {
       toast(e.message || 'Error al descontar del inventario', 'err')
@@ -375,6 +419,8 @@ export default function DecantsPage() {
             {bottles.map((b) => {
               const pctRemaining = (b.remainingMl / b.bottleVolumeMl) * 100
               const isLow = b.remainingMl <= 20
+              const parentProd = products.find((x) => x.id === b.productId)
+              const parentStock = parentProd ? (parentProd.stock ?? parentProd.globalStock ?? 0) : null
 
               return (
                 <div
@@ -390,19 +436,29 @@ export default function DecantsPage() {
                         <h3 className="font-display text-base font-bold text-sand-50">{b.name}</h3>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleDiscountExistingBottle(b)}
-                          className="flex items-center gap-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/25 text-emerald-400 px-2 py-1 text-[10px] font-mono transition border border-emerald-500/20"
-                          title="Descontar 1 unidad física del inventario de la tienda si aún no se ha descontado"
-                        >
-                          <PackageMinus size={12} />
-                          <span>-1 stock</span>
-                        </button>
+                        {parentStock !== null && parentStock > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => handleDiscountExistingBottle(b)}
+                            className="flex items-center gap-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 px-2.5 py-1 text-[11px] font-mono font-bold transition border border-amber-500/40 shadow-sm cursor-pointer"
+                            title={`Descontar 1 frasco de ${b.name} (${parentStock} uds restantes en catálogo/stock)`}
+                          >
+                            <PackageMinus size={13} className="text-amber-400" />
+                            <span>-1 stock ({parentStock} disponible{parentStock > 1 ? 's' : ''})</span>
+                          </button>
+                        ) : (
+                          <span
+                            className="flex items-center gap-1 rounded-lg bg-white/[0.04] text-sand-200/60 px-2 py-0.5 text-[10px] font-mono border border-white/5"
+                            title="Frasco descontado del inventario de la tienda (0 uds disponibles)"
+                          >
+                            <CheckCircle2 size={12} className="text-emerald-400" />
+                            <span>Descontado</span>
+                          </span>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleDeleteBottle(b.id, b.name)}
-                          className="text-sand-200/30 hover:text-rose-400 transition p-1"
+                          className="text-sand-200/30 hover:text-rose-400 transition p-1 cursor-pointer"
                           title="Retirar frasco"
                         >
                           <Trash2 size={14} />
