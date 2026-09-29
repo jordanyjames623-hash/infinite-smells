@@ -99,8 +99,8 @@ export default function ConfiguracionPage() {
             <Field label="Nombre del negocio">
               <input className="field" value={name} onChange={(e) => setName(e.target.value)} />
             </Field>
-            <Field label="WhatsApp que recibe los pedidos" hint="Con código de país, solo dígitos. Si escribes 10 dígitos se agrega el +1 (RD). Ej: 18095551234">
-              <input className="field" inputMode="tel" value={wa} onChange={(e) => setWa(e.target.value)} placeholder="18095551234" />
+            <Field label="WhatsApp que recibe los pedidos" hint="Con código de país, solo dígitos. Si escribes 10 dígitos se agrega el +1 (RD). Ej: 18092498196">
+              <input className="field" inputMode="tel" value={wa} onChange={(e) => setWa(e.target.value)} placeholder="18092498196" />
             </Field>
             {/* SECCIÓN DE TARIFAS DE ENVÍO */}
             <div className="space-y-4 pt-3 border-t border-white/10">

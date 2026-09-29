@@ -19,7 +19,7 @@ export function PlanUpgradeModal({
     const msg = encodeURIComponent(
       `Hola Jordany, deseo mejorar el plan en Infinite Platform para mi negocio "${companyName}". Me interesa subir a Plan Pro o Enterprise para ampliar catálogo y módulos.`
     )
-    window.open(`https://wa.me/18095551234?text=${msg}`, '_blank')
+    window.open(`https://wa.me/18092498196?text=${msg}`, '_blank')
   }
 
   return (

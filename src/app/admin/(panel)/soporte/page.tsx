@@ -45,7 +45,7 @@ export default function SoporteGeneralPage() {
         `🗓️ Fecha: ${new Date().toLocaleDateString('es-DO')}\n\n` +
         `Detalle de mi consulta: `,
     )
-    window.open(`https://wa.me/18095551234?text=${text}`, '_blank')
+    window.open(`https://wa.me/18092498196?text=${text}`, '_blank')
   }
 
   const handleSendTicket = (e: React.FormEvent) => {
@@ -53,8 +53,33 @@ export default function SoporteGeneralPage() {
     if (!subject.trim() || !message.trim()) {
       return toast('Por favor completa el asunto y la descripción', 'err')
     }
+
+    const priorityLabel = priority === 'urgente' ? '🔴 Urgente' : priority === 'alta' ? '🟠 Alta' : '🟢 Normal'
+    const categoryLabel =
+      category === 'pos'
+        ? 'Punto de Venta / Caja'
+        : category === 'inventario'
+          ? 'Inventario / Decants'
+          : category === 'pedidos'
+            ? 'Catálogo Web / Pedidos'
+            : category === 'contabilidad'
+              ? 'Contabilidad / Finanzas'
+              : 'Otra consulta'
+
+    const ticketMsg =
+      `🚨 *Nuevo Ticket de Soporte Técnico - Infinite Platform*\n\n` +
+      `📌 *Asunto:* ${subject.trim()}\n` +
+      `🏷️ *Área:* ${categoryLabel}\n` +
+      `⚡ *Prioridad:* ${priorityLabel}\n` +
+      `🏢 *Negocio:* ${company?.name || 'Infinite Smells'}\n` +
+      `📍 *Sucursal:* ${currentStore}\n` +
+      `👤 *Reportado por:* ${profile?.full_name || profile?.email || 'Administrador'}\n` +
+      `🗓️ *Fecha:* ${new Date().toLocaleDateString('es-DO')}\n\n` +
+      `📝 *Descripción del problema:*\n${message.trim()}`
+
+    window.open(`https://wa.me/18092498196?text=${encodeURIComponent(ticketMsg)}`, '_blank')
     setTicketSent(true)
-    toast('Ticket enviado al equipo de soporte. Te responderemos en breve.')
+    toast('Reporte enviado a WhatsApp de Soporte (+1 809-249-8196)')
     setTimeout(() => {
       setSubject('')
       setMessage('')
@@ -103,7 +128,7 @@ export default function SoporteGeneralPage() {
           className="flex items-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2.5 text-xs shadow-lift transition active:scale-95 shrink-0"
         >
           <PhoneCall size={15} />
-          <span>Soporte por WhatsApp</span>
+          <span>Soporte por WhatsApp (809-249-8196)</span>
         </button>
       </div>
 
