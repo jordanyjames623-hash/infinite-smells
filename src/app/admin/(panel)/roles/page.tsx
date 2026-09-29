@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, LiquidCard, Loading, Modal, PageTitle, td, th } from '@/components/admin/ui'
 import { rows, useLoad } from '@/components/admin/hooks'
@@ -43,9 +43,13 @@ const MODULES = [
   { key: 'support', label: 'Soporte General' },
 ]
 
+type RoleWithPermissions = CustomRole & { permissions: RolePermission[] }
+
 export default function RolesPage() {
   const { supabase, companyId, isOwner, toast } = useAdmin()
-  const [selectedRole, setSelectedRole] = useState<CustomRole | null>(null)
+  const [selectedRoleId, setSelectedRoleId] = useState<string | null>(null)
+  const [editingRole, setEditingRole] = useState<CustomRole | null>(null)
+  const [localRoles, setLocalRoles] = useState<RoleWithPermissions[]>([])
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [roleName, setRoleName] = useState('')
   const [roleDesc, setRoleDesc] = useState('')
@@ -55,7 +59,7 @@ export default function RolesPage() {
   const data = useLoad(async () => {
     const res = await fetchRolesDataAction(companyId)
     if (res.success && res.roles) {
-      return res.roles as (CustomRole & { permissions: RolePermission[] })[]
+      return res.roles as RoleWithPermissions[]
     }
 
     const rList = await rows<CustomRole>(
@@ -74,11 +78,21 @@ export default function RolesPage() {
       permissions: permList.filter((p) => p.role_id === r.id),
     }))
 
-    return fullRoles
+    return fullRoles as RoleWithPermissions[]
   }, [companyId])
 
-  const roles = data.data ?? []
-  const activeRole = selectedRole ?? roles[0]
+  // Sincronizar roles locales cuando los datos del servidor cambian
+  useEffect(() => {
+    if (data.data) {
+      setLocalRoles(data.data)
+    }
+  }, [data.data])
+
+  const activeRole = useMemo(() => {
+    if (localRoles.length === 0) return null
+    if (!selectedRoleId) return localRoles[0]
+    return localRoles.find((r) => r.id === selectedRoleId) ?? localRoles[0]
+  }, [localRoles, selectedRoleId])
 
   async function handleSaveRole(e: React.FormEvent) {
     e.preventDefault()
@@ -86,7 +100,7 @@ export default function RolesPage() {
 
     try {
       const res = await saveRoleAction({
-        roleId: selectedRole ? selectedRole.id : null,
+        roleId: editingRole ? editingRole.id : null,
         companyId,
         name: roleName.trim(),
         description: roleDesc.trim() || null,
@@ -96,64 +110,199 @@ export default function RolesPage() {
         return toast(res.error || 'Error al guardar el rol', 'err')
       }
 
-      toast(selectedRole ? 'Rol actualizado con éxito' : 'Nuevo rol creado con éxito')
+      toast(editingRole ? 'Rol actualizado con éxito' : 'Nuevo rol creado con éxito')
       setIsModalOpen(false)
       setRoleName('')
       setRoleDesc('')
-      if (res.role) setSelectedRole(res.role as CustomRole)
+      if (res.role) setSelectedRoleId(res.role.id)
       data.reload()
     } catch (err: any) {
       toast(err?.message || 'Error al guardar el rol', 'err')
     }
   }
 
+  // Actualización optimista instantánea (0ms lag): el botón cambia a verde inmediatamente
   async function togglePermission(
     roleId: string,
     moduleKey: string,
     actionKey: 'can_view' | 'can_create' | 'can_edit' | 'can_delete' | 'can_approve' | 'can_export',
     currentVal: boolean,
   ) {
+    const newVal = !currentVal
+
+    // 1. Actualizar estado local inmediatamente sin esperar la red
+    setLocalRoles((prev) =>
+      prev.map((r) => {
+        if (r.id !== roleId) return r
+        const existing = r.permissions ?? []
+        const idx = existing.findIndex((p) => p.module === moduleKey)
+        let updated: RolePermission[]
+        if (idx >= 0) {
+          updated = existing.map((p, i) => (i === idx ? { ...p, [actionKey]: newVal } : p))
+        } else {
+          updated = [
+            ...existing,
+            {
+              id: `temp-${Date.now()}`,
+              role_id: roleId,
+              module: moduleKey,
+              can_view: actionKey === 'can_view' ? newVal : true,
+              can_create: actionKey === 'can_create' ? newVal : false,
+              can_edit: actionKey === 'can_edit' ? newVal : false,
+              can_delete: actionKey === 'can_delete' ? newVal : false,
+              can_approve: actionKey === 'can_approve' ? newVal : false,
+              can_export: actionKey === 'can_export' ? newVal : false,
+            } as RolePermission,
+          ]
+        }
+        return { ...r, permissions: updated }
+      }),
+    )
+
+    // 2. Persistir en Supabase en segundo plano
     try {
       const res = await togglePermissionAction({
         roleId,
         moduleKey,
         actionKey,
-        newValue: !currentVal,
+        newValue: newVal,
       })
       if (!res.success) {
+        // Si la base de datos rechaza la operación, revertir
+        setLocalRoles((prev) =>
+          prev.map((r) => {
+            if (r.id !== roleId) return r
+            const existing = r.permissions ?? []
+            const idx = existing.findIndex((p) => p.module === moduleKey)
+            if (idx >= 0) {
+              const reverted = existing.map((p, i) => (i === idx ? { ...p, [actionKey]: currentVal } : p))
+              return { ...r, permissions: reverted }
+            }
+            return r
+          }),
+        )
         return toast(res.error || 'Error al actualizar permiso', 'err')
       }
-      toast('Permiso actualizado')
-      data.reload()
     } catch (e: any) {
+      // Revertir en caso de excepción
+      setLocalRoles((prev) =>
+        prev.map((r) => {
+          if (r.id !== roleId) return r
+          const existing = r.permissions ?? []
+          const idx = existing.findIndex((p) => p.module === moduleKey)
+          if (idx >= 0) {
+            const reverted = existing.map((p, i) => (i === idx ? { ...p, [actionKey]: currentVal } : p))
+            return { ...r, permissions: reverted }
+          }
+          return r
+        }),
+      )
       toast(e?.message || 'Error al actualizar permiso', 'err')
     }
   }
 
+  // Actualización optimista instantánea para banderas sensibles
   async function toggleSensitivePermission(
     roleId: string,
     flag: 'view_cost' | 'view_profit' | 'view_cash' | 'view_other_employees',
     currentVal: boolean,
   ) {
+    const newVal = !currentVal
+    const targetModule = flag === 'view_cash' ? 'cash' : 'financials'
+
+    // 1. Cambio visual instantáneo
+    setLocalRoles((prev) =>
+      prev.map((r) => {
+        if (r.id !== roleId) return r
+        const existing = r.permissions ?? []
+        const idx = existing.findIndex((p) => p.module === targetModule)
+        let updated: RolePermission[]
+        if (idx >= 0) {
+          updated = existing.map((p, i) => (i === idx ? { ...p, [flag]: newVal } : p))
+        } else {
+          updated = [
+            ...existing,
+            {
+              id: `temp-${Date.now()}`,
+              role_id: roleId,
+              module: targetModule,
+              can_view: true,
+              can_create: false,
+              can_edit: false,
+              can_delete: false,
+              can_approve: false,
+              can_export: false,
+              [flag]: newVal,
+            } as any,
+          ]
+        }
+        return { ...r, permissions: updated }
+      }),
+    )
+
+    // 2. Persistir en Supabase
     try {
       const res = await toggleSensitivePermissionAction({
         roleId,
         flag,
-        newValue: !currentVal,
+        newValue: newVal,
       })
       if (!res.success) {
+        // Revertir
+        setLocalRoles((prev) =>
+          prev.map((r) => {
+            if (r.id !== roleId) return r
+            const existing = r.permissions ?? []
+            const idx = existing.findIndex((p) => p.module === targetModule)
+            if (idx >= 0) {
+              const reverted = existing.map((p, i) => (i === idx ? { ...p, [flag]: currentVal } : p))
+              return { ...r, permissions: reverted }
+            }
+            return r
+          }),
+        )
         return toast(res.error || 'Error al actualizar restricción', 'err')
       }
-      toast('Restricción sensible actualizada')
-      data.reload()
     } catch (e: any) {
+      setLocalRoles((prev) =>
+        prev.map((r) => {
+          if (r.id !== roleId) return r
+          const existing = r.permissions ?? []
+          const idx = existing.findIndex((p) => p.module === targetModule)
+          if (idx >= 0) {
+            const reverted = existing.map((p, i) => (i === idx ? { ...p, [flag]: currentVal } : p))
+            return { ...r, permissions: reverted }
+          }
+          return r
+        }),
+      )
       toast(e?.message || 'Error al actualizar restricción', 'err')
     }
   }
 
+  // Acciones masivas optimistas
   async function handleBulkPermissions(mode: 'view_only' | 'all' | 'none') {
     if (!activeRole) return
     setIsBulkBusy(true)
+
+    const backupPerms = activeRole.permissions
+
+    // 1. Actualizar inmediatamente todos los módulos en pantalla
+    const updatedPerms = MODULES.map((m) => ({
+      role_id: activeRole.id,
+      module: m.key,
+      can_view: mode === 'all' || mode === 'view_only',
+      can_create: mode === 'all',
+      can_edit: mode === 'all',
+      can_delete: mode === 'all',
+      can_approve: mode === 'all',
+      can_export: mode === 'all',
+    })) as RolePermission[]
+
+    setLocalRoles((prev) =>
+      prev.map((r) => (r.id === activeRole.id ? { ...r, permissions: updatedPerms } : r)),
+    )
+
     try {
       const res = await bulkUpdateRolePermissionsAction({
         roleId: activeRole.id,
@@ -167,8 +316,10 @@ export default function RolesPage() {
             ? 'Permisos ajustados a Solo Lectura'
             : 'Todos los permisos bloqueados',
       )
-      data.reload()
     } catch (err: any) {
+      setLocalRoles((prev) =>
+        prev.map((r) => (r.id === activeRole.id ? { ...r, permissions: backupPerms } : r)),
+      )
       toast(err?.message || 'Error en acción masiva', 'err')
     } finally {
       setIsBulkBusy(false)
@@ -179,18 +330,25 @@ export default function RolesPage() {
     if (role.is_system) return toast('Los roles del sistema no pueden eliminarse', 'err')
     if (!confirm(`¿Deseas eliminar el rol "${role.name}"? Los usuarios asociados perderán estos permisos.`)) return
 
+    setLocalRoles((prev) => prev.filter((r) => r.id !== role.id))
+    if (selectedRoleId === role.id) setSelectedRoleId(null)
+
     try {
       const res = await deleteRoleAction(role.id)
       if (!res.success) {
-        return toast(res.error || 'Error al eliminar rol', 'err')
+        toast(res.error || 'Error al eliminar rol', 'err')
+        data.reload()
+        return
       }
       toast('Rol eliminado')
-      setSelectedRole(null)
       data.reload()
     } catch (e: any) {
       toast(e?.message || 'Error al eliminar rol', 'err')
+      data.reload()
     }
   }
+
+  const isInitialLoading = data.loading && localRoles.length === 0
 
   return (
     <div className="space-y-8 animate-fade-in pb-16">
@@ -202,7 +360,7 @@ export default function RolesPage() {
             <button
               type="button"
               onClick={() => {
-                setSelectedRole(null)
+                setEditingRole(null)
                 setRoleName('')
                 setRoleDesc('')
                 setIsModalOpen(true)
@@ -215,19 +373,19 @@ export default function RolesPage() {
         }
       />
 
-      {data.loading && !data.data ? (
+      {isInitialLoading ? (
         <Loading error={data.error} />
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[320px_1fr]">
           {/* Listado de Roles */}
           <div className="space-y-3">
             <p className="px-2 text-xs font-bold uppercase tracking-wider text-sand-200/40">Roles disponibles</p>
-            {roles.map((r) => {
+            {localRoles.map((r) => {
               const isSelected = activeRole?.id === r.id
               return (
                 <div
                   key={r.id}
-                  onClick={() => setSelectedRole(r)}
+                  onClick={() => setSelectedRoleId(r.id)}
                   className={`cursor-pointer rounded-2xl border p-4 transition-all duration-200 backdrop-blur-xl ${
                     isSelected
                       ? 'border-emerald-500/40 bg-emerald-950/30 shadow-lift'
@@ -274,7 +432,7 @@ export default function RolesPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        setSelectedRole(activeRole)
+                        setEditingRole(activeRole)
                         setRoleName(activeRole.name)
                         setRoleDesc(activeRole.description || '')
                         setIsModalOpen(true)
@@ -329,14 +487,14 @@ export default function RolesPage() {
                         type="button"
                         disabled={activeRole.is_system && activeRole.name.includes('Dueño')}
                         onClick={() => toggleSensitivePermission(activeRole.id, sens.key as any, isAllowed)}
-                        className={`flex items-center justify-between rounded-xl border p-3 transition cursor-pointer ${
+                        className={`flex items-center justify-between rounded-xl border p-3 transition-colors duration-150 cursor-pointer ${
                           isAllowed
-                            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200 font-medium'
+                            ? 'border-emerald-500/40 bg-emerald-500/20 text-emerald-200 font-semibold shadow-sm'
                             : 'border-white/[0.08] bg-black/20 text-sand-200/40 hover:border-white/15'
                         }`}
                       >
                         <span className="truncate pr-2">{sens.label}</span>
-                        {isAllowed ? <Check size={14} /> : <X size={14} />}
+                        {isAllowed ? <Check size={14} className="text-emerald-400 stroke-[2.5]" /> : <X size={14} />}
                       </button>
                     )
                   })}
@@ -410,14 +568,14 @@ export default function RolesPage() {
                                     type="button"
                                     disabled={disabled}
                                     onClick={() => togglePermission(activeRole.id, m.key, act, checked)}
-                                    className={`inline-grid h-7 w-7 place-items-center rounded-lg border transition cursor-pointer ${
+                                    className={`inline-grid h-7 w-7 place-items-center rounded-lg border transition-colors duration-150 cursor-pointer ${
                                       checked
-                                        ? 'border-emerald-500/40 bg-emerald-500/20 text-emerald-300'
+                                        ? 'border-emerald-500/40 bg-emerald-500/20 text-emerald-300 shadow-sm'
                                         : 'border-white/[0.08] bg-black/20 text-sand-200/20 hover:border-white/20'
                                     } disabled:opacity-40`}
                                     title={`Clic para ${checked ? 'quitar' : 'otorgar'} permiso`}
                                   >
-                                    {checked ? <Check size={13} /> : <X size={13} />}
+                                    {checked ? <Check size={13} className="text-emerald-300 stroke-[2.5]" /> : <X size={13} />}
                                   </button>
                                 </td>
                               )
@@ -437,7 +595,7 @@ export default function RolesPage() {
       {/* Modal Crear / Editar Rol */}
       {isModalOpen && (
         <Modal
-          title={selectedRole ? `Editar Rol · ${selectedRole.name}` : 'Nuevo Rol Personalizado'}
+          title={editingRole ? `Editar Rol · ${editingRole.name}` : 'Nuevo Rol Personalizado'}
           onClose={() => setIsModalOpen(false)}
           footer={
             <div className="flex items-center justify-center gap-3 w-full">
@@ -480,7 +638,7 @@ export default function RolesPage() {
               />
             </Field>
 
-            {selectedRole?.is_system && (
+            {editingRole?.is_system && (
               <p className="text-[11px] text-sand-200/60 bg-white/5 p-3 rounded-xl border border-white/10">
                 💡 Estás actualizando este rol en tu empresa. Los permisos que ajustes en la matriz aplicarán a todos los empleados asignados a este puesto.
               </p>
