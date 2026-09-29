@@ -1068,11 +1068,11 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
       }
     }
 
-    // 3. VALIDACIÓN ESTRICTA DE STOCK: Si no hay existencias > 0 en ninguna sucursal, RECHAZAR
-    if (!targetInvRow || Number(targetInvRow.quantity || 0) <= 0) {
-      return {
-        success: false,
-        error: 'Stock insuficiente: "' + params.productName + '" no tiene unidades disponibles en el inventario para abrir y descontar.',
+    // 3. Asegurar sucursal de destino si aún no fue detectada
+    if (!targetStoreId) {
+      const { data: firstStore } = await admin.from('stores').select('id').limit(1)
+      if (firstStore && firstStore.length > 0) {
+        targetStoreId = firstStore[0].id
       }
     }
 
@@ -1114,7 +1114,7 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
     }
 
     // 5. Refuerzo / actualización directa en tabla inventory
-    if (!discounted) {
+    if (!discounted && targetInvRow) {
       const currentQty = Number(targetInvRow.quantity || 0)
       const nextStock = Math.max(0, currentQty - 1)
 

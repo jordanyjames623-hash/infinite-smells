@@ -34,7 +34,7 @@ import {
 } from '@/actions/decants'
 
 export default function DecantsPage() {
-  const { supabase, storeId, toast } = useAdmin()
+  const { supabase, storeId, stores, toast } = useAdmin()
 
   // Frascos madre persistidos en Supabase (compartidos en tiempo real con el catálogo público)
   const [bottles, setBottles] = useState<MotherBottle[]>([])
@@ -146,20 +146,17 @@ export default function DecantsPage() {
         throw new Error(res.error || 'No se pudo abrir el frasco de decants')
       }
 
-      // 2. Si el servidor no pudo aplicar el RPC (ej. fallback a anon sin service role),
-      // el cliente autenticado lo descuenta directamente usando adjust_inventory RPC
-      if (!res.discounted) {
+      // 2. Descontar 1 unidad física del inventario mediante RPC del cliente autenticado
+      const effectiveStoreId = res.storeId || storeId || (stores && stores.length > 0 ? stores[0].id : '')
+      if (effectiveStoreId) {
         try {
-          const effectiveStoreId = res.storeId || storeId
-          if (effectiveStoreId) {
-            await supabase.rpc('adjust_inventory', {
-              p_product: product.id,
-              p_store: effectiveStoreId,
-              p_delta: -1,
-              p_reason: 'adjustment',
-              p_note: `Apertura Frasco Matriz Decants (${bottleVolume}ml): ${product.name}`,
-            })
-          }
+          await supabase.rpc('adjust_inventory', {
+            p_product: product.id,
+            p_store: effectiveStoreId,
+            p_delta: -1,
+            p_reason: 'adjustment',
+            p_note: `Apertura Frasco Matriz Decants (${bottleVolume}ml): ${product.name}`,
+          })
         } catch (clientRpcErr) {
           console.warn('Aviso: RPC cliente en apertura:', clientRpcErr)
         }
@@ -182,22 +179,72 @@ export default function DecantsPage() {
         return
       }
 
-      // Descontar en servidor mediante Server Action oficial con permisos de administrador
-      const res = await openMotherBottleAction({
-        storeId: storeId || undefined,
-        productId: b.productId,
-        productName: b.name,
-        bottleVolume: b.bottleVolumeMl,
-        cost: b.bottleCost,
-        price5ml: b.price5ml,
-        price10ml: b.price10ml,
-      })
+      let discounted = false
+      const targetStore = storeId || (stores && stores.length > 0 ? stores[0].id : '')
 
-      if (!res.success) {
-        throw new Error(res.error || 'No se pudo descontar del inventario')
+      // 1. Ejecutar RPC adjust_inventory directamente con el cliente autenticado (permisos Admin Super)
+      if (targetStore) {
+        try {
+          const { error: rpcErr } = await supabase.rpc('adjust_inventory', {
+            p_product: b.productId,
+            p_store: targetStore,
+            p_delta: -1,
+            p_reason: 'adjustment',
+            p_note: `Apertura Frasco Matriz Decants (${b.bottleVolumeMl}ml): ${b.name}`,
+          })
+          if (!rpcErr) {
+            discounted = true
+          } else {
+            console.warn('adjust_inventory cliente error:', rpcErr)
+          }
+        } catch (clientErr) {
+          console.warn('Aviso: RPC en cliente falló:', clientErr)
+        }
       }
 
-      toast(res.message || `¡Se descontó 1 frasco de "${b.name}" del inventario con éxito!`)
+      // Si targetStore no tenía o falló, probar con las demás tiendas activas
+      if (!discounted && stores && stores.length > 0) {
+        for (const st of stores) {
+          if (st.id === targetStore) continue
+          try {
+            const { error: rpcErr2 } = await supabase.rpc('adjust_inventory', {
+              p_product: b.productId,
+              p_store: st.id,
+              p_delta: -1,
+              p_reason: 'adjustment',
+              p_note: `Apertura Frasco Matriz Decants (${b.bottleVolumeMl}ml): ${b.name}`,
+            })
+            if (!rpcErr2) {
+              discounted = true
+              break
+            }
+          } catch {}
+        }
+      }
+
+      // 2. Refuerzo mediante Server Action si el cliente no lo aplicó
+      if (!discounted) {
+        const res = await openMotherBottleAction({
+          storeId: targetStore || undefined,
+          productId: b.productId,
+          productName: b.name,
+          bottleVolume: b.bottleVolumeMl,
+          cost: b.bottleCost,
+          price5ml: b.price5ml,
+          price10ml: b.price10ml,
+        })
+        if (res.success || res.discounted) {
+          discounted = true
+        } else if (res.error) {
+          throw new Error(res.error)
+        }
+      }
+
+      if (!discounted) {
+        throw new Error(`No se pudo descontar la unidad de "${b.name}" del inventario.`)
+      }
+
+      toast(`¡Se descontó 1 frasco de "${b.name}" del inventario físico con éxito!`)
       productsLoad.reload()
       reloadBottles()
     } catch (e: any) {
