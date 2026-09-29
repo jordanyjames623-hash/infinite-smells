@@ -141,29 +141,43 @@ export default function PedidosPage() {
         <div className="card overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-black/5">
-                <th className={th}>#</th>
-                <th className={th}>Cliente</th>
-                <th className={th}>Origen</th>
-                <th className={th}>Fecha</th>
-                <th className={th}>Estado</th>
-                <th className={`${th} text-right`}>Total</th>
+              <tr className="border-b border-white/10 bg-white/[0.02]">
+                <th className={`${th} text-center w-20`}>#</th>
+                <th className={`${th} text-left`}>Cliente</th>
+                <th className={`${th} text-center w-36`}>Origen</th>
+                <th className={`${th} text-center whitespace-nowrap px-4`}>Fecha</th>
+                <th className={`${th} text-center w-32`}>Estado</th>
+                <th className={`${th} text-right w-36`}>Total</th>
               </tr>
             </thead>
             <tbody>
               {list.map((o) => (
-                <tr key={o.id} onClick={() => openOrder(o)} className="cursor-pointer border-b border-white/[0.05] last:border-0 hover:bg-white/[0.02] transition">
-                  <td className={`${td} font-medium`}>#{o.order_number}</td>
-                  <td className={td}>
-                    {o.customer_name}
-                    {o.code_used && <span className="ml-2 text-xs text-army-700">({o.code_used})</span>}
+                <tr key={o.id} onClick={() => openOrder(o)} className="cursor-pointer border-b border-white/5 last:border-0 hover:bg-white/[0.02] transition">
+                  <td className={`${td} text-center`}>
+                    <span className="font-mono text-xs font-semibold text-sand-100 bg-white/[0.04] px-2 py-0.5 rounded-lg border border-white/5 inline-block">
+                      #{o.order_number}
+                    </span>
                   </td>
-                  <td className={td}>{o.source === 'catalog' ? 'Catálogo' : `POS · ${storeName(o.store_id)}`}</td>
-                  <td className={`${td} text-black/50`}>{fmtDate(o.created_at)}</td>
                   <td className={td}>
-                    <Badge tone={statusTone(o.status)}>{STATUS_LABEL[o.status]}</Badge>
+                    <span className="font-semibold text-sand-50">{o.customer_name}</span>
+                    {o.code_used && <span className="ml-2 text-xs text-emerald-400 font-mono">({o.code_used})</span>}
                   </td>
-                  <td className={`${td} text-right tabular-nums`}>{money(o.total)}</td>
+                  <td className={`${td} text-center`}>
+                    <span className="inline-flex items-center justify-center rounded-full bg-white/[0.04] border border-white/10 px-2.5 py-0.5 text-[11px] font-medium text-sand-100">
+                      {o.source === 'catalog' ? 'Catálogo' : `POS · ${storeName(o.store_id)}`}
+                    </span>
+                  </td>
+                  <td className={`${td} text-center text-xs text-sand-200/70 font-mono whitespace-nowrap`}>
+                    {fmtDate(o.created_at)}
+                  </td>
+                  <td className={`${td} text-center`}>
+                    <div className="flex justify-center">
+                      <Badge tone={statusTone(o.status)}>{STATUS_LABEL[o.status]}</Badge>
+                    </div>
+                  </td>
+                  <td className={`${td} text-right tabular-nums font-mono font-bold text-emerald-400 text-sm`}>
+                    {money(o.total)}
+                  </td>
                 </tr>
               ))}
               {list.length === 0 && (

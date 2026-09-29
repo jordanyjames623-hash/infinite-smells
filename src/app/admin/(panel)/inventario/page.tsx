@@ -225,33 +225,39 @@ export default function InventarioPage() {
         <div className="card overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-black/5">
-                <th className={th}>Producto</th>
-                <th className={`${th} text-right`}>Existencia</th>
-                {isManager && <th className={`${th} text-right`}>Costo total</th>}
-                {isManager && <th className={th} />}
+              <tr className="border-b border-white/10 bg-white/[0.02]">
+                <th className={`${th} text-left`}>Producto</th>
+                <th className={`${th} text-center w-36`}>Existencia</th>
+                {isManager && <th className={`${th} text-center w-40`}>Costo Total</th>}
+                {isManager && <th className={`${th} text-center w-44`}>Acciones</th>}
               </tr>
             </thead>
             <tbody>
               {list.map((p) => {
                 const n = stock.get(p.id) ?? 0
                 return (
-                  <tr key={p.id} className="border-b border-black/5 last:border-0">
+                  <tr key={p.id} className="border-b border-white/5 last:border-0 hover:bg-white/[0.02] transition">
                     <td className={td}>
-                      <p className="font-medium">{p.name}</p>
-                      <p className="text-xs text-black/45">{p.sku}</p>
+                      <p className="font-medium text-sand-50">{p.name}</p>
+                      <p className="text-xs text-sand-200/50 font-mono mt-0.5">{p.sku}</p>
                     </td>
-                    <td className={`${td} text-right`}>
-                      <Badge tone={n === 0 ? 'red' : n <= 3 ? 'amber' : 'green'}>{n}</Badge>
+                    <td className={`${td} text-center`}>
+                      <div className="flex justify-center">
+                        <Badge tone={n === 0 ? 'red' : n <= 3 ? 'amber' : 'green'}>{n === 0 ? 'Agotado (0)' : `${n} uds`}</Badge>
+                      </div>
                     </td>
-                    {isManager && <td className={`${td} text-right tabular-nums text-black/55`}>{cost.has(p.id) ? money(n * (cost.get(p.id) ?? 0)) : '—'}</td>}
                     {isManager && (
-                      <td className={`${td} text-right`}>
-                        <div className="flex justify-end gap-2">
-                          <button type="button" className="btn-primary btn-sm" onClick={() => setDlg({ product: p, mode: 'restock' })}>
+                      <td className={`${td} text-center tabular-nums font-mono text-sand-100 text-xs`}>
+                        {cost.has(p.id) ? money(n * (cost.get(p.id) ?? 0)) : '—'}
+                      </td>
+                    )}
+                    {isManager && (
+                      <td className={`${td} text-center`}>
+                        <div className="flex justify-center items-center gap-2">
+                          <button type="button" className="btn-primary btn-sm !py-1 text-xs" onClick={() => setDlg({ product: p, mode: 'restock' })}>
                             Reponer
                           </button>
-                          <button type="button" className="btn-ghost btn-sm" onClick={() => setDlg({ product: p, mode: 'adjustment' })}>
+                          <button type="button" className="btn-ghost btn-sm !py-1 text-xs" onClick={() => setDlg({ product: p, mode: 'adjustment' })}>
                             Ajustar
                           </button>
                         </div>
@@ -278,27 +284,31 @@ export default function InventarioPage() {
           <div className="card overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-white/10">
-                  <th className={th}>Fecha</th>
-                  <th className={th}>Producto</th>
-                  <th className={th}>Tipo</th>
-                  <th className={th}>Nota</th>
-                  <th className={`${th} text-right`}>Cambio</th>
+                <tr className="border-b border-white/10 bg-white/[0.02]">
+                  <th className={`${th} text-center w-40 whitespace-nowrap`}>Fecha</th>
+                  <th className={`${th} text-left`}>Producto</th>
+                  <th className={`${th} text-center w-36`}>Tipo</th>
+                  <th className={`${th} text-left`}>Nota</th>
+                  <th className={`${th} text-center w-28`}>Cambio</th>
                 </tr>
               </thead>
               <tbody>
                 {data.data?.moves.map((m) => (
                   <tr key={m.id} className="border-b border-white/5 last:border-0 hover:bg-white/[0.02]">
-                    <td className={`${td} text-sand-200/70 font-mono text-xs`}>{fmtDate(m.created_at)}</td>
+                    <td className={`${td} text-center text-sand-200/70 font-mono text-xs whitespace-nowrap`}>{fmtDate(m.created_at)}</td>
                     <td className={`${td} font-medium text-sand-50`}>{m.product_id ? names.get(m.product_id) ?? '—' : '—'}</td>
-                    <td className={td}>
-                      <Badge tone={m.reason === 'sale' ? 'amber' : m.reason === 'restock' ? 'green' : 'blue'}>
-                        {REASON[m.reason] ?? m.reason}
-                      </Badge>
+                    <td className={`${td} text-center`}>
+                      <div className="flex justify-center">
+                        <Badge tone={m.reason === 'sale' ? 'amber' : m.reason === 'restock' ? 'green' : 'blue'}>
+                          {REASON[m.reason] ?? m.reason}
+                        </Badge>
+                      </div>
                     </td>
-                    <td className={`${td} text-sand-200/70`}>{m.note ?? '—'}</td>
-                    <td className={`${td} text-right tabular-nums font-bold ${m.delta < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
-                      {m.delta > 0 ? `+${m.delta}` : m.delta}
+                    <td className={`${td} text-sand-200/70 text-xs`}>{m.note ?? '—'}</td>
+                    <td className={`${td} text-center`}>
+                      <span className={`inline-block font-mono font-bold px-2 py-0.5 rounded-lg border text-xs tabular-nums ${m.delta < 0 ? 'text-rose-400 bg-rose-500/10 border-rose-500/20' : 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'}`}>
+                        {m.delta > 0 ? `+${m.delta}` : m.delta}
+                      </span>
                     </td>
                   </tr>
                 ))}

@@ -664,13 +664,13 @@ export default function CotizacionesPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-white/10 bg-white/[0.02]">
-                <th className={th}># Cotización</th>
-                <th className={th}>Cliente</th>
-                <th className={th}>Teléfono</th>
-                <th className={th}>Fecha Emisión</th>
-                <th className={th}>Validez</th>
-                <th className={`${th} text-right`}>Total</th>
-                <th className={`${th} text-center`}>Acciones</th>
+                <th className={`${th} text-center w-28`}># Cotización</th>
+                <th className={`${th} text-left`}>Cliente</th>
+                <th className={`${th} text-center w-36`}>Teléfono</th>
+                <th className={`${th} text-center whitespace-nowrap px-4`}>Fecha Emisión</th>
+                <th className={`${th} text-center w-32`}>Validez</th>
+                <th className={`${th} text-right w-36`}>Total</th>
+                <th className={`${th} text-center w-32`}>Acciones</th>
               </tr>
             </thead>
             <tbody>
@@ -681,33 +681,47 @@ export default function CotizacionesPage() {
 
                 return (
                   <tr key={o.id} className="border-b border-white/5 last:border-0 hover:bg-white/[0.02] transition">
-                    <td className={`${td} font-mono font-bold text-amber-300`}>#{o.order_number}</td>
-                    <td className={`${td} font-medium text-sand-50`}>{o.customer_name}</td>
-                    <td className={`${td} font-mono text-sand-200/60 text-xs`}>{o.customer_phone || '—'}</td>
-                    <td className={`${td} text-sand-200/60 text-xs`}>{fmtDate(o.created_at)}</td>
-                    <td className={td}>
-                      {isExpired ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2 py-0.5 text-[11px] font-semibold text-rose-300 border border-rose-500/30">
-                          Vencida (&gt;7d)
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 border border-emerald-500/30">
-                          Válida
-                        </span>
-                      )}
+                    <td className={`${td} text-center`}>
+                      <span className="font-mono text-xs font-bold text-amber-300 bg-white/[0.04] px-2.5 py-0.5 rounded-lg border border-white/5 inline-block">
+                        #{o.order_number}
+                      </span>
                     </td>
-                    <td className={`${td} text-right font-display text-base font-bold text-sand-50 tabular-nums`}>
+                    <td className={`${td} text-left`}>
+                      <span className="font-semibold text-sand-50">{o.customer_name}</span>
+                    </td>
+                    <td className={`${td} text-center font-mono text-sand-200/70 text-xs`}>
+                      {o.customer_phone || '—'}
+                    </td>
+                    <td className={`${td} text-center text-sand-200/70 text-xs font-mono whitespace-nowrap`}>
+                      {fmtDate(o.created_at)}
+                    </td>
+                    <td className={`${td} text-center`}>
+                      <div className="flex justify-center">
+                        {isExpired ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[10px] font-bold text-rose-300 border border-rose-500/30">
+                            Vencida (&gt;7d)
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300 border border-emerald-500/30">
+                            Válida
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className={`${td} text-right font-mono text-base font-bold text-emerald-400 tabular-nums`}>
                       {money(o.total)}
                     </td>
                     <td className={`${td} text-center`}>
-                      <button
-                        type="button"
-                        onClick={() => openHistoricalQuote(o)}
-                        className="inline-flex items-center gap-1 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 px-3 py-1.5 text-xs font-semibold text-sand-100 transition active:scale-95"
-                      >
-                        <Printer size={13} className="text-amber-400" />
-                        <span>Ver Factura</span>
-                      </button>
+                      <div className="flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => openHistoricalQuote(o)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 px-3 py-1.5 text-xs font-semibold text-sand-100 transition active:scale-95 cursor-pointer shadow-sm"
+                        >
+                          <Printer size={13} className="text-amber-400" />
+                          <span>Ver Factura</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 )

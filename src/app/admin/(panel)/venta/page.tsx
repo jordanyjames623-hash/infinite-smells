@@ -1168,9 +1168,9 @@ export default function VentaPage() {
           </button>
         </div>
 
-        {/* Tarjetas KPI de Resumen del Historial Filtrado */}
+        {/* Tarjetas KPI de Resumen del Historial Filtrado (Centralizadas y Armonizadas) */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4.5 backdrop-blur-xl">
+          <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4.5 backdrop-blur-xl text-center flex flex-col items-center justify-center">
             <span className="text-[10px] font-bold uppercase tracking-wider text-sand-200/50 block">
               Total Ventas Facturadas
             </span>
@@ -1182,8 +1182,8 @@ export default function VentaPage() {
             </span>
           </div>
 
-          <div className="rounded-3xl border border-rose-500/25 bg-rose-950/20 p-4.5 backdrop-blur-xl">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-rose-300/60 block">
+          <div className="rounded-3xl border border-rose-500/25 bg-rose-950/20 p-4.5 backdrop-blur-xl text-center flex flex-col items-center justify-center">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-rose-300/70 block">
               Total Gastos Egresados
             </span>
             <p className="font-display text-2xl font-bold tracking-tight text-rose-400 mt-1 tabular-nums">
@@ -1194,8 +1194,8 @@ export default function VentaPage() {
             </span>
           </div>
 
-          <div className="rounded-3xl border border-emerald-500/30 bg-emerald-950/20 p-4.5 backdrop-blur-xl">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300/70 block">
+          <div className="rounded-3xl border border-emerald-500/30 bg-emerald-950/20 p-4.5 backdrop-blur-xl text-center flex flex-col items-center justify-center">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300/80 block">
               Balance Neto
             </span>
             <p className="font-display text-2xl font-bold tracking-tight text-emerald-200 mt-1 tabular-nums">
@@ -1206,7 +1206,7 @@ export default function VentaPage() {
             </span>
           </div>
 
-          <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4.5 backdrop-blur-xl">
+          <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4.5 backdrop-blur-xl text-center flex flex-col items-center justify-center">
             <span className="text-[10px] font-bold uppercase tracking-wider text-sand-200/50 block">
               Total Movimientos
             </span>
@@ -1280,7 +1280,7 @@ export default function VentaPage() {
                     key={p}
                     type="button"
                     onClick={() => setHistoryPeriod(p)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
                       active
                         ? 'bg-army-700 text-sand-50 shadow border border-white/15'
                         : 'bg-white/[0.03] text-sand-200/60 hover:bg-white/[0.07] hover:text-white border border-white/5'
@@ -1306,19 +1306,19 @@ export default function VentaPage() {
           </div>
         </div>
 
-        {/* TABLA DEL HISTORIAL */}
+        {/* TABLA DEL HISTORIAL CON COLUMNAS CENTRALIZADAS Y LEGIBLES */}
         <div className="card overflow-x-auto p-0">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-white/10 bg-white/[0.02]">
-                <th className={th}># / ID</th>
-                <th className={th}>Tipo</th>
-                <th className={th}>Fecha & Hora</th>
-                <th className={th}>Concepto / Detalle</th>
-                <th className={th}>Pago</th>
-                <th className={th}>Estado</th>
-                <th className={`${th} text-right`}>Monto</th>
-                <th className={`${th} text-right`}>Acción</th>
+                <th className={`${th} text-center w-24`}># / ID</th>
+                <th className={`${th} text-center w-32`}>Tipo</th>
+                <th className={`${th} text-center whitespace-nowrap px-6`}>Fecha & Hora</th>
+                <th className={`${th} text-left`}>Concepto / Detalle</th>
+                <th className={`${th} text-center w-40`}>Pago</th>
+                <th className={`${th} text-center w-32`}>Estado</th>
+                <th className={`${th} text-center w-36`}>Monto</th>
+                <th className={`${th} text-center w-24`}>Acción</th>
               </tr>
             </thead>
             <tbody>
@@ -1330,61 +1330,94 @@ export default function VentaPage() {
                     key={item.id}
                     className="border-b border-white/5 last:border-0 hover:bg-white/[0.02] transition"
                   >
-                    <td className={`${td} font-mono text-xs text-sand-200/70`}>
-                      {item.orderNumber ? `#${item.orderNumber}` : item.id.slice(0, 8)}
+                    {/* 1. ID CENTRALIZADO CON PILL MONOSPACE */}
+                    <td className={`${td} text-center`}>
+                      <span className="font-mono text-xs font-semibold text-sand-100 bg-white/[0.04] px-2 py-0.5 rounded-lg border border-white/5 inline-block">
+                        {item.orderNumber ? `#${item.orderNumber}` : item.id.slice(0, 8)}
+                      </span>
                     </td>
-                    <td className={td}>
-                      {isExp ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300 border border-rose-500/30">
-                          <TrendingDown size={11} /> Gasto
-                        </span>
-                      ) : isFlash ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300 border border-amber-500/30">
-                          <Zap size={11} className="fill-amber-400 text-amber-400" /> Venta Flash
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 border border-emerald-500/30">
-                          <ShoppingCart size={11} /> Venta POS
-                        </span>
-                      )}
+
+                    {/* 2. TIPO CENTRALIZADO CON BADGE */}
+                    <td className={`${td} text-center`}>
+                      <div className="flex justify-center">
+                        {isExp ? (
+                          <span className="inline-flex items-center justify-center gap-1 rounded-full bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300 border border-rose-500/30">
+                            <TrendingDown size={11} /> Gasto
+                          </span>
+                        ) : isFlash ? (
+                          <span className="inline-flex items-center justify-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300 border border-amber-500/30">
+                            <Zap size={11} className="fill-amber-400 text-amber-400" /> Venta Flash
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center justify-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 border border-emerald-500/30">
+                            <ShoppingCart size={11} /> Venta POS
+                          </span>
+                        )}
+                      </div>
                     </td>
-                    <td className={`${td} text-xs text-sand-200/60 whitespace-nowrap`}>
+
+                    {/* 3. FECHA & HORA CENTRALIZADA */}
+                    <td className={`${td} text-center text-xs text-sand-200/70 whitespace-nowrap font-mono`}>
                       {fmtDate(item.date)}
                     </td>
-                    <td className={`${td} max-w-xs`}>
-                      <p className="font-semibold text-sand-50 truncate">{item.conceptOrClient}</p>
-                      <p className="text-[11px] text-sand-200/60 truncate mt-0.5">{item.detail}</p>
+
+                    {/* 4. CONCEPTO / DETALLE ALINEADO A LA IZQUIERDA PARA MÁXIMA LECTURA */}
+                    <td className={`${td} text-left`}>
+                      <p className="font-semibold text-sand-50 truncate max-w-sm">{item.conceptOrClient}</p>
+                      <p className="text-[11px] text-sand-200/60 truncate max-w-sm mt-0.5">{item.detail}</p>
                     </td>
-                    <td className={`${td} text-xs capitalize text-sand-200/70`}>
-                      {item.paymentMethod || 'efectivo'}
+
+                    {/* 5. MÉTODO DE PAGO CENTRALIZADO CON PILL */}
+                    <td className={`${td} text-center`}>
+                      <span className="inline-flex items-center justify-center rounded-full bg-white/[0.04] border border-white/10 px-2.5 py-0.5 text-[11px] font-medium text-sand-100 capitalize">
+                        {item.paymentMethod || 'Efectivo'}
+                      </span>
                     </td>
-                    <td className={td}>
-                      {isExp ? (
-                        <span className="text-[11px] font-semibold text-sand-200/70">Asentado</span>
-                      ) : item.status === 'cancelled' ? (
-                        <span className="rounded bg-rose-950/80 border border-rose-500/30 px-1.5 py-0.5 text-[10px] font-bold uppercase text-rose-300">
-                          Cancelado
-                        </span>
-                      ) : (
-                        <span className="rounded bg-emerald-950/80 border border-emerald-500/30 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
-                          {item.status || 'Entregado'}
-                        </span>
-                      )}
+
+                    {/* 6. ESTADO CENTRALIZADO Y EN ESPAÑOL */}
+                    <td className={`${td} text-center`}>
+                      <div className="flex justify-center">
+                        {isExp ? (
+                          <span className="inline-flex items-center justify-center rounded-full bg-sand-200/10 border border-sand-200/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-sand-200">
+                            Asentado
+                          </span>
+                        ) : item.status === 'cancelled' ? (
+                          <span className="inline-flex items-center justify-center rounded-full bg-rose-950/80 border border-rose-500/30 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-rose-300">
+                            Cancelado
+                          </span>
+                        ) : (() => {
+                          const st = (item.status || 'delivered').toLowerCase()
+                          const label = st === 'delivered' ? 'Entregado' : st === 'confirmed' ? 'Confirmado' : st === 'pending' ? 'Pendiente' : st === 'preparing' ? 'En preparación' : st === 'shipped' ? 'Enviado' : st
+                          return (
+                            <span className="inline-flex items-center justify-center rounded-full bg-emerald-950/80 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                              {label}
+                            </span>
+                          )
+                        })()}
+                      </div>
                     </td>
-                    <td className={`${td} text-right tabular-nums font-mono font-bold text-sm whitespace-nowrap ${
-                      isExp ? 'text-rose-400' : 'text-emerald-400'
-                    }`}>
-                      {isExp ? `-${money(item.amount)}` : `+${money(item.amount)}`}
+
+                    {/* 7. MONTO CENTRALIZADO EN PILL MONOSPACE */}
+                    <td className={`${td} text-center`}>
+                      <span className={`inline-block px-3 py-1 rounded-xl font-mono font-bold text-xs tabular-nums border ${
+                        isExp ? 'text-rose-400 bg-rose-500/10 border-rose-500/20' : 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                      }`}>
+                        {isExp ? `-${money(item.amount)}` : `+${money(item.amount)}`}
+                      </span>
                     </td>
-                    <td className={`${td} text-right`}>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(item)}
-                        className="inline-flex items-center gap-1 rounded-xl bg-white/[0.05] hover:bg-white/10 px-2.5 py-1 text-xs font-semibold text-sand-200 hover:text-white border border-white/10 transition active:scale-95"
-                      >
-                        <Edit2 size={12} />
-                        <span>Editar</span>
-                      </button>
+
+                    {/* 8. BOTÓN DE ACCIÓN CENTRALIZADO */}
+                    <td className={`${td} text-center`}>
+                      <div className="flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(item)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] hover:bg-white/10 px-3 py-1.5 text-xs font-semibold text-sand-100 hover:text-white border border-white/10 transition active:scale-95 shadow-sm cursor-pointer"
+                        >
+                          <Edit2 size={12} className="text-emerald-400" />
+                          <span>Editar</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 )
