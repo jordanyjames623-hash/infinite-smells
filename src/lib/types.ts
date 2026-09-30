@@ -374,21 +374,22 @@ export interface PublicSettings {
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   pending: 'Pendiente',
-  confirmed: 'Confirmado',
   preparing: 'Preparando',
   shipped: 'Enviado',
   delivered: 'Entregado',
   cancelled: 'Cancelado',
+  confirmed: 'Confirmado',
 }
 
-export const STATUS_ORDER: OrderStatus[] = ['pending', 'confirmed', 'preparing', 'shipped', 'delivered', 'cancelled']
+// Las 5 opciones principales de estado del pedido solicitadas
+export const STATUS_ORDER: OrderStatus[] = ['pending', 'preparing', 'shipped', 'delivered', 'cancelled']
 
-// Refleja las reglas de la función set_order_status de la base de datos
+// Opciones de transición sugeridas entre estados
 export const NEXT_STATUS: Record<OrderStatus, OrderStatus[]> = {
-  pending: ['confirmed', 'cancelled'],
+  pending: ['preparing', 'shipped', 'delivered', 'cancelled'],
   confirmed: ['preparing', 'shipped', 'delivered', 'cancelled'],
-  preparing: ['shipped', 'delivered', 'cancelled'],
-  shipped: ['delivered', 'cancelled'],
-  delivered: ['cancelled'],
-  cancelled: [],
+  preparing: ['shipped', 'delivered', 'cancelled', 'pending'],
+  shipped: ['delivered', 'cancelled', 'preparing'],
+  delivered: ['cancelled', 'shipped'],
+  cancelled: ['pending', 'preparing'],
 }

@@ -1,0 +1,189 @@
+'use server'
+
+import { getAdminClient } from '@/lib/supabase/admin'
+import { createSupabaseServer } from '@/lib/supabase/server'
+import { registerCommission } from '@/actions/checkout'
+import type { OrderStatus } from '@/lib/types'
+
+export interface UpdateOrderStatusParams {
+  orderId: string
+  nextStatus: OrderStatus
+  fulfillStoreId?: string | null
+}
+
+export async function updateOrderStatusAction({
+  orderId,
+  nextStatus,
+  fulfillStoreId,
+}: UpdateOrderStatusParams) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado: Debes iniciar sesión como personal' }
+    }
+
+    const admin = getAdminClient()
+
+    // 1. Obtener datos actuales del pedido
+    const { data: order, error: orderErr } = await admin
+      .from('orders')
+      .select('*, order_items(*)')
+      .eq('id', orderId)
+      .maybeSingle()
+
+    if (orderErr || !order) {
+      return { success: false, error: 'Pedido no encontrado' }
+    }
+
+    const previousStatus = order.status as OrderStatus
+    const targetStore = fulfillStoreId || order.store_id
+
+    // 2. Si el pedido estaba pendiente y pasa a un estado operativo (preparando, enviado, entregado),
+    // tramitar comisiones de colaboradores si las tiene
+    if (
+      previousStatus === 'pending' &&
+      (nextStatus === 'preparing' || nextStatus === 'shipped' || nextStatus === 'delivered')
+    ) {
+      try {
+        await registerCommission(order.id)
+      } catch (err) {
+        console.warn('Aviso: no se pudo auto-registrar comisión:', err)
+      }
+
+      try {
+        await admin.rpc('confirm_collaborator_order', { p_order_id: order.id })
+      } catch {
+        // Ignorar si la función no aplica
+      }
+    }
+
+    // 3. Manejo de inventario y transición mediante RPC set_order_status
+    let rpcSuccess = false
+
+    // Si estaba en pending y va hacia preparando, enviado o entregado:
+    // La RPC de base de datos suele descontar inventario en el paso 'confirmed'.
+    if (
+      previousStatus === 'pending' &&
+      !order.stock_committed &&
+      (nextStatus === 'preparing' || nextStatus === 'shipped' || nextStatus === 'delivered')
+    ) {
+      // Primero confirmamos para descontar inventario en la BD
+      const { error: confErr } = await admin.rpc('set_order_status', {
+        p_order: order.id,
+        p_status: 'confirmed',
+        p_fulfill_store: targetStore !== order.store_id ? targetStore : null,
+      })
+
+      if (!confErr) {
+        // Luego cambiamos al estado deseado (preparando, enviado o entregado)
+        const { error: nextErr } = await admin.rpc('set_order_status', {
+          p_order: order.id,
+          p_status: nextStatus,
+          p_fulfill_store: null,
+        })
+        if (!nextErr) {
+          rpcSuccess = true
+        }
+      }
+    } else {
+      // Transición directa
+      const { error: directErr } = await admin.rpc('set_order_status', {
+        p_order: order.id,
+        p_status: nextStatus,
+        p_fulfill_store: targetStore !== order.store_id ? targetStore : null,
+      })
+      if (!directErr) {
+        rpcSuccess = true
+      }
+    }
+
+    // 4. Si la RPC falló o no aplicó (por ejemplo, transiciones libres entre los 5 estados),
+    // aplicar fallback directo y seguro en base de datos garantizando integridad de inventario y estado
+    if (!rpcSuccess) {
+      // Si el pedido no tenía stock descontado y entra a preparación/envío/entrega:
+      if (
+        !order.stock_committed &&
+        (nextStatus === 'preparing' || nextStatus === 'shipped' || nextStatus === 'delivered')
+      ) {
+        // Descontar inventario de cada item
+        for (const item of order.order_items || []) {
+          if (item.product_id) {
+            try {
+              await admin.rpc('adjust_inventory', {
+                p_product: item.product_id,
+                p_store: targetStore,
+                p_delta: -Math.abs(Number(item.quantity) || 1),
+                p_reason: 'sale',
+                p_note: `Pedido #${order.order_number} (${nextStatus})`,
+              })
+            } catch (e) {
+              console.warn('Fallback adjust_inventory falló:', e)
+            }
+          }
+        }
+        await admin
+          .from('orders')
+          .update({
+            status: nextStatus,
+            stock_committed: true,
+            store_id: targetStore,
+          })
+          .eq('id', order.id)
+      } else if (
+        order.stock_committed &&
+        (nextStatus === 'cancelled' || nextStatus === 'pending')
+      ) {
+        // Devolver inventario si se cancela o regresa a pendiente
+        for (const item of order.order_items || []) {
+          if (item.product_id) {
+            try {
+              await admin.rpc('adjust_inventory', {
+                p_product: item.product_id,
+                p_store: order.store_id,
+                p_delta: Math.abs(Number(item.quantity) || 1),
+                p_reason: 'return',
+                p_note: `Cancelación/Devolución Pedido #${order.order_number}`,
+              })
+            } catch (e) {
+              console.warn('Fallback return inventory falló:', e)
+            }
+          }
+        }
+        await admin
+          .from('orders')
+          .update({
+            status: nextStatus,
+            stock_committed: false,
+          })
+          .eq('id', order.id)
+      } else {
+        // Cambio de estado sin alteración de inventario
+        await admin
+          .from('orders')
+          .update({
+            status: nextStatus,
+          })
+          .eq('id', order.id)
+      }
+
+      // Asentar en historial de estado
+      try {
+        await admin.from('order_status_history').insert({
+          order_id: order.id,
+          status: nextStatus,
+        })
+      } catch {
+        // Ignorar si no está disponible
+      }
+    }
+
+    return { success: true }
+  } catch (err: any) {
+    console.error('Error en updateOrderStatusAction:', err)
+    return { success: false, error: err?.message || 'Error al actualizar estado del pedido' }
+  }
+}

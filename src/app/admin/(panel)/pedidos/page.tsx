@@ -1,12 +1,23 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { ExternalLink, Eye, MessageCircle } from 'lucide-react'
+import {
+  Clock,
+  Package,
+  Truck,
+  CheckCircle2,
+  XCircle,
+  ExternalLink,
+  Eye,
+  MessageCircle,
+  Loader2,
+} from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Loading, Modal, PageTitle, statusTone, th, td } from '@/components/admin/ui'
 import { errMsg, rows, useLoad } from '@/components/admin/hooks'
 import { fmtDate, money, waLink } from '@/lib/format'
-import { NEXT_STATUS, STATUS_LABEL, STATUS_ORDER, type Order, type OrderStatus } from '@/lib/types'
+import { STATUS_LABEL, STATUS_ORDER, type Order, type OrderStatus } from '@/lib/types'
+import { updateOrderStatusAction } from '@/actions/orders'
 
 interface Hist {
   id: number
@@ -14,8 +25,57 @@ interface Hist {
   created_at: string
 }
 
+// Configuración de las 5 opciones de estado del pedido
+const FIVE_STATUS_CONFIG = [
+  {
+    key: 'pending' as OrderStatus,
+    label: 'Pendiente',
+    desc: 'Recibido del catálogo',
+    icon: Clock,
+    activeCls: 'bg-amber-500/20 text-amber-300 border-amber-500/50 shadow-[0_0_15px_rgba(245,158,11,0.25)] ring-1 ring-amber-400/40',
+    hoverCls: 'hover:bg-amber-500/10 hover:border-amber-500/30 text-sand-200/80',
+    badgeCls: 'bg-amber-400 text-black',
+  },
+  {
+    key: 'preparing' as OrderStatus,
+    label: 'Preparando',
+    desc: 'Empacando en tienda',
+    icon: Package,
+    activeCls: 'bg-purple-500/20 text-purple-300 border-purple-500/50 shadow-[0_0_15px_rgba(168,85,247,0.25)] ring-1 ring-purple-400/40',
+    hoverCls: 'hover:bg-purple-500/10 hover:border-purple-500/30 text-sand-200/80',
+    badgeCls: 'bg-purple-400 text-black',
+  },
+  {
+    key: 'shipped' as OrderStatus,
+    label: 'Enviado',
+    desc: 'En ruta con delivery',
+    icon: Truck,
+    activeCls: 'bg-sky-500/20 text-sky-300 border-sky-500/50 shadow-[0_0_15px_rgba(14,165,233,0.25)] ring-1 ring-sky-400/40',
+    hoverCls: 'hover:bg-sky-500/10 hover:border-sky-500/30 text-sand-200/80',
+    badgeCls: 'bg-sky-400 text-black',
+  },
+  {
+    key: 'delivered' as OrderStatus,
+    label: 'Entregado',
+    desc: 'Entregado al cliente',
+    icon: CheckCircle2,
+    activeCls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50 shadow-[0_0_15px_rgba(16,185,129,0.25)] ring-1 ring-emerald-400/40',
+    hoverCls: 'hover:bg-emerald-500/10 hover:border-emerald-500/30 text-sand-200/80',
+    badgeCls: 'bg-emerald-400 text-black',
+  },
+  {
+    key: 'cancelled' as OrderStatus,
+    label: 'Cancelado',
+    desc: 'Venta anulada',
+    icon: XCircle,
+    activeCls: 'bg-rose-500/20 text-rose-300 border-rose-500/50 shadow-[0_0_15px_rgba(244,63,94,0.25)] ring-1 ring-rose-400/40',
+    hoverCls: 'hover:bg-rose-500/10 hover:border-rose-500/30 text-sand-200/80',
+    badgeCls: 'bg-rose-400 text-black',
+  },
+]
+
 export default function PedidosPage() {
-  const { supabase, isManager, stores, myStores, toast } = useAdmin()
+  const { supabase, stores, myStores, toast } = useAdmin()
   const [status, setStatus] = useState('')
   const [source, setSource] = useState('')
   const [store, setStore] = useState('')
@@ -23,6 +83,7 @@ export default function PedidosPage() {
   const [open, setOpen] = useState<Order | null>(null)
   const [fulfill, setFulfill] = useState('')
   const [busy, setBusy] = useState(false)
+  const [targetLoadingStatus, setTargetLoadingStatus] = useState<OrderStatus | null>(null)
 
   const data = useLoad(
     () => rows<Order>(supabase.from('orders').select('*, order_items(*)').order('created_at', { ascending: false }).limit(300)),
@@ -76,31 +137,46 @@ export default function PedidosPage() {
   }
 
   async function change(o: Order, next: OrderStatus) {
+    if (o.status === next) return
     setBusy(true)
+    setTargetLoadingStatus(next)
 
-    // Si se confirma un pedido con colaborador, registrar comisión y sanar descuento en Supabase
-    if (next === 'confirmed') {
-      const { data: collabRes, error: collabErr } = await supabase.rpc('confirm_collaborator_order', {
-        p_order_id: o.id,
-      })
-      if (collabErr) {
-        setBusy(false)
-        return toast('Error al procesar comisión: ' + collabErr.message, 'err')
-      }
-      if (collabRes && !collabRes.ok) {
-        setBusy(false)
-        return toast('Aviso colaborador: ' + collabRes.error, 'err')
+    // Si se pasa de pendiente a preparando, enviado o entregado y tiene colaborador, acreditar comisión
+    if (next !== 'pending' && next !== 'cancelled' && o.status === 'pending') {
+      try {
+        await supabase.rpc('confirm_collaborator_order', {
+          p_order_id: o.id,
+        })
+      } catch (err) {
+        console.warn('Aviso confirm_collaborator_order:', err)
       }
     }
 
-    const { error } = await supabase.rpc('set_order_status', {
-      p_order: o.id,
-      p_status: next,
-      p_fulfill_store: next === 'confirmed' && fulfill && fulfill !== o.store_id ? fulfill : null,
+    const effectiveFulfill = fulfill && fulfill !== o.store_id ? fulfill : o.store_id
+
+    const res = await updateOrderStatusAction({
+      orderId: o.id,
+      nextStatus: next,
+      fulfillStoreId: effectiveFulfill,
     })
+
+    if (!res.success) {
+      // Fallback directo a supabase.rpc del cliente
+      const { error: rpcErr } = await supabase.rpc('set_order_status', {
+        p_order: o.id,
+        p_status: next,
+        p_fulfill_store: effectiveFulfill !== o.store_id ? effectiveFulfill : null,
+      })
+      if (rpcErr) {
+        setBusy(false)
+        setTargetLoadingStatus(null)
+        return toast(res.error || errMsg(rpcErr), 'err')
+      }
+    }
+
     setBusy(false)
-    if (error) return toast(errMsg(error), 'err')
-    toast(`Pedido #${o.order_number}: ${STATUS_LABEL[next]}`)
+    setTargetLoadingStatus(null)
+    toast(`Pedido #${o.order_number} cambiado a: ${STATUS_LABEL[next]}`)
     data.reload()
     hist.reload()
     setOpen({ ...o, status: next })
@@ -211,35 +287,144 @@ export default function PedidosPage() {
               ) : <div />}
 
               <div className="flex flex-wrap items-center gap-2">
-                {NEXT_STATUS[open.status]
-                  .filter((n) => n !== 'cancelled' || open.status === 'pending' || isManager)
-                  .map((n) => {
-                    const isCollab = open.notes?.includes('[Colaborador:') || false
-                    let label = `Marcar ${STATUS_LABEL[n].toLowerCase()}`
-                    if (n === 'cancelled') label = 'Cancelar pedido'
-                    else if (n === 'confirmed' && isCollab) label = 'Confirmar venta de colaborador'
-                    else if (n === 'confirmed') label = 'Confirmar pedido'
+                {/* Botón rápido secuencial */}
+                {(open.status === 'pending' || open.status === 'confirmed') && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => change(open, 'preparing')}
+                    className="btn-primary btn-sm inline-flex items-center gap-1.5 shadow-lift"
+                  >
+                    {busy && targetLoadingStatus === 'preparing' ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Package size={14} />
+                    )}
+                    <span>Pasar a Preparando</span>
+                  </button>
+                )}
 
-                    return (
-                      <button
-                        key={n}
-                        type="button"
-                        disabled={busy}
-                        onClick={() => change(open, n)}
-                        className={
-                          n === 'cancelled'
-                            ? 'rounded-full border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 transition cursor-pointer'
-                            : 'btn-primary btn-sm inline-flex items-center gap-1.5 shadow-lift'
-                        }
-                      >
-                        {label}
-                      </button>
-                    )
-                  })}
+                {open.status === 'preparing' && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => change(open, 'shipped')}
+                    className="btn-primary btn-sm inline-flex items-center gap-1.5 shadow-lift"
+                  >
+                    {busy && targetLoadingStatus === 'shipped' ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Truck size={14} />
+                    )}
+                    <span>Marcar como Enviado</span>
+                  </button>
+                )}
+
+                {open.status === 'shipped' && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => change(open, 'delivered')}
+                    className="btn-primary btn-sm inline-flex items-center gap-1.5 shadow-lift"
+                  >
+                    {busy && targetLoadingStatus === 'delivered' ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <CheckCircle2 size={14} />
+                    )}
+                    <span>Marcar como Entregado</span>
+                  </button>
+                )}
+
+                {open.status !== 'cancelled' && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => change(open, 'cancelled')}
+                    className="rounded-full border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 transition cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    {busy && targetLoadingStatus === 'cancelled' ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <XCircle size={13} />
+                    )}
+                    <span>Cancelar pedido</span>
+                  </button>
+                )}
+
+                {open.status === 'cancelled' && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => change(open, 'pending')}
+                    className="rounded-full border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    {busy && targetLoadingStatus === 'pending' ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <Clock size={13} />
+                    )}
+                    <span>Reactivar a Pendiente</span>
+                  </button>
+                )}
               </div>
             </div>
           }
         >
+          {/* BARRA DE LAS 5 OPCIONES DE ESTADO DEL PEDIDO */}
+          <div className="mb-6 rounded-2xl border border-white/10 bg-white/[0.02] p-3.5 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-sand-200/70">
+                  Estado del Pedido (5 opciones)
+                </span>
+                <span className="text-sand-200/40 text-xs">·</span>
+                <span className="text-xs text-sand-200/60">
+                  Haz clic en cualquier opción para cambiar el estado
+                </span>
+              </div>
+              <span className="font-mono text-xs text-sand-200/50">
+                {fmtDate(open.created_at)}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-2.5">
+              {FIVE_STATUS_CONFIG.map((item) => {
+                const Icon = item.icon
+                const isCurrent =
+                  open.status === item.key || (item.key === 'preparing' && open.status === 'confirmed')
+                const isItemLoading = busy && targetLoadingStatus === item.key
+
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    disabled={busy || isCurrent}
+                    onClick={() => change(open, item.key)}
+                    className={`relative flex flex-col items-center justify-center p-3 rounded-xl border transition-all text-center ${
+                      isCurrent
+                        ? `${item.activeCls} font-bold scale-[1.02] cursor-default`
+                        : `border-white/10 bg-white/[0.03] ${item.hoverCls} hover:scale-[1.02] cursor-pointer`
+                    }`}
+                  >
+                    {isCurrent && (
+                      <span className={`absolute -top-2 px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider ${item.badgeCls} shadow-sm`}>
+                        Actual
+                      </span>
+                    )}
+                    {isItemLoading ? (
+                      <Loader2 size={18} className="animate-spin mb-1.5 text-sand-100" />
+                    ) : (
+                      <Icon size={18} className={isCurrent ? 'mb-1.5' : 'mb-1.5 text-sand-200/50'} />
+                    )}
+                    <span className="text-xs font-semibold">{item.label}</span>
+                    <span className="text-[10px] text-sand-200/50 mt-0.5 hidden sm:block">{item.desc}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
           <div className="grid gap-6 sm:grid-cols-2 text-sand-100">
             <div className="space-y-2 text-xs">
               <div className="flex items-center gap-2">
@@ -354,7 +539,7 @@ export default function PedidosPage() {
           {open.status === 'pending' && open.source === 'catalog' && (
             <div className="mt-6 rounded-2xl border border-amber-500/30 bg-amber-950/25 p-4 text-xs text-amber-200 backdrop-blur-xl">
               <p className="font-medium text-amber-300/90 leading-relaxed">
-                Al confirmar el pedido se descuenta el inventario del punto de venta elegido.
+                Al pasar el pedido a <strong>Preparando</strong> (o Enviado / Entregado) se descuenta automáticamente el inventario del punto de venta elegido.
               </p>
               <label className="mt-2.5 flex flex-wrap items-center gap-2.5 text-xs text-sand-200/80">
                 <span className="font-semibold text-sand-50">Despachar desde:</span>

@@ -2087,3 +2087,58 @@ html.admin-light .admin-shell div[class*="bg-emerald-950/20"]:has(.lucide-file-s
   border: 1px solid rgba(0, 0, 0, 0.15) !important;
   color: #111827 !important;
 }
+
+/* Selector de 5 Estados de Pedidos en Modal (Modo Claro) */
+html.admin-light .admin-shell div.rounded-2xl:has(button .lucide-clock) {
+  background-color: #f7f5ed !important;
+  border: 1px solid rgba(0, 0, 0, 0.08) !important;
+}
+
+html.admin-light .admin-shell div.rounded-2xl:has(button .lucide-clock) span[class*="text-sand-200/70"] {
+  color: #111827 !important;
+  font-weight: 700 !important;
+}
+
+html.admin-light .admin-shell div.rounded-2xl:has(button .lucide-clock) span[class*="text-sand-200/60"] {
+  color: #4b5563 !important;
+}
+
+html.admin-light .admin-shell div.rounded-2xl:has(button .lucide-clock) button {
+  background-color: #ffffff !important;
+  border: 1px solid rgba(0, 0, 0, 0.1) !important;
+  color: #374151 !important;
+}
+
+html.admin-light .admin-shell div.rounded-2xl:has(button .lucide-clock) button span.text-xs {
+  font-weight: 700 !important;
+}
+
+html.admin-light .admin-shell div.rounded-2xl:has(button .lucide-clock) button[class*="bg-amber-500/20"] {
+  background-color: #fef3c7 !important;
+  border-color: #f59e0b !important;
+  color: #92400e !important;
+}
+
+html.admin-light .admin-shell div.rounded-2xl:has(button .lucide-clock) button[class*="bg-purple-500/20"] {
+  background-color: #f3e8ff !important;
+  border-color: #a855f7 !important;
+  color: #6b21a8 !important;
+}
+
+html.admin-light .admin-shell div.rounded-2xl:has(button .lucide-clock) button[class*="bg-sky-500/20"] {
+  background-color: #e0f2fe !important;
+  border-color: #0284c7 !important;
+  color: #0369a1 !important;
+}
+
+html.admin-light .admin-shell div.rounded-2xl:has(button .lucide-clock) button[class*="bg-emerald-500/20"] {
+  background-color: #d1fae5 !important;
+  border-color: #10b981 !important;
+  color: #065f46 !important;
+}
+
+html.admin-light .admin-shell div.rounded-2xl:has(button .lucide-clock) button[class*="bg-rose-500/20"] {
+  background-color: #ffe4e6 !important;
+  border-color: #f43f5e !important;
+  color: #9f1239 !important;
+}
