@@ -2218,3 +2218,97 @@ html.admin-light .admin-shell div.rounded-2xl:has(button .lucide-clock) button[c
   border-color: #f43f5e !important;
   color: #9f1239 !important;
 }
+
+
+/* ==============================================================================
+   PESTAÑAS SELECTIVAS DE COMPRAS & PROVEEDORES (/admin/compras) - MODO CLARO
+   ============================================================================== */
+html.admin-light .admin-shell .btn-compras-tab-active,
+html.admin-light .admin-shell button.btn-compras-tab-active,
+html.admin-light .admin-shell div:has(> button.btn-compras-tab-orders) button.btn-compras-tab-active {
+  background-color: #d1fae5 !important; /* Verde menta claro */
+  border: 1px solid #10b981 !important;
+  color: #065f46 !important; /* Verde menta oscuro legible */
+  font-weight: 700 !important;
+  box-shadow: 0 1px 3px rgba(16, 185, 129, 0.15) !important;
+}
+
+html.admin-light .admin-shell .btn-compras-tab-active *,
+html.admin-light .admin-shell button.btn-compras-tab-active * {
+  color: #065f46 !important;
+}
+
+html.admin-light .admin-shell .btn-compras-tab-inactive,
+html.admin-light .admin-shell button.btn-compras-tab-inactive {
+  background-color: transparent !important;
+  border: 1px solid transparent !important;
+  color: #4b5563 !important;
+  font-weight: 600 !important;
+}
+
+html.admin-light .admin-shell .btn-compras-tab-inactive:hover,
+html.admin-light .admin-shell button.btn-compras-tab-inactive:hover {
+  background-color: rgba(0, 0, 0, 0.05) !important;
+  color: #111827 !important;
+}
+
+html.admin-light .admin-shell .btn-compras-tab-inactive *,
+html.admin-light .admin-shell button.btn-compras-tab-inactive * {
+  color: #4b5563 !important;
+}
+
+/* ==============================================================================
+   SECCIÓN MAYORISTA EN MODAL DE CLIENTE (/admin/clientes) - MODO CLARO
+   ============================================================================== */
+html.admin-light .admin-shell .customer-wholesale-card,
+html.admin-light .admin-shell div:has(> span:has(.lucide-crown)):has(button:has(.lucide-wand-2)) {
+  background-color: #f5f3ff !important; /* Suave morado claro pastel */
+  border: 1.5px solid #d8b4fe !important;
+  color: #4c1d95 !important;
+  box-shadow: 0 2px 10px rgba(147, 51, 234, 0.06) !important;
+}
+
+html.admin-light .admin-shell .customer-wholesale-card span,
+html.admin-light .admin-shell .customer-wholesale-card p {
+  color: #581c87 !important;
+}
+
+html.admin-light .admin-shell .customer-wholesale-card span.text-purple-900,
+html.admin-light .admin-shell .customer-wholesale-card span[class*="text-purple"] {
+  color: #4c1d95 !important;
+  font-weight: 800 !important;
+}
+
+html.admin-light .admin-shell .customer-wholesale-card p[class*="text-purple"] {
+  color: #6b21a8 !important;
+  font-weight: 600 !important;
+}
+
+html.admin-light .admin-shell .customer-wholesale-card div.border-dashed {
+  background-color: #ffffff !important;
+  border-color: #c084fc !important;
+  color: #581c87 !important;
+  font-weight: 600 !important;
+}
+
+html.admin-light .admin-shell .customer-wholesale-card div.border-dashed strong {
+  color: #3b0764 !important;
+  font-weight: 800 !important;
+}
+
+html.admin-light .admin-shell .customer-wholesale-card div.font-mono {
+  background-color: #ffffff !important;
+  border: 1.5px solid #a855f7 !important;
+  color: #4c1d95 !important;
+  font-weight: 800 !important;
+}
+
+html.admin-light .admin-shell .customer-wholesale-card button[class*="bg-purple"] {
+  background-color: #7e22ce !important;
+  border-color: #6b21a8 !important;
+  color: #ffffff !important;
+}
+
+html.admin-light .admin-shell .customer-wholesale-card button[class*="bg-purple"] * {
+  color: #ffffff !important;
+}

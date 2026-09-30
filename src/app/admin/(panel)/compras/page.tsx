@@ -570,12 +570,14 @@ Favor confirmar disponibilidad y tarifas de envío.`
 
       {/* Pestañas y Buscador */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.02] p-2 backdrop-blur-xl">
-        <div className="flex gap-1">
+        <div className="flex gap-1.5 p-1 bg-black/40 dark:bg-black/40 rounded-xl border border-white/10 dark:border-white/10">
           <button
             type="button"
             onClick={() => setTab('orders')}
-            className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
-              tab === 'orders' ? 'bg-army-800 text-sand-50' : 'text-sand-200/60 hover:text-white'
+            className={`btn-compras-tab-orders rounded-lg px-4 py-2 text-xs font-bold transition cursor-pointer ${
+              tab === 'orders'
+                ? 'btn-compras-tab-active bg-emerald-600 text-white dark:bg-emerald-500/20 dark:text-emerald-300 dark:border dark:border-emerald-500/40 shadow-sm'
+                : 'btn-compras-tab-inactive text-sand-200/70 hover:text-white dark:text-sand-200/60 dark:hover:text-white'
             }`}
           >
             Órdenes de Compra ({orders.length})
@@ -583,8 +585,10 @@ Favor confirmar disponibilidad y tarifas de envío.`
           <button
             type="button"
             onClick={() => setTab('suppliers')}
-            className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
-              tab === 'suppliers' ? 'bg-army-800 text-sand-50' : 'text-sand-200/60 hover:text-white'
+            className={`btn-compras-tab-suppliers rounded-lg px-4 py-2 text-xs font-bold transition cursor-pointer ${
+              tab === 'suppliers'
+                ? 'btn-compras-tab-active bg-emerald-600 text-white dark:bg-emerald-500/20 dark:text-emerald-300 dark:border dark:border-emerald-500/40 shadow-sm'
+                : 'btn-compras-tab-inactive text-sand-200/70 hover:text-white dark:text-sand-200/60 dark:hover:text-white'
             }`}
           >
             Directorio de Proveedores ({suppliers.length})

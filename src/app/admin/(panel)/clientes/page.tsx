@@ -379,14 +379,14 @@ export default function ClientesPage() {
                   />
                   <span>🛍️ Cliente Final (Venta al detalle)</span>
                 </label>
-                <label className="flex items-center gap-2 text-xs font-semibold text-purple-300 cursor-pointer">
+                <label className="flex items-center gap-2 text-xs font-bold text-purple-900 dark:text-purple-300 cursor-pointer">
                   <input
                     type="radio"
                     name="customer_type"
                     value="wholesale"
                     checked={edit.customer_type === 'wholesale'}
                     onChange={() => setEdit({ ...edit, customer_type: 'wholesale' })}
-                    className="accent-purple-500 h-4 w-4"
+                    className="accent-purple-600 h-4 w-4"
                   />
                   <span>👑 Cliente Mayorista (Venta al por mayor / B2B)</span>
                 </label>
@@ -394,13 +394,13 @@ export default function ClientesPage() {
 
               {/* SECCIÓN MAYORISTA CON GENERACIÓN DE CÓDIGO ÚNICO */}
               {edit.customer_type === 'wholesale' && (
-                <div className="mt-4 pt-3.5 border-t border-purple-500/25 rounded-2xl bg-purple-950/20 p-4 space-y-3.5">
+                <div className="customer-wholesale-card mt-4 pt-3.5 border-t border-purple-200 dark:border-purple-500/25 rounded-2xl bg-purple-50/90 dark:bg-purple-950/20 p-4 space-y-3.5 border dark:border-0 shadow-sm dark:shadow-none">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
-                      <span className="text-xs font-bold uppercase tracking-wider text-purple-300 flex items-center gap-1.5">
-                        <Crown size={14} /> Código Único de Mayorista
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-purple-900 dark:text-purple-300 flex items-center gap-1.5">
+                        <Crown size={14} className="text-purple-700 dark:text-purple-400" /> Código Único de Mayorista
                       </span>
-                      <p className="text-[11px] text-purple-200/70 mt-0.5">
+                      <p className="text-[11px] text-purple-800/85 dark:text-purple-200/70 mt-0.5 font-medium">
                         Generado exclusivamente por la app. Desbloquea los precios al por mayor en el catálogo.
                       </p>
                     </div>
@@ -409,7 +409,7 @@ export default function ClientesPage() {
                       type="button"
                       disabled={busy}
                       onClick={handleGenerateWholesaleCode}
-                      className="rounded-xl border border-purple-500/40 bg-purple-600 hover:bg-purple-500 text-white font-bold px-3.5 py-1.5 text-xs shadow-lift transition flex items-center gap-1.5 shrink-0 cursor-pointer"
+                      className="rounded-xl border border-purple-600 dark:border-purple-500/40 bg-purple-700 hover:bg-purple-600 text-white font-bold px-3.5 py-1.5 text-xs shadow-sm transition flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95"
                     >
                       <Wand2 size={13} />
                       <span>{edit.wholesale_code ? 'Regenerar código' : 'Generar código único'}</span>
@@ -417,15 +417,15 @@ export default function ClientesPage() {
                   </div>
 
                   {edit.wholesale_code ? (
-                    <div className="space-y-2.5 pt-1 border-t border-purple-500/15">
+                    <div className="space-y-2.5 pt-1 border-t border-purple-200 dark:border-purple-500/15">
                       <div className="flex flex-wrap items-center gap-2">
-                        <div className="rounded-xl border border-purple-500/40 bg-black/50 px-3.5 py-1.5 font-mono font-extrabold text-sm text-purple-300 tracking-wider">
+                        <div className="rounded-xl border border-purple-300 dark:border-purple-500/40 bg-white dark:bg-black/50 px-3.5 py-1.5 font-mono font-extrabold text-sm text-purple-950 dark:text-purple-300 tracking-wider shadow-sm">
                           {edit.wholesale_code}
                         </div>
                         <button
                           type="button"
                           onClick={() => copyWholesaleLink(edit.wholesale_code)}
-                          className="rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sand-100 px-3 py-1.5 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+                          className="rounded-xl border border-purple-200 bg-white hover:bg-purple-100/70 text-purple-900 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10 dark:text-sand-100 px-3 py-1.5 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
                         >
                           <Copy size={13} /> Copiar link de catálogo
                         </button>
@@ -440,13 +440,13 @@ export default function ClientesPage() {
                           </a>
                         )}
                       </div>
-                      <p className="text-[11px] font-mono text-purple-300/80 truncate">
+                      <p className="text-[11px] font-mono text-purple-900/80 dark:text-purple-300/80 truncate font-semibold">
                         Link directo: {typeof window !== 'undefined' ? window.location.origin : 'https://infinitesmells.com'}/catalogo?mayorista={edit.wholesale_code}
                       </p>
                     </div>
                   ) : (
-                    <div className="rounded-xl border border-dashed border-purple-500/30 p-3 text-center text-xs text-purple-200/70">
-                      Haz clic en <strong>"Generar código único"</strong> para asignarle su código mayorista.
+                    <div className="rounded-xl border border-dashed border-purple-300 dark:border-purple-500/30 bg-white/70 dark:bg-transparent p-3 text-center text-xs text-purple-900 dark:text-purple-200/70 font-medium">
+                      Haz clic en <strong className="text-purple-950 dark:text-white font-bold">"Generar código único"</strong> para asignarle su código mayorista.
                     </div>
                   )}
                 </div>
