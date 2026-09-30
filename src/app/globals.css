@@ -2599,3 +2599,44 @@ html.admin-light .admin-shell a.quick-access-card:has(.lucide-landmark) > div:fi
   background-color: #f0fdfa !important;
   border: 1px solid #99f6e4 !important;
 }
+
+/* ==============================================================================
+   BANNER MODO MAYORISTA EN EL CATÁLOGO PÚBLICO
+   Garantiza máxima legibilidad (contraste profundo) sin interferencia de dark mode
+   ============================================================================== */
+.wholesale-banner-card {
+  background-color: #f5f3ff !important;
+  background-image: linear-gradient(135deg, #faf5ff 0%, #f3e8ff 50%, #fae8ff 100%) !important;
+  border: 1.5px solid #d8b4fe !important;
+}
+
+.wholesale-banner-card h2 {
+  color: #3b0764 !important; /* Púrpura oscuro profundo */
+  font-weight: 800 !important;
+}
+
+.wholesale-banner-card p,
+.wholesale-banner-card strong,
+.wholesale-banner-card span:not(.font-mono) {
+  color: #3b0764 !important;
+}
+
+.wholesale-banner-card span.font-mono {
+  background-color: #6b21a8 !important;
+  border-color: #581c87 !important;
+  color: #ffffff !important;
+  font-weight: 800 !important;
+}
+
+.wholesale-banner-card button {
+  background-color: #ffffff !important;
+  color: #581c87 !important;
+  border: 1.5px solid #c084fc !important;
+  font-weight: 700 !important;
+}
+
+.wholesale-banner-card button:hover {
+  background-color: #f3e8ff !important;
+  color: #3b0764 !important;
+  border-color: #a855f7 !important;
+}

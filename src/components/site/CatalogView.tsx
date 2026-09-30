@@ -135,7 +135,7 @@ export function CatalogView({
     <div>
       {/* BANNER SUPERIOR CUANDO EL MODO MAYORISTA ESTÁ ACTIVO */}
       {isWholesale && wholesaleCustomer && (
-        <div className="mb-6 rounded-3xl border-2 border-purple-300 bg-gradient-to-r from-purple-50 via-purple-100/70 to-fuchsia-50 p-4 sm:p-5 shadow-md animate-fade-in text-purple-950 dark:border-purple-500/40 dark:bg-purple-950/40 dark:text-purple-100">
+        <div className="wholesale-banner-card mb-6 rounded-3xl border border-purple-300 p-4 sm:p-5 shadow-sm animate-fade-in text-purple-950">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start sm:items-center gap-3.5">
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-purple-700 text-white font-bold text-lg shadow-sm border border-purple-800">
@@ -143,19 +143,19 @@ export function CatalogView({
               </span>
               <div>
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h2 className="font-display text-base sm:text-lg font-extrabold text-purple-950 dark:text-white tracking-wide">
+                  <h2 className="font-display text-base sm:text-lg font-extrabold text-purple-950 tracking-wide">
                     Modo Mayorista Activo
                   </h2>
                   <span className="rounded-full bg-purple-700 text-white border border-purple-800 px-3 py-0.5 text-xs font-mono font-extrabold shadow-sm">
                     {wholesaleCustomer.code}
                   </span>
                 </div>
-                <p className="text-xs text-purple-900/90 dark:text-purple-200 mt-1 font-medium">
+                <p className="text-xs text-purple-950 mt-1 font-medium">
                   Precios al por mayor para:{' '}
-                  <strong className="text-purple-950 dark:text-white font-bold">{wholesaleCustomer.name}</strong>
+                  <strong className="text-purple-950 font-bold">{wholesaleCustomer.name}</strong>
                   {' · '}
                   Mínimo de compra:{' '}
-                  <strong className="text-purple-950 dark:text-white font-bold">
+                  <strong className="text-purple-950 font-bold">
                     {wholesaleSettings?.minUnits || 3} unidades surtidas
                   </strong>
                 </p>
@@ -165,7 +165,7 @@ export function CatalogView({
             <button
               type="button"
               onClick={deactivateWholesale}
-              className="self-end sm:self-auto rounded-full border border-purple-300 bg-white hover:bg-purple-100/80 text-purple-950 dark:border-white/20 dark:bg-white/10 dark:text-white dark:hover:bg-white/20 px-4 py-1.5 text-xs font-bold transition shadow-sm cursor-pointer active:scale-95"
+              className="self-end sm:self-auto rounded-full border border-purple-300 bg-white hover:bg-purple-100 text-purple-950 px-4 py-1.5 text-xs font-bold transition shadow-sm cursor-pointer active:scale-95"
             >
               Salir del Modo Mayorista ✕
             </button>
@@ -292,7 +292,7 @@ export function CatalogView({
       <div className="mb-5 mt-4 flex items-center justify-between gap-3 border-b border-black/5 pb-3">
         <p className="text-sm text-black/50 font-medium">
           {list.length} {list.length === 1 ? 'producto' : 'productos'}
-          {isWholesale && <span className="ml-2 font-bold text-purple-600 dark:text-purple-400">· Precios al por mayor</span>}
+          {isWholesale && <span className="ml-2 font-bold text-purple-800">· Precios al por mayor</span>}
         </p>
 
         {/* Selector de vistas */}
