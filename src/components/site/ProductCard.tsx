@@ -8,6 +8,7 @@ import { money } from '@/lib/format'
 import type { CatalogProduct } from '@/lib/types'
 import { AddToCartButton } from './AddToCart'
 import { optimizeImage } from '@/lib/image'
+import { useCart } from './CartProvider'
 
 export function AvailabilityBadge({ a }: { a: 'in' | 'low' | 'out' }) {
   if (a === 'out') {
@@ -36,6 +37,7 @@ export function ProductCard({
   index?: number
   viewMode?: 'grid' | 'grid2' | 'list' | 'single' | string
 }) {
+  const { isWholesale } = useCart()
   const [showNotes, setShowNotes] = useState(false)
   const isList = viewMode === 'list'
 
@@ -208,26 +210,49 @@ export function ProductCard({
           )}
 
           {/* Precio y Rebajas */}
-          <div className="mt-2.5 flex items-baseline gap-2">
-            {selectedVariant === 'bottle' && p.discount_percent && p.discount_percent > 0 && p.original_price && p.original_price > p.price ? (
+          {isWholesale && p.wholesale_price ? (
+            <div className="mt-2.5 space-y-0.5">
               <div className="flex items-center gap-1.5">
-                <span className="text-xs text-black/40 line-through dark:text-white/40 tabular-nums">
-                  {money(p.original_price)}
+                <span className="text-[11px] text-black/45 dark:text-white/40 line-through">
+                  PVP: {money(p.price)}
                 </span>
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30">
-                  <Flame size={10} className="mr-0.5 inline" /> -{p.discount_percent}%
+                {Number(p.price) > Number(p.wholesale_price) && (
+                  <span className="inline-flex items-center px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-700 dark:text-emerald-400">
+                    Ganas {money(Number(p.price) - Number(p.wholesale_price))}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-baseline gap-1.5">
+                <span className="font-display text-lg font-extrabold text-purple-700 dark:text-purple-300 tabular-nums">
+                  👑 {money(p.wholesale_price)}
+                </span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400">
+                  Por Mayor
                 </span>
               </div>
-            ) : null}
-            <span className="font-display text-lg font-bold text-army-950 dark:text-emerald-400 tabular-nums">
-              {money(currentPrice)}
-            </span>
-            {p.has_decants && (
-              <span className="text-[10px] text-sand-200/50 font-mono">
-                {selectedVariant === '5ml' ? '· 5ml' : selectedVariant === '10ml' ? '· 10ml' : '· Frasco'}
+            </div>
+          ) : (
+            <div className="mt-2.5 flex items-baseline gap-2">
+              {selectedVariant === 'bottle' && p.discount_percent && p.discount_percent > 0 && p.original_price && p.original_price > p.price ? (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-black/40 line-through dark:text-white/40 tabular-nums">
+                    {money(p.original_price)}
+                  </span>
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                    <Flame size={10} className="mr-0.5 inline" /> -{p.discount_percent}%
+                  </span>
+                </div>
+              ) : null}
+              <span className="font-display text-lg font-bold text-army-950 dark:text-emerald-400 tabular-nums">
+                {money(currentPrice)}
               </span>
-            )}
-          </div>
+              {p.has_decants && (
+                <span className="text-[10px] text-sand-200/50 font-mono">
+                  {selectedVariant === '5ml' ? '· 5ml' : selectedVariant === '10ml' ? '· 10ml' : '· Frasco'}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Botón de Acción / Agotado */}

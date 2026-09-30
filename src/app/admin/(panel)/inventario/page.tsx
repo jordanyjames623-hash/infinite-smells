@@ -1,12 +1,14 @@
 'use client'
 
-import { AlertTriangle, Check, Copy, DollarSign, ExternalLink, MessageCircle, Package, Percent, Share2, TrendingUp } from 'lucide-react'
+import { Crown, Settings, AlertTriangle, Check, Copy, DollarSign, ExternalLink, MessageCircle, Package, Percent, Share2, TrendingUp } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { BRAND, SITE_URL } from '@/lib/config'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, Loading, Modal, PageTitle, Stat, th, td } from '@/components/admin/ui'
 import { errMsg, rows, run, useLoad } from '@/components/admin/hooks'
 import { fmtDate, money } from '@/lib/format'
+import { getWholesaleSettingsAction, type WholesaleSettings } from '@/actions/wholesale'
+import Link from 'next/link'
 
 interface Row {
   id: string
@@ -33,9 +35,13 @@ const REASON: Record<string, string> = {
 
 export default function InventarioPage() {
   const [share, setShare] = useState(false)
+  const [shareTab, setShareTab] = useState<'retail' | 'wholesale'>('retail')
   const [copied, setCopied] = useState(false)
+  const [copiedWholesale, setCopiedWholesale] = useState(false)
   const catalogUrl = typeof window !== "undefined" ? `${window.location.origin}/catalogo` : (SITE_URL ? `${SITE_URL}/catalogo` : "/catalogo")
+  const wholesaleCatalogUrl = `${catalogUrl}?modo=mayorista`
   const shareText = `¡Descubre nuestro catálogo de perfumes! ${typeof BRAND === "string" ? BRAND : "Infinite Smells"}: ${catalogUrl}`
+  const shareWholesaleText = `¡Accede a nuestro catálogo de perfumes al por mayor en ${typeof BRAND === "string" ? BRAND : "Infinite Smells"}! Usa tu código de mayorista para ver precios netos: ${wholesaleCatalogUrl}`
 
   const copyLink = async () => {
     try {
@@ -44,6 +50,19 @@ export default function InventarioPage() {
       setTimeout(() => setCopied(false), 2000)
       if (typeof toast === "function") toast("Enlace copiado al portapapeles", "ok")
       else alert("Enlace copiado al portapapeles")
+    } catch {
+      if (typeof toast === "function") toast("No se pudo copiar el enlace", "err")
+      else alert("No se pudo copiar el enlace")
+    }
+  }
+
+  const copyWholesaleLink = async () => {
+    try {
+      await navigator.clipboard.writeText(wholesaleCatalogUrl)
+      setCopiedWholesale(true)
+      setTimeout(() => setCopiedWholesale(false), 2000)
+      if (typeof toast === "function") toast("Enlace mayorista copiado", "ok")
+      else alert("Enlace mayorista copiado")
     } catch {
       if (typeof toast === "function") toast("No se pudo copiar el enlace", "err")
       else alert("No se pudo copiar el enlace")
@@ -60,15 +79,16 @@ export default function InventarioPage() {
 
   const data = useLoad(async () => {
     if (!storeId) return { products: [], inv: [], costs: [], moves: [] }
-    const [products, inv, costs, moves] = await Promise.all([
+    const [products, inv, costs, moves, wholesaleSettings] = await Promise.all([
       rows<Row>(supabase.from('products').select('id,name,sku,price,active').order('name')),
       rows<{ product_id: string; quantity: number }>(supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId)),
       isManager ? rows<{ product_id: string; unit_cost: number }>(supabase.from('product_costs').select('*')) : Promise.resolve([]),
       isManager
         ? rows<Move>(supabase.from('inventory_movements').select('*').eq('store_id', storeId).order('created_at', { ascending: false }).limit(25))
         : Promise.resolve([]),
+      getWholesaleSettingsAction(),
     ])
-    return { products, inv, costs, moves }
+    return { products, inv, costs, moves, wholesaleSettings }
   }, [storeId, isManager])
 
   const stock = useMemo(() => new Map((data.data?.inv ?? []).map((i) => [i.product_id, i.quantity])), [data.data])
@@ -169,14 +189,30 @@ export default function InventarioPage() {
         title="Inventario"
         sub={storeName ? `Existencias en ${storeName}` : "Selecciona un punto de venta"}
         actions={
-          <button
-            type="button"
-            onClick={() => setShare(true)}
-            className="btn-ghost btn-sm inline-flex items-center gap-2"
-          >
-            <Share2 size={15} />
-            <span>Compartir catálogo</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShareTab('wholesale')
+                setShare(true)
+              }}
+              className="rounded-2xl border border-purple-500/40 bg-purple-950/20 hover:bg-purple-900/30 text-purple-200 px-3.5 py-2 text-xs font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer"
+            >
+              <Crown size={14} className="text-purple-400" />
+              <span>Catálogo Al Por Mayor</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShareTab('retail')
+                setShare(true)
+              }}
+              className="btn-ghost btn-sm inline-flex items-center gap-2"
+            >
+              <Share2 size={15} />
+              <span>Compartir catálogo</span>
+            </button>
+          </div>
         }
       />
 
@@ -497,55 +533,145 @@ export default function InventarioPage() {
       )}
       {share && (
         <Modal
-          title="Compartir catálogo"
+          title="Compartir Catálogos en Línea"
           onClose={() => setShare(false)}
+          wide
           footer={
-            <div className="flex items-center gap-2">
-              <a
-                href={catalogUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-ghost btn-sm inline-flex items-center gap-1.5"
+            <div className="flex items-center justify-between w-full">
+              <Link
+                href="/admin/configuracion"
+                className="text-xs text-purple-300 hover:text-purple-200 flex items-center gap-1"
               >
-                <ExternalLink size={14} /> Abrir tienda
-              </a>
-              <button type="button" className="btn-ghost btn-sm" onClick={() => setShare(false)}>
-                Cerrar
-              </button>
+                <Settings size={13} />
+                <span>Editar mínimo de compra ({data.data?.wholesaleSettings?.minUnits ?? 3} uds) en Configuración</span>
+              </Link>
+              <div className="flex items-center gap-2">
+                <a
+                  href={shareTab === 'wholesale' ? wholesaleCatalogUrl : catalogUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-ghost btn-sm inline-flex items-center gap-1.5 text-xs"
+                >
+                  <ExternalLink size={14} /> Abrir tienda
+                </a>
+                <button type="button" className="btn-ghost btn-sm text-xs" onClick={() => setShare(false)}>
+                  Cerrar
+                </button>
+              </div>
             </div>
           }
         >
-          <div className="space-y-4">
-            <p className="text-sm text-black/55">
-              Comparte este enlace con tus clientes para que vean las existencias y precios actualizados en tiempo real.
-            </p>
-            <div className="flex gap-2">
-              <input
-                readOnly
-                value={catalogUrl}
-                onFocus={(e) => e.target.select()}
-                className="field !py-2.5 text-sm flex-1"
-              />
-              <button type="button" onClick={copyLink} className="btn-ghost btn-sm shrink-0">
-                {copied ? (
-                  <span className="inline-flex items-center gap-1">
-                    <Check size={14} /> Copiado
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1">
-                    <Copy size={14} /> Copiar
-                  </span>
-                )}
+          <div className="space-y-5">
+            {/* PESTAÑAS DETALLE VS MAYORISTA */}
+            <div className="flex items-center gap-2 border-b border-white/10 pb-3">
+              <button
+                type="button"
+                onClick={() => setShareTab('retail')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+                  shareTab === 'retail'
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'bg-white/[0.04] text-sand-200/60 hover:text-sand-100'
+                }`}
+              >
+                <span>🛍️ Catálogo Normal (Público al Detalle)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShareTab('wholesale')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+                  shareTab === 'wholesale'
+                    ? 'bg-purple-600 text-white shadow-sm'
+                    : 'bg-white/[0.04] text-sand-200/60 hover:text-sand-100'
+                }`}
+              >
+                <Crown size={14} />
+                <span>👑 Catálogo Al Por Mayor (B2B)</span>
               </button>
             </div>
-            <a
-              className="btn-primary w-full inline-flex items-center justify-center gap-2 text-center"
-              href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <MessageCircle size={16} /> Compartir por WhatsApp
-            </a>
+
+            {shareTab === 'retail' ? (
+              <div className="space-y-4">
+                <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 text-xs text-sand-200/80 leading-relaxed">
+                  Comparte este enlace con tus clientes para que vean las existencias y los precios oficiales de venta al público (PVP) en tiempo real.
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    readOnly
+                    value={catalogUrl}
+                    onFocus={(e) => e.target.select()}
+                    className="field !py-2.5 text-sm flex-1 font-mono"
+                  />
+                  <button type="button" onClick={copyLink} className="btn-ghost btn-sm shrink-0">
+                    {copied ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-400">
+                        <Check size={14} /> Copiado
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1">
+                        <Copy size={14} /> Copiar
+                      </span>
+                    )}
+                  </button>
+                </div>
+                <a
+                  className="btn-primary w-full inline-flex items-center justify-center gap-2 text-center py-2.5"
+                  href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <MessageCircle size={16} /> Compartir por WhatsApp
+                </a>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {/* TARJETA EXPLICATIVA AL POR MAYOR */}
+                <div className="rounded-2xl border border-purple-500/30 bg-purple-950/20 p-4 space-y-2 text-xs text-purple-200/90 leading-relaxed">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-sm text-sand-50 flex items-center gap-1.5">
+                      <Crown size={15} className="text-purple-400" /> Reglas del Catálogo al Por Mayor
+                    </span>
+                    <span className="rounded-full bg-purple-500/25 px-2.5 py-0.5 font-mono text-[11px] font-bold text-purple-200">
+                      Mínimo: {data.data?.wholesaleSettings?.minUnits ?? 3} uds
+                    </span>
+                  </div>
+                  <p>
+                    • <strong>Exclusividad de Mercancía:</strong> Solo los productos con <em>Precio al por Mayor</em> asignado son visibles para los mayoristas. Si un producto no tiene precio mayorista, queda oculto.
+                  </p>
+                  <p>
+                    • <strong>Acceso con Código:</strong> El mayorista debe ingresar su código asignado en <em>Admin → Clientes</em> para ver los precios mayoristas.
+                  </p>
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    readOnly
+                    value={wholesaleCatalogUrl}
+                    onFocus={(e) => e.target.select()}
+                    className="field !py-2.5 text-sm flex-1 font-mono text-purple-200 !border-purple-500/40 bg-purple-950/20"
+                  />
+                  <button type="button" onClick={copyWholesaleLink} className="btn-ghost btn-sm shrink-0">
+                    {copiedWholesale ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-400">
+                        <Check size={14} /> Copiado
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1">
+                        <Copy size={14} /> Copiar
+                      </span>
+                    )}
+                  </button>
+                </div>
+
+                <a
+                  className="w-full rounded-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-2.5 text-xs shadow-lift transition flex items-center justify-center gap-2"
+                  href={`https://wa.me/?text=${encodeURIComponent(shareWholesaleText)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <MessageCircle size={16} /> Compartir Catálogo Mayorista por WhatsApp
+                </a>
+              </div>
+            )}
           </div>
         </Modal>
       )}

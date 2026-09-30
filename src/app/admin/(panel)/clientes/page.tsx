@@ -1,7 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { Plus, Search, Wand2 } from 'lucide-react'
+import { Plus, Search, Wand2, Copy, MessageCircle, Crown } from 'lucide-react'
+import { generateWholesaleCodeAction } from '@/actions/wholesale'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, LiquidCard, Loading, Modal, PageTitle, statusTone, th, td } from '@/components/admin/ui'
 import { errMsg, one, rows, run, useLoad } from '@/components/admin/hooks'
@@ -23,6 +24,8 @@ interface Editing {
   phone: string
   notes: string
   active: boolean
+  customer_type: 'final' | 'wholesale'
+  wholesale_code: string
   codes: CodeRow[]
 }
 
@@ -89,23 +92,66 @@ export default function ClientesPage() {
   function open(c?: CustomerWithCodes) {
     if (!c) {
       if (!isManager) return
-      return setEdit({ name: '', phone: '', notes: '', active: true, codes: [] })
+      return setEdit({
+        name: '',
+        phone: '',
+        notes: '',
+        active: true,
+        customer_type: 'final',
+        wholesale_code: '',
+        codes: [],
+      })
     }
+    const isWholesale = Boolean(
+      c.notes?.includes('[TIPO:MAYORISTA]') ||
+      c.notes?.includes('[MAYORISTA]') ||
+      (c.customer_codes ?? []).some((k) => k.code.startsWith('MAY-'))
+    )
+    const wholesaleCode = (c.customer_codes ?? []).find((k) => k.code.startsWith('MAY-'))?.code || ''
+
     setEdit({
       id: c.id,
       name: c.name,
       phone: c.phone ?? '',
-      notes: c.notes ?? '',
+      notes: (c.notes ?? '').replace(/\[TIPO:MAYORISTA\]/g, '').replace(/\[MAYORISTA\]/g, '').trim(),
       active: c.active,
-      codes: (c.customer_codes ?? []).map((k) => ({
-        id: k.id,
-        code: k.code,
-        percent: String(k.discount_percent),
-        fixed: String(k.discount_fixed),
-        active: k.active,
-        expires: k.expires_at ? k.expires_at.slice(0, 10) : '',
-      })),
+      customer_type: isWholesale ? 'wholesale' : 'final',
+      wholesale_code: wholesaleCode,
+      codes: (c.customer_codes ?? [])
+        .filter((k) => !k.code.startsWith('MAY-'))
+        .map((k) => ({
+          id: k.id,
+          code: k.code,
+          percent: String(k.discount_percent),
+          fixed: String(k.discount_fixed),
+          active: k.active,
+          expires: k.expires_at ? k.expires_at.slice(0, 10) : '',
+        })),
     })
+  }
+
+  async function handleGenerateWholesaleCode() {
+    setBusy(true)
+    try {
+      const res = await generateWholesaleCodeAction()
+      if (res.success && res.code) {
+        setEdit((e) => (e ? { ...e, wholesale_code: res.code! } : e))
+        toast(`Código mayorista ${res.code} generado`)
+      } else {
+        toast(res.error || 'Error al generar código', 'err')
+      }
+    } catch (e: any) {
+      toast(e?.message || 'Error al generar código', 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function copyWholesaleLink(wCode: string) {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://infinitesmells.com'
+    const link = `${origin}/catalogo?mayorista=${wCode}`
+    navigator.clipboard.writeText(link)
+    toast('Enlace copiado al portapapeles')
   }
 
   function patchCode(i: number, patch: Partial<CodeRow>) {
@@ -129,10 +175,41 @@ export default function ClientesPage() {
     }
     setBusy(true)
     try {
-      const payload = { name: edit.name.trim(), phone: edit.phone.trim() || null, notes: edit.notes.trim() || null, active: edit.active }
+      let cleanNotes = edit.notes.trim().replace(/\[TIPO:MAYORISTA\]/g, '').replace(/\[MAYORISTA\]/g, '').trim()
+      if (edit.customer_type === 'wholesale') {
+        cleanNotes = cleanNotes ? `${cleanNotes} [TIPO:MAYORISTA]` : '[TIPO:MAYORISTA]'
+      }
+
+      const payload = {
+        name: edit.name.trim(),
+        phone: edit.phone.trim() || null,
+        notes: cleanNotes || null,
+        active: edit.active,
+      }
       let id = edit.id
       if (id) await run(supabase.from('customers').update(payload).eq('id', id))
       else id = (await one<{ id: string }>(supabase.from('customers').insert(payload).select('id').single())).id
+
+      // Si es mayorista, asegurar que tenga su código MAY- asignado y activo en customer_codes
+      if (edit.customer_type === 'wholesale') {
+        let wCode = edit.wholesale_code.trim()
+        if (!wCode) {
+          const gen = await generateWholesaleCodeAction()
+          if (gen.code) wCode = gen.code
+        }
+        if (wCode) {
+          await supabase.from('customer_codes').delete().eq('customer_id', id).ilike('code', 'MAY-%')
+          await supabase.from('customer_codes').insert({
+            customer_id: id,
+            code: wCode.toUpperCase(),
+            discount_percent: 0,
+            discount_fixed: 0,
+            active: true,
+          })
+        }
+      } else {
+        await supabase.from('customer_codes').delete().eq('customer_id', id).ilike('code', 'MAY-%')
+      }
 
       for (const c of edit.codes) {
         const row = {
@@ -211,7 +288,18 @@ export default function ClientesPage() {
                       className="cursor-pointer hover:bg-white/[0.02] transition"
                     >
                       <td className={td}>
-                        <p className="font-semibold text-sand-50">{c.name}</p>
+                        <div className="flex items-center gap-2">
+                          <p className="font-semibold text-sand-50">{c.name}</p>
+                          {(c.notes?.includes('[TIPO:MAYORISTA]') || (c.customer_codes ?? []).some((k) => k.code.startsWith('MAY-'))) ? (
+                            <span className="rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 px-2 py-0.5 text-[10px] font-bold flex items-center gap-1 shrink-0">
+                              <Crown size={10} /> Mayorista
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-white/5 text-sand-200/50 border border-white/10 px-2 py-0.5 text-[10px] shrink-0">
+                              Final
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-sand-200/50">{c.phone ?? 'Sin teléfono'}</p>
                       </td>
                       <td className={`${td} font-mono text-xs text-sand-200/70`}>{k?.code ?? '—'}</td>
@@ -274,6 +362,97 @@ export default function ClientesPage() {
           }
         >
           <div className="grid gap-4 sm:grid-cols-2">
+            {/* SELECTOR TIPO DE CLIENTE */}
+            <div className="sm:col-span-2 rounded-2xl border border-white/10 bg-white/[0.02] p-4">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-sand-200/70 mb-2.5">
+                Tipo de Cliente
+              </label>
+              <div className="flex flex-wrap items-center gap-5">
+                <label className="flex items-center gap-2 text-xs font-semibold text-sand-100 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="customer_type"
+                    value="final"
+                    checked={edit.customer_type !== 'wholesale'}
+                    onChange={() => setEdit({ ...edit, customer_type: 'final' })}
+                    className="accent-emerald-500 h-4 w-4"
+                  />
+                  <span>🛍️ Cliente Final (Venta al detalle)</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs font-semibold text-purple-300 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="customer_type"
+                    value="wholesale"
+                    checked={edit.customer_type === 'wholesale'}
+                    onChange={() => setEdit({ ...edit, customer_type: 'wholesale' })}
+                    className="accent-purple-500 h-4 w-4"
+                  />
+                  <span>👑 Cliente Mayorista (Venta al por mayor / B2B)</span>
+                </label>
+              </div>
+
+              {/* SECCIÓN MAYORISTA CON GENERACIÓN DE CÓDIGO ÚNICO */}
+              {edit.customer_type === 'wholesale' && (
+                <div className="mt-4 pt-3.5 border-t border-purple-500/25 rounded-2xl bg-purple-950/20 p-4 space-y-3.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <span className="text-xs font-bold uppercase tracking-wider text-purple-300 flex items-center gap-1.5">
+                        <Crown size={14} /> Código Único de Mayorista
+                      </span>
+                      <p className="text-[11px] text-purple-200/70 mt-0.5">
+                        Generado exclusivamente por la app. Desbloquea los precios al por mayor en el catálogo.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleGenerateWholesaleCode}
+                      className="rounded-xl border border-purple-500/40 bg-purple-600 hover:bg-purple-500 text-white font-bold px-3.5 py-1.5 text-xs shadow-lift transition flex items-center gap-1.5 shrink-0 cursor-pointer"
+                    >
+                      <Wand2 size={13} />
+                      <span>{edit.wholesale_code ? 'Regenerar código' : 'Generar código único'}</span>
+                    </button>
+                  </div>
+
+                  {edit.wholesale_code ? (
+                    <div className="space-y-2.5 pt-1 border-t border-purple-500/15">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="rounded-xl border border-purple-500/40 bg-black/50 px-3.5 py-1.5 font-mono font-extrabold text-sm text-purple-300 tracking-wider">
+                          {edit.wholesale_code}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => copyWholesaleLink(edit.wholesale_code)}
+                          className="rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sand-100 px-3 py-1.5 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Copy size={13} /> Copiar link de catálogo
+                        </button>
+                        {edit.phone && (
+                          <a
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            href={`https://wa.me/${edit.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hola ${edit.name}, aquí tienes tu acceso exclusivo al catálogo al por mayor de Infinite Smells con tu código único ${edit.wholesale_code}: ${typeof window !== 'undefined' ? window.location.origin : 'https://infinitesmells.com'}/catalogo?mayorista=${edit.wholesale_code}`)}`}
+                            className="rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-1.5 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm"
+                          >
+                            <MessageCircle size={13} /> Enviar por WhatsApp
+                          </a>
+                        )}
+                      </div>
+                      <p className="text-[11px] font-mono text-purple-300/80 truncate">
+                        Link directo: {typeof window !== 'undefined' ? window.location.origin : 'https://infinitesmells.com'}/catalogo?mayorista={edit.wholesale_code}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-purple-500/30 p-3 text-center text-xs text-purple-200/70">
+                      Haz clic en <strong>"Generar código único"</strong> para asignarle su código mayorista.
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
             <Field label="Nombre del Cliente *">
               <input
                 className="field !border-white/10 !bg-white/5 !text-sand-50"

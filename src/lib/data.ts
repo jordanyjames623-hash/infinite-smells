@@ -37,14 +37,40 @@ export async function getPublicMotherBottles(): Promise<MotherBottle[]> {
   }
 }
 
+export async function getPublicWholesalePrices(): Promise<Record<string, number>> {
+  try {
+    const { data } = await publicClient()
+      .from('settings')
+      .select('value')
+      .eq('key', 'product_wholesale_prices')
+      .maybeSingle()
+
+    if (!data || !data.value) return {}
+    if (typeof data.value === 'object' && !Array.isArray(data.value)) {
+      return data.value as Record<string, number>
+    }
+    if (typeof data.value === 'string') {
+      try {
+        return JSON.parse(data.value)
+      } catch {
+        return {}
+      }
+    }
+    return {}
+  } catch {
+    return {}
+  }
+}
+
 export async function getCatalog(): Promise<CatalogProduct[]> {
-  const [prodsRes, bottles] = await Promise.all([
+  const [prodsRes, bottles, wholesaleMap] = await Promise.all([
     publicClient()
       .from('catalog_products')
       .select('*')
       .order('featured', { ascending: false })
       .order('name'),
     getPublicMotherBottles(),
+    getPublicWholesalePrices(),
   ])
 
   const bottlesByProduct = new Map<string, MotherBottle>()
@@ -76,9 +102,12 @@ export async function getCatalog(): Promise<CatalogProduct[]> {
       }
     }
 
+    const wPrice = wholesaleMap[p.id] ? Number(wholesaleMap[p.id]) : null
+
     return {
       ...p,
       price: Number(p.price),
+      wholesale_price: wPrice && wPrice > 0 ? wPrice : null,
       original_price: p.original_price ? Number(p.original_price) : null,
       discount_percent: p.discount_percent ? Number(p.discount_percent) : 0,
       has_decants: hasDecants,
@@ -94,7 +123,10 @@ export async function getProductBySlug(slug: string): Promise<CatalogProduct | n
   const { data } = await publicClient().from('catalog_products').select('*').eq('slug', slug).maybeSingle()
   if (!data) return null
 
-  const bottles = await getPublicMotherBottles()
+  const [bottles, wholesaleMap] = await Promise.all([
+    getPublicMotherBottles(),
+    getPublicWholesalePrices(),
+  ])
   const bottle = bottles.find((b) => b.productId === data.id)
   const hasDecants = Boolean(bottle && Number(bottle.remainingMl) >= 5)
 
@@ -116,9 +148,12 @@ export async function getProductBySlug(slug: string): Promise<CatalogProduct | n
     }
   }
 
+  const wPrice = wholesaleMap[data.id] ? Number(wholesaleMap[data.id]) : null
+
   return {
     ...data,
     price: Number(data.price),
+    wholesale_price: wPrice && wPrice > 0 ? wPrice : null,
     original_price: data.original_price ? Number(data.original_price) : null,
     discount_percent: data.discount_percent ? Number(data.discount_percent) : 0,
     has_decants: hasDecants,
@@ -164,6 +199,10 @@ export async function getPublicSettings(): Promise<PublicSettings> {
   const tiktokUrl = map.get('tiktok_url') ? String(map.get('tiktok_url')) : undefined
   const facebookUrl = map.get('facebook_url') ? String(map.get('facebook_url')) : undefined
 
+  const wholesaleMinUnits = map.has('wholesale_min_units') ? Number(map.get('wholesale_min_units')) : 3
+  const wholesaleMinAmount = map.has('wholesale_min_amount') ? Number(map.get('wholesale_min_amount')) : 0
+  const wholesaleEnabled = map.get('wholesale_enabled') !== false
+
   return {
     name: String(map.get('business_name') ?? BRAND),
     whatsapp: wa || FALLBACK_WHATSAPP,
@@ -178,5 +217,8 @@ export async function getPublicSettings(): Promise<PublicSettings> {
       sfm: feeSfm,
       otherCity: feeOtherCity,
     },
+    wholesaleMinUnits,
+    wholesaleMinAmount,
+    wholesaleEnabled,
   }
 }

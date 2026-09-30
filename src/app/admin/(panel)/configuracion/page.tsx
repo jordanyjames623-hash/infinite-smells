@@ -7,6 +7,7 @@ import { Field, LiquidCard, Loading, PageTitle } from '@/components/admin/ui'
 import { rows, useLoad } from '@/components/admin/hooks'
 import { waNumber } from '@/lib/format'
 import {
+  Crown,
   AlertTriangle,
   Building2,
   Check,
@@ -32,6 +33,7 @@ import {
   User,
   X,
 } from 'lucide-react'
+import { saveWholesaleSettingsAction, getWholesaleSettingsAction } from '@/actions/wholesale'
 import {
   saveSettingsAction,
   updateCompanySettingsAction,
@@ -45,7 +47,7 @@ export default function ConfiguracionPage() {
   const { company, companyId, profile, supabase, toast, reloadCompany } = useAdmin()
 
   // Control de Pestañas
-  const [activeTab, setActiveTab] = useState<'perfil' | 'empresa' | 'apariencia' | 'tienda' | 'envios' | 'seguridad'>('perfil')
+  const [activeTab, setActiveTab] = useState<'perfil' | 'empresa' | 'apariencia' | 'tienda' | 'envios' | 'mayoristas' | 'seguridad'>('perfil')
 
   // Estado 1: Mi Perfil
   const [fullName, setFullName] = useState('')
@@ -84,6 +86,12 @@ export default function ConfiguracionPage() {
   const [feeDelivery, setFeeDelivery] = useState('150')
   const [feeOtherCity, setFeeOtherCity] = useState('300')
   const [savingShipping, setSavingShipping] = useState(false)
+
+  // Estado Mayoristas & B2B
+  const [wholesaleMinUnits, setWholesaleMinUnits] = useState('3')
+  const [wholesaleMinAmount, setWholesaleMinAmount] = useState('0')
+  const [wholesaleEnabled, setWholesaleEnabled] = useState(true)
+  const [savingWholesale, setSavingWholesale] = useState(false)
 
   // Estado 6: Seguridad & Zona de Peligro
   const [hasCustomDangerPin, setHasCustomDangerPin] = useState(false)
@@ -150,6 +158,10 @@ export default function ConfiguracionPage() {
     const baseFee = String(map.get('shipping_fee') ?? '150')
     setFeeDelivery(String(map.get('shipping_fee_delivery') ?? baseFee))
     setFeeOtherCity(String(map.get('shipping_fee_other_city') ?? map.get('shipping_fee_otra_ciudad') ?? '300'))
+
+    setWholesaleMinUnits(String(map.get('wholesale_min_units') ?? '3'))
+    setWholesaleMinAmount(String(map.get('wholesale_min_amount') ?? '0'))
+    setWholesaleEnabled(map.get('wholesale_enabled') !== false)
 
     if (settingsData.data.pinStatus) {
       setHasCustomDangerPin(Boolean(settingsData.data.pinStatus.hasCustomPin))
@@ -326,6 +338,30 @@ export default function ConfiguracionPage() {
       toast(e?.message || 'Error al guardar tienda', 'err')
     } finally {
       setSavingStore(false)
+    }
+  }
+
+  // Acción Mayoristas: Guardar Condiciones de Venta al por Mayor
+  async function handleSaveWholesale(e: React.FormEvent) {
+    e.preventDefault()
+    setSavingWholesale(true)
+    try {
+      const res = await saveWholesaleSettingsAction({
+        minUnits: Number(wholesaleMinUnits) || 3,
+        minAmount: Number(wholesaleMinAmount) || 0,
+        enabled: wholesaleEnabled,
+      })
+
+      if (!res.success) {
+        return toast(res.error || 'Error al guardar condiciones mayoristas', 'err')
+      }
+
+      toast('Condiciones de venta al por mayor guardadas exitosamente')
+      settingsData.reload()
+    } catch (e: any) {
+      toast(e?.message || 'Error al guardar ajustes', 'err')
+    } finally {
+      setSavingWholesale(false)
     }
   }
 
@@ -507,6 +543,19 @@ export default function ConfiguracionPage() {
         >
           <Truck size={14} />
           <span>Tarifas de Envíos</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('mayoristas')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+            activeTab === 'mayoristas'
+              ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-sm'
+              : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
+          }`}
+        >
+          <Crown size={14} />
+          <span>Ventas al por Mayor (B2B)</span>
         </button>
 
         <button
@@ -1037,6 +1086,96 @@ export default function ConfiguracionPage() {
                   >
                     <Save size={15} />
                     <span>{savingShipping ? 'Guardando…' : 'Guardar Tarifas de Envío'}</span>
+                  </button>
+                </form>
+              </LiquidCard>
+            </div>
+          )}
+
+          {/* ================= PESTAÑA MAYORISTAS: CONDICIONES B2B ================= */}
+          {activeTab === 'mayoristas' && (
+            <div className="max-w-2xl space-y-6 animate-fade-in">
+              <LiquidCard>
+                <form onSubmit={handleSaveWholesale} className="space-y-5">
+                  <div className="border-b border-white/10 pb-3 flex items-center justify-between">
+                    <div>
+                      <h3 className="font-display text-base font-bold text-sand-50 flex items-center gap-2">
+                        <Crown size={16} className="text-purple-400" /> Condiciones de Venta al por Mayor
+                      </h3>
+                      <p className="text-xs text-sand-200/60 mt-0.5">
+                        Define los requisitos obligatorios para que un cliente mayorista pueda procesar su pedido.
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-purple-500/20 border border-purple-500/30 px-3 py-0.5 text-xs font-bold text-purple-300">
+                      B2B
+                    </span>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field
+                      label="Mínimo de Unidades por Pedido"
+                      hint="Frascos surtidos necesarios para procesar la orden"
+                    >
+                      <div className="relative">
+                        <input
+                          type="number"
+                          min="1"
+                          max="1000"
+                          step="1"
+                          required
+                          className="field !py-2 font-mono font-bold text-sm text-purple-200 !border-purple-500/40 bg-purple-950/20"
+                          value={wholesaleMinUnits}
+                          onChange={(e) => setWholesaleMinUnits(e.target.value)}
+                        />
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-purple-300 font-bold pointer-events-none">
+                          uds
+                        </span>
+                      </div>
+                    </Field>
+
+                    <Field
+                      label="Monto Mínimo de Compra (RD$)"
+                      hint="Opcional. Coloca 0 si solo aplica por unidades"
+                    >
+                      <div className="relative">
+                        <input
+                          type="number"
+                          min="0"
+                          step="100"
+                          className="field !py-2 font-mono font-bold text-sm text-sand-50"
+                          value={wholesaleMinAmount}
+                          onChange={(e) => setWholesaleMinAmount(e.target.value)}
+                          placeholder="0 = Desactivado"
+                        />
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-sand-200/50 font-bold pointer-events-none">
+                          RD$
+                        </span>
+                      </div>
+                    </Field>
+                  </div>
+
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 space-y-3">
+                    <h4 className="text-xs font-bold text-sand-100 uppercase tracking-wider">
+                      Reglas del Carrito y Catálogo Mayorista
+                    </h4>
+                    <ul className="space-y-2 text-xs text-sand-200/70 list-disc pl-4 leading-relaxed">
+                      <li>
+                        <strong>Validación en Carrito:</strong> Si el mayorista intenta pagar con menos de{' '}
+                        <strong className="text-purple-300">{wholesaleMinUnits || 3} unidades</strong>, el botón de compra se bloquea y se le muestra una barra de progreso indicándole cuántos frascos le faltan.
+                      </li>
+                      <li>
+                        <strong>Visibilidad de Mercancía:</strong> Solo los productos a los que les hayas asignado un <em>Precio al por Mayor</em> en el inventario serán visibles para los clientes mayoristas.
+                      </li>
+                    </ul>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={savingWholesale}
+                    className="rounded-full bg-purple-600 hover:bg-purple-500 text-white font-bold px-5 py-2.5 text-xs shadow-lift transition flex items-center gap-2 cursor-pointer active:scale-95 disabled:opacity-50"
+                  >
+                    <Save size={15} />
+                    <span>{savingWholesale ? 'Guardando…' : 'Guardar Condiciones Mayoristas'}</span>
                   </button>
                 </form>
               </LiquidCard>

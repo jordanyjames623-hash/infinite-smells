@@ -22,6 +22,7 @@ import { Badge, Field, Loading, Modal, PageTitle, th, td } from '@/components/ad
 import { errMsg, one, rows, run, useLoad } from '@/components/admin/hooks'
 import { money, slugify } from '@/lib/format'
 import type { Category, Product } from '@/lib/types'
+import { saveProductWholesalePriceAction } from '@/actions/wholesale'
 
 interface Editing {
   notes: string
@@ -33,6 +34,7 @@ interface Editing {
   description: string
   category_id: string
   price: string
+  wholesale_price: string
   cost: string
   marginPct: string
   active: boolean
@@ -52,6 +54,7 @@ const blank = (): Editing => ({
   description: '',
   category_id: '',
   price: '',
+  wholesale_price: '',
   cost: '',
   marginPct: '50',
   active: true,
@@ -75,15 +78,24 @@ export default function ProductosPage() {
   const [sortBy, setSortBy] = useState<string>('name_asc')
 
   const data = useLoad(async () => {
-    const [products, categories, costs, inv] = await Promise.all([
+    const [products, categories, costs, inv, wholesaleRes] = await Promise.all([
       rows<Product>(supabase.from('products').select('*').order('name')),
       rows<Category>(supabase.from('categories').select('*').order('sort_order')),
       isManager ? rows<{ product_id: string; unit_cost: number }>(supabase.from('product_costs').select('*')) : Promise.resolve([]),
       storeId
         ? rows<{ product_id: string; quantity: number }>(supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId))
         : Promise.resolve([]),
+      supabase.from('settings').select('value').eq('key', 'product_wholesale_prices').maybeSingle(),
     ])
-    return { products, categories, costs, inv }
+    let wholesalePrices: Record<string, number> = {}
+    if (wholesaleRes.data?.value) {
+      if (typeof wholesaleRes.data.value === 'object' && !Array.isArray(wholesaleRes.data.value)) {
+        wholesalePrices = wholesaleRes.data.value as Record<string, number>
+      } else if (typeof wholesaleRes.data.value === 'string') {
+        try { wholesalePrices = JSON.parse(wholesaleRes.data.value) } catch {}
+      }
+    }
+    return { products, categories, costs, inv, wholesalePrices }
   }, [storeId, isManager])
 
   const costOf = useMemo(() => new Map((data.data?.costs ?? []).map((c) => [c.product_id, Number(c.unit_cost)])), [data.data])
@@ -187,6 +199,7 @@ export default function ProductosPage() {
       description: p.description ?? '',
       category_id: p.category_id ?? '',
       price: String(p.price),
+      wholesale_price: p.id && data.data?.wholesalePrices?.[p.id] ? String(data.data.wholesalePrices[p.id]) : '',
       cost: curCost,
       marginPct: mStr,
       active: p.active,
@@ -284,6 +297,9 @@ export default function ProductosPage() {
             p_note: 'Existencia inicial',
           }),
         )
+      }
+      if (id) {
+        await saveProductWholesalePriceAction(id, edit.wholesale_price.trim() !== '' ? Number(edit.wholesale_price) : null)
       }
       toast('Producto guardado')
       setEdit(null)
@@ -596,6 +612,15 @@ export default function ProductosPage() {
                       <span className="font-mono text-base font-bold text-emerald-400">
                         {money(p.price)}
                       </span>
+                      {data.data?.wholesalePrices?.[p.id] ? (
+                        <span className="text-[10px] font-mono text-purple-300 font-bold block">
+                          👑 Mayor: {money(data.data.wholesalePrices[p.id])}
+                        </span>
+                      ) : (
+                        <span className="text-[9px] text-sand-200/40 block">
+                          Sin precio mayor
+                        </span>
+                      )}
                     </div>
 
                     {isManager && cost !== undefined && (
@@ -687,6 +712,15 @@ export default function ProductosPage() {
                   <div className="text-left sm:text-right">
                     <span className="text-[10px] text-sand-200/50 block">Precio PVP</span>
                     <span className="font-mono text-xl font-bold text-emerald-400">{money(p.price)}</span>
+                    {data.data?.wholesalePrices?.[p.id] ? (
+                      <span className="text-[11px] font-mono text-purple-300 font-bold block">
+                        👑 Mayor: {money(data.data.wholesalePrices[p.id])}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-sand-200/40 block">
+                        Sin precio mayor
+                      </span>
+                    )}
                     {isManager && cost !== undefined && (
                       <p className="text-[11px] font-mono text-sand-200/50 mt-0.5">
                         Costo: {money(cost)} {marginPct !== null && <span className="text-emerald-300 font-bold">(+{marginPct}%)</span>}
@@ -903,6 +937,33 @@ export default function ProductosPage() {
                       onChange={(e) => handlePriceChange(e.target.value)}
                     />
                   </div>
+
+                  {/* 4. Precio al por Mayor B2B */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-semibold text-purple-300 block flex items-center gap-1">
+                        <span>👑 Precio al por Mayor (RD$)</span>
+                      </label>
+                      {Number(edit.wholesale_price) > 0 && Number(edit.cost) > 0 && (
+                        <span className="text-[10px] font-mono text-purple-300 font-bold">
+                          +{Math.round(((Number(edit.wholesale_price) - Number(edit.cost)) / Number(edit.cost)) * 100)}% mg.
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      className="field !py-2 font-mono font-bold text-sm text-purple-200 !border-purple-500/40 bg-purple-950/20 placeholder:text-sand-200/30"
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputMode="decimal"
+                      placeholder="Dejar vacío = No visible B2B"
+                      value={edit.wholesale_price}
+                      onChange={(e) => set('wholesale_price', e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="rounded-xl border border-purple-500/20 bg-purple-950/15 p-2.5 text-[11px] text-purple-200/80 leading-relaxed">
+                  ℹ️ <strong>Regla del Catálogo Mayorista:</strong> Si dejas el precio al por mayor vacío, este producto quedará oculto en el catálogo para mayoristas. Una vez le asignes un precio mayorista aquí, se mostrará automáticamente a los mayoristas.
                 </div>
 
                 {/* Presets rápidos de margen */}

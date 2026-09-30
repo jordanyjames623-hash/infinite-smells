@@ -134,6 +134,7 @@ export interface CatalogProduct {
   notes?: string | null
   image_url: string | null
   price: number
+  wholesale_price?: number | null
   original_price?: number | null
   discount_percent?: number | null
   featured: boolean
@@ -161,6 +162,7 @@ export interface Product {
   notes?: string | null
   category_id: string | null
   price: number
+  wholesale_price?: number | null
   original_price?: number | null
   discount_percent?: number | null
   image_url: string | null
@@ -174,6 +176,8 @@ export interface Customer {
   name: string
   phone: string | null
   notes: string | null
+  customer_type?: 'final' | 'wholesale'
+  wholesale_code?: string | null
   active: boolean
   created_at: string
 }
@@ -370,6 +374,9 @@ export interface PublicSettings {
   facebookUrl?: string
   shippingFee: number
   shippingRates: ShippingRates
+  wholesaleMinUnits?: number
+  wholesaleMinAmount?: number
+  wholesaleEnabled?: boolean
 }
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {

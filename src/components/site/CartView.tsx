@@ -77,7 +77,7 @@ export function CartView({
   }
 }) {
   const supabase = getSupabase()
-  const { lines, ready, code, setQty, remove, clear, setCode } = useCart()
+  const { lines, ready, code, setQty, remove, clear, setCode, isWholesale, wholesaleCustomer, wholesaleSettings } = useCart()
 
   const [products, setProducts] = useState<Record<string, CatalogProduct>>({})
   const [priced, setPriced] = useState<Priced | null>(null)
@@ -178,6 +178,22 @@ export function CartView({
       setErr('')
       setCodeMsg('')
       setAppliedCode(code)
+      if (isWholesale) {
+        let wsSubtotal = 0
+        const wsLines = d.lines.map((l) => {
+          const prod = products[l.product_id]
+          const wsPrice = prod?.wholesale_price && Number(prod.wholesale_price) > 0 ? Number(prod.wholesale_price) : l.unit_price
+          const lineTot = wsPrice * l.quantity
+          wsSubtotal += lineTot
+          return {
+            ...l,
+            unit_price: wsPrice,
+            line_total: lineTot,
+          }
+        })
+        d.lines = wsLines
+        d.subtotal = wsSubtotal
+      }
       setPriced(d)
     }, 250)
     return () => clearTimeout(t)
@@ -276,6 +292,10 @@ export function CartView({
     }
   }
 
+  const totalUnits = useMemo(() => lines.reduce((acc, l) => acc + l.qty, 0), [lines])
+  const minWholesaleUnits = Number(wholesaleSettings?.minUnits || 3)
+  const isWholesaleConditionMet = !isWholesale || totalUnits >= minWholesaleUnits
+
   const rates = useMemo(
     () => ({
       delivery: Number(shippingRates?.delivery ?? 150),
@@ -352,6 +372,9 @@ export function CartView({
       ? `Transferencia (${currentBankObj.bank})`
       : (delivery === 'delivery' ? 'Efectivo contra entrega' : 'Efectivo al retirar en tienda')
 
+    const wholesaleNote = isWholesale
+      ? `[PEDIDO MAYORISTA B2B] Cliente: ${wholesaleCustomer?.name || name} (Código: ${wholesaleCustomer?.code || ''})`
+      : ''
     const collabNote = appliedCollab
       ? `[Colaborador: ${appliedCollab.name} (${appliedCollab.code}) ID:${appliedCollab.id}]`
       : ''
@@ -362,7 +385,7 @@ export function CartView({
       ? `[Pago: ${paymentMethodLabel}${paymentReference.trim() ? ` · Ref: ${paymentReference.trim()}` : ''}${uploadedReceiptUrl ? ` · Comprobante: ${uploadedReceiptUrl}` : ''}]`
       : `[Pago: ${paymentMethodLabel}]`
 
-    const fullNotes = [notes.trim(), shippingNote, collabNote, paymentNote].filter(Boolean).join(' · ')
+    const fullNotes = [wholesaleNote, notes.trim(), shippingNote, collabNote, paymentNote].filter(Boolean).join(' · ')
 
     const { data, error } = await supabase.rpc('place_catalog_order', {
       p_items: lines.map((l) => ({ product_id: l.id, quantity: l.qty })),
@@ -886,6 +909,37 @@ export function CartView({
       <aside className="glass-soft space-y-5 rounded-[32px] p-6 lg:sticky lg:top-28">
         <h2 className="font-display text-3xl font-semibold text-army-950">Resumen</h2>
 
+        {/* TARJETA MODO MAYORISTA Y PROGRESO DE CONDICIÓN MÍNIMA */}
+        {isWholesale && (
+          <div className="rounded-2xl border border-purple-500/40 bg-purple-50 p-4 space-y-2.5 dark:bg-purple-950/30">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
+                👑 Pedido Mayorista ({totalUnits} de {minWholesaleUnits} uds)
+              </span>
+              <span className="font-mono font-bold text-purple-700 dark:text-purple-300">
+                {Math.min(100, Math.round((totalUnits / minWholesaleUnits) * 100))}%
+              </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-purple-200/80 dark:bg-black/50 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-300 ${
+                  totalUnits >= minWholesaleUnits ? 'bg-emerald-500' : 'bg-purple-600'
+                }`}
+                style={{ width: `${Math.min(100, (totalUnits / minWholesaleUnits) * 100)}%` }}
+              />
+            </div>
+            {totalUnits < minWholesaleUnits ? (
+              <p className="text-xs text-amber-800 dark:text-amber-300 font-medium">
+                ⚠️ Agrega {minWholesaleUnits - totalUnits} perfume{minWholesaleUnits - totalUnits > 1 ? 's' : ''} más para completar el mínimo mayorista de {minWholesaleUnits} frascos.
+              </p>
+            ) : (
+              <p className="text-xs text-emerald-800 dark:text-emerald-300 font-medium">
+                ✅ ¡Condición mayorista cumplida! ({totalUnits} unidades en el pedido).
+              </p>
+            )}
+          </div>
+        )}
+
         {/* APARTADO CÓDIGO DE COLABORACIÓN */}
         <div className="rounded-2xl border border-army-800/15 bg-army-50/70 p-4 space-y-2.5">
           <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-army-900">
@@ -1022,10 +1076,29 @@ export function CartView({
         <button
           type="button"
           onClick={send}
-          disabled={sending || pricing || !priced || hasIssues || (paymentMethod === 'transfer' && !receiptFile)}
-          className="btn-primary w-full !py-4"
+          disabled={
+            sending ||
+            pricing ||
+            !priced ||
+            hasIssues ||
+            (paymentMethod === 'transfer' && !receiptFile) ||
+            (isWholesale && !isWholesaleConditionMet)
+          }
+          className={`btn-primary w-full !py-4 ${
+            isWholesale && !isWholesaleConditionMet
+              ? 'opacity-50 cursor-not-allowed !bg-purple-900/60'
+              : isWholesale
+              ? '!bg-purple-700 hover:!bg-purple-600 text-white shadow-lift'
+              : ''
+          }`}
         >
-          {sending ? 'Generando pedido…' : 'Generar pedido'}
+          {sending
+            ? 'Generando pedido…'
+            : isWholesale && !isWholesaleConditionMet
+            ? `Mínimo ${minWholesaleUnits} unidades requeridas`
+            : isWholesale
+            ? '👑 Generar Pedido Mayorista'
+            : 'Generar pedido'}
         </button>
         <p className="text-center text-xs text-black/40">
           Guardamos tu pedido y te damos la opción de continuar en WhatsApp.

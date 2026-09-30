@@ -4,10 +4,24 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 const KEY = 'is_cart_v1'
 const CODE_KEY = 'is_code_v1'
+const WHOLESALE_KEY = 'is_wholesale_session_v1'
 
 export interface CartLine {
   id: string
   qty: number
+}
+
+export interface WholesaleCustomerSession {
+  id: string
+  name: string
+  code: string
+  phone?: string | null
+}
+
+export interface WholesaleSettingsState {
+  minUnits: number
+  minAmount: number
+  enabled: boolean
 }
 
 interface CartCtx {
@@ -15,6 +29,11 @@ interface CartCtx {
   count: number
   ready: boolean
   code: string
+  isWholesale: boolean
+  wholesaleCustomer: WholesaleCustomerSession | null
+  wholesaleSettings: WholesaleSettingsState | null
+  activateWholesale: (customer: WholesaleCustomerSession, settings?: WholesaleSettingsState) => void
+  deactivateWholesale: () => void
   add: (id: string, qty?: number) => void
   setQty: (id: string, qty: number) => void
   remove: (id: string) => void
@@ -24,11 +43,15 @@ interface CartCtx {
 
 const Ctx = createContext<CartCtx | null>(null)
 
-// El carrito del visitante vive en su navegador. Solo guarda IDs y cantidades:
-// los precios y descuentos SIEMPRE los calcula el servidor.
 export function CartProvider({ children }: { children: ReactNode }) {
   const [lines, setLines] = useState<CartLine[]>([])
   const [code, setCodeState] = useState('')
+  const [wholesaleCustomer, setWholesaleCustomer] = useState<WholesaleCustomerSession | null>(null)
+  const [wholesaleSettings, setWholesaleSettings] = useState<WholesaleSettingsState | null>({
+    minUnits: 3,
+    minAmount: 0,
+    enabled: true,
+  })
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
@@ -39,6 +62,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
         setLines(parsed.filter((l) => typeof l.id === 'string' && l.qty > 0).slice(0, 50))
       }
       setCodeState(localStorage.getItem(CODE_KEY) ?? '')
+
+      const rawWholesale = localStorage.getItem(WHOLESALE_KEY)
+      if (rawWholesale) {
+        const parsedWs = JSON.parse(rawWholesale)
+        if (parsedWs?.customer?.code) {
+          setWholesaleCustomer(parsedWs.customer)
+          if (parsedWs.settings) setWholesaleSettings(parsedWs.settings)
+        }
+      }
     } catch {
       // almacenamiento no disponible
     }
@@ -54,6 +86,30 @@ export function CartProvider({ children }: { children: ReactNode }) {
       // almacenamiento no disponible
     }
   }, [lines, code, ready])
+
+  const activateWholesale = useCallback(
+    (customer: WholesaleCustomerSession, settings?: WholesaleSettingsState) => {
+      setWholesaleCustomer(customer)
+      if (settings) setWholesaleSettings(settings)
+      try {
+        localStorage.setItem(
+          WHOLESALE_KEY,
+          JSON.stringify({
+            customer,
+            settings: settings || { minUnits: 3, minAmount: 0, enabled: true },
+          }),
+        )
+      } catch {}
+    },
+    [],
+  )
+
+  const deactivateWholesale = useCallback(() => {
+    setWholesaleCustomer(null)
+    try {
+      localStorage.removeItem(WHOLESALE_KEY)
+    } catch {}
+  }, [])
 
   const add = useCallback((id: string, qty = 1) => {
     setLines((prev) => {
@@ -76,26 +132,47 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [])
   const setCode = useCallback((c: string) => setCodeState(c.trim().toUpperCase()), [])
 
+  const isWholesale = Boolean(wholesaleCustomer && wholesaleCustomer.code)
+
   const value = useMemo<CartCtx>(
     () => ({
       lines,
       count: lines.reduce((n, l) => n + l.qty, 0),
       ready,
       code,
+      isWholesale,
+      wholesaleCustomer,
+      wholesaleSettings,
+      activateWholesale,
+      deactivateWholesale,
       add,
       setQty,
       remove,
       clear,
       setCode,
     }),
-    [lines, code, ready, add, setQty, remove, clear, setCode],
+    [
+      lines,
+      ready,
+      code,
+      isWholesale,
+      wholesaleCustomer,
+      wholesaleSettings,
+      activateWholesale,
+      deactivateWholesale,
+      add,
+      setQty,
+      remove,
+      clear,
+      setCode,
+    ],
   )
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
-export function useCart() {
-  const c = useContext(Ctx)
-  if (!c) throw new Error('useCart debe usarse dentro de CartProvider')
-  return c
+export function useCart(): CartCtx {
+  const v = useContext(Ctx)
+  if (!v) throw new Error('useCart debe usarse dentro de <CartProvider>')
+  return v
 }
