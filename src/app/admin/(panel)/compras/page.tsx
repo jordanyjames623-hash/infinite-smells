@@ -70,7 +70,11 @@ export default function ComprasPage() {
   const [orderHandling, setOrderHandling] = useState<string>('')
   const [orderShipping, setOrderShipping] = useState<string>('')
   const [orderNotes, setOrderNotes] = useState('')
+  const [orderInvoiceNumber, setOrderInvoiceNumber] = useState('')
+  const [orderStatus, setOrderStatus] = useState<'ordered' | 'draft'>('ordered')
   const [prodSearch, setProdSearch] = useState('')
+  const [modalReceiveOrder, setModalReceiveOrder] = useState<any | null>(null)
+  const [isReceivingOrder, setIsReceivingOrder] = useState(false)
 
   // ================= MODAL VISTA PREVIA & COMPARTIR =================
   const [previewOrder, setPreviewOrder] = useState<any | null>(null)
@@ -256,8 +260,9 @@ export default function ComprasPage() {
         items: orderItems,
         handlingCost: newOrderHandlingNum,
         shippingCost: newOrderShippingNum,
+        invoiceNumber: orderInvoiceNumber.trim() || null,
         notes: orderNotes.trim() || null,
-        status: 'draft', // Por Confirmar / En Espera
+        status: orderStatus, // 'ordered' (En Camino) o 'draft' (Por Confirmar)
       })
 
       if (!res.success || !res.order) {
@@ -288,6 +293,8 @@ export default function ComprasPage() {
       setOrderHandling('')
       setOrderShipping('')
       setOrderNotes('')
+      setOrderInvoiceNumber('')
+      setOrderStatus('ordered')
       data.reload()
     } catch (e: any) {
       toast(e?.message || 'Error al emitir orden de compra', 'err')
@@ -340,19 +347,26 @@ export default function ComprasPage() {
     }
   }
 
-  // Recepción de mercancía física
-  async function handleReceiveOrder(order: any) {
-    if (!confirm(`¿Confirmar recepción física de mercancía para la orden #${order.order_number}?`)) return
+  // Recepción de mercancía física con confirmación y desglose de costo promedio y nuevo PVP
+  function handleReceiveOrder(order: any) {
+    setModalReceiveOrder(order)
+  }
 
+  async function executeConfirmReceive() {
+    if (!modalReceiveOrder) return
+    setIsReceivingOrder(true)
     try {
-      const res = await receivePurchaseOrderAction(order.id)
+      const res = await receivePurchaseOrderAction(modalReceiveOrder.id)
       if (!res.success) {
         return toast(res.error || 'Error al recibir orden', 'err')
       }
-      toast('Mercancía ingresada al inventario y cuenta por pagar generada')
+      toast(`¡Orden #${modalReceiveOrder.order_number} recibida con éxito! Stock sumado, costos promedio ponderados y nuevos PVP actualizados.`)
+      setModalReceiveOrder(null)
       data.reload()
     } catch (e: any) {
       toast(e?.message || 'Error al recibir orden', 'err')
+    } finally {
+      setIsReceivingOrder(false)
     }
   }
 
@@ -460,6 +474,8 @@ Favor confirmar disponibilidad y tarifas de envío.`
                 setOrderHandling('')
                 setOrderShipping('')
                 setOrderNotes('')
+                setOrderInvoiceNumber('')
+                setOrderStatus('ordered')
                 setOrderStoreId(storeId || stores[0]?.id || '')
                 setModalOrder(true)
               }}
@@ -880,7 +896,7 @@ Favor confirmar disponibilidad y tarifas de envío.`
                 </span>
                 <span className="text-[11px] text-sand-200/40">Campos obligatorios (*)</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <Field label="Proveedor (Suplidor) *">
                   <select
                     value={orderSupplierId}
@@ -898,6 +914,16 @@ Favor confirmar disponibilidad y tarifas de envío.`
                   </select>
                 </Field>
 
+                <Field label="No. Factura / Referencia Suplidor">
+                  <input
+                    type="text"
+                    placeholder="Ej: FAC-2026-8812"
+                    value={orderInvoiceNumber}
+                    onChange={(e) => setOrderInvoiceNumber(e.target.value)}
+                    className="field !border-white/10 !bg-white/5 !text-sand-50"
+                  />
+                </Field>
+
                 <Field label="Sucursal de Destino / Almacén *">
                   <select
                     value={orderStoreId || storeId}
@@ -909,6 +935,21 @@ Favor confirmar disponibilidad y tarifas de envío.`
                         {s.name}
                       </option>
                     ))}
+                  </select>
+                </Field>
+
+                <Field label="Estado Inicial">
+                  <select
+                    value={orderStatus}
+                    onChange={(e) => setOrderStatus(e.target.value as 'ordered' | 'draft')}
+                    className="field !border-white/10 !bg-white/5 !text-sand-50 font-semibold"
+                  >
+                    <option value="ordered" className="bg-army-950 text-white">
+                      🚚 En Camino (Mercancía despachada)
+                    </option>
+                    <option value="draft" className="bg-army-950 text-white">
+                      📝 Por Confirmar (Cotización / Borrador)
+                    </option>
                   </select>
                 </Field>
               </div>
@@ -1095,6 +1136,41 @@ Favor confirmar disponibilidad y tarifas de envío.`
                             <Trash2 size={15} />
                           </button>
                         </div>
+
+                        {/* BALANCE EN VIVO: COSTO PROMEDIO PONDERADO & NUEVO PVP */}
+                        {(() => {
+                          const catProd = catalogProducts.find((p) => p.id === it.productId)
+                          const currentStock = catProd?.stock ?? 0
+                          const prevCost = catProd?.currentCost ?? it.unitCost
+                          const marginPct = catProd?.marginPct ?? 50
+                          const qty = Number(it.quantity) || 1
+                          const suppCost = Number(it.unitCost) || 0
+                          const weightedCost =
+                            currentStock > 0 && prevCost > 0 && suppCost > 0
+                              ? Math.round((currentStock * prevCost + qty * suppCost) / (currentStock + qty))
+                              : suppCost
+                          const projectedPvp = Math.round(weightedCost * (1 + marginPct / 100))
+
+                          return (
+                            <div className="w-full pt-2.5 mt-1 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <div className="flex flex-wrap items-center gap-2 text-sand-200/60 font-mono text-[11px]">
+                                <span>Stock en tienda: <strong className="text-sand-100 font-semibold">{currentStock} uds</strong></span>
+                                <span>•</span>
+                                <span>Costo anterior: <strong className="text-sand-100 font-semibold">{money(prevCost)}</strong></span>
+                                <span>•</span>
+                                <span>Margen: <strong className="text-emerald-400 font-bold">+{marginPct}%</strong></span>
+                              </div>
+                              <div className="flex items-center gap-2 font-mono">
+                                <span className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 text-[11px] text-emerald-300 font-bold">
+                                  ➜ Costo Promedio: {money(weightedCost)}
+                                </span>
+                                <span className="rounded-lg bg-blue-500/10 border border-blue-500/30 px-2 py-0.5 text-[11px] text-blue-300 font-bold">
+                                  ➜ Nuevo PVP: {money(projectedPvp)}
+                                </span>
+                              </div>
+                            </div>
+                          )
+                        })()}
                       </div>
                     )
                   })}
@@ -1611,6 +1687,160 @@ Favor confirmar disponibilidad y tarifas de envío.`
               />
             </Field>
           </form>
+        </Modal>
+      )}
+
+      {/* ================= MODAL RECEPCIÓN DE MERCANCÍA & BALANCE DE PRECIOS ================= */}
+      {modalReceiveOrder && (
+        <Modal
+          size="4xl"
+          title={
+            <div className="flex items-center gap-3">
+              <div className="grid h-11 w-11 place-items-center rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 shrink-0 shadow-sm">
+                <PackageCheck size={22} />
+              </div>
+              <div>
+                <h2 className="font-display text-2xl font-bold text-sand-50">
+                  Recepción de Mercancía · Orden #{modalReceiveOrder.order_number}
+                </h2>
+                <p className="text-xs text-sand-200/60 font-sans font-normal mt-0.5">
+                  Ingreso a inventario y cálculo de costo promedio ponderado y precios de venta
+                </p>
+              </div>
+            </div>
+          }
+          onClose={() => setModalReceiveOrder(null)}
+          footer={
+            <div className="flex flex-col sm:flex-row items-center justify-between w-full gap-4 px-2 sm:px-4">
+              <div className="flex items-center gap-2 text-xs text-sand-200/60">
+                <span>Factura total a cuenta por pagar:</span>
+                <span className="font-mono font-bold text-emerald-400 text-lg tabular-nums">
+                  {money(modalReceiveOrder.total)}
+                </span>
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setModalReceiveOrder(null)}
+                  className="rounded-2xl border border-white/10 bg-white/5 hover:bg-white/10 px-5 py-2.5 text-xs font-semibold text-sand-200 transition cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={isReceivingOrder}
+                  onClick={executeConfirmReceive}
+                  className="btn-primary !px-6 !py-2.5 text-xs font-bold shadow-lift flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <PackageCheck size={16} />
+                  <span>{isReceivingOrder ? 'Procesando recepción…' : 'Confirmar e Ingresar a Inventario'}</span>
+                </button>
+              </div>
+            </div>
+          }
+        >
+          <div className="space-y-5">
+            {/* BANNER INFORMATIVO */}
+            <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-4 text-xs text-emerald-200 flex items-start gap-3">
+              <CheckCircle2 size={18} className="text-emerald-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-bold text-emerald-300 text-sm">
+                  Recepción y Balance Automático de Inventario & Precios
+                </p>
+                <p className="text-emerald-200/80 leading-relaxed">
+                  Al confirmar, el sistema sumará las unidades al inventario de{' '}
+                  <strong className="text-white font-semibold">
+                    {stores.find((s) => s.id === modalReceiveOrder.store_id)?.name || 'Sucursal destino'}
+                  </strong>
+                  , calculará de forma 100% individual el costo promedio ponderado para cada producto según lo que había en existencia y actualizará su PVP de venta manteniendo intacto su margen porcentual previamente configurado.
+                </p>
+              </div>
+            </div>
+
+            {/* METADATA RÁPIDA */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3 text-xs">
+                <span className="text-sand-200/50 block text-[10px] uppercase font-bold">Proveedor</span>
+                <span className="font-semibold text-sand-50 mt-0.5 block truncate">
+                  {modalReceiveOrder.supplier?.name || 'Suplidor General'}
+                </span>
+              </div>
+              <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3 text-xs">
+                <span className="text-sand-200/50 block text-[10px] uppercase font-bold">No. Factura</span>
+                <span className="font-mono font-bold text-emerald-400 mt-0.5 block">
+                  {modalReceiveOrder.invoice_number || 'S/N'}
+                </span>
+              </div>
+              <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3 text-xs">
+                <span className="text-sand-200/50 block text-[10px] uppercase font-bold">Total Referencias</span>
+                <span className="font-mono font-bold text-sand-50 mt-0.5 block">
+                  {modalReceiveOrder.items?.length || 0} productos
+                </span>
+              </div>
+              <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3 text-xs">
+                <span className="text-sand-200/50 block text-[10px] uppercase font-bold">Total Factura</span>
+                <span className="font-mono font-bold text-emerald-400 mt-0.5 block">
+                  {money(modalReceiveOrder.total)}
+                </span>
+              </div>
+            </div>
+
+            {/* TABLA DE RENGLONES CON PROYECCIÓN INDIVIDUAL */}
+            <div className="overflow-x-auto rounded-2xl border border-white/10 bg-white/[0.01]">
+              <table className="w-full text-left text-xs text-sand-100">
+                <thead>
+                  <tr className="border-b border-white/10 bg-white/[0.02]">
+                    <th className="px-3.5 py-2.5 font-bold uppercase tracking-wider text-sand-200/60">PRODUCTO / REFERENCIA</th>
+                    <th className="px-3.5 py-2.5 text-center font-bold uppercase tracking-wider text-sand-200/60">CANTIDAD</th>
+                    <th className="px-3.5 py-2.5 text-right font-bold uppercase tracking-wider text-sand-200/60">COSTO SUPLIDOR</th>
+                    <th className="px-3.5 py-2.5 text-right font-bold uppercase tracking-wider text-emerald-400">COSTO PROMEDIO PROY.</th>
+                    <th className="px-3.5 py-2.5 text-right font-bold uppercase tracking-wider text-blue-400">NUEVO PVP VENTA</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {(modalReceiveOrder.items || []).map((it: any, idx: number) => {
+                    const catProd = catalogProducts.find((p) => p.id === it.productId)
+                    const currentStock = catProd?.stock ?? 0
+                    const prevCost = catProd?.currentCost ?? it.unitCost
+                    const marginPct = catProd?.marginPct ?? 50
+                    const qty = Number(it.quantity) || 1
+                    const suppCost = Number(it.unitCost) || 0
+                    const weightedCost =
+                      currentStock > 0 && prevCost > 0 && suppCost > 0
+                        ? Math.round((currentStock * prevCost + qty * suppCost) / (currentStock + qty))
+                        : suppCost
+                    const newPvp = Math.round(weightedCost * (1 + marginPct / 100))
+
+                    return (
+                      <tr key={idx} className="hover:bg-white/[0.02]">
+                        <td className="px-3.5 py-2.5">
+                          <p className="font-bold text-sand-50">{it.productName || it.product?.name || 'Fragancia'}</p>
+                          <p className="text-[10px] text-sand-200/50">
+                            Stock previo: <strong className="text-sand-100">{currentStock} uds</strong> · Costo anterior: {money(prevCost)}
+                          </p>
+                        </td>
+                        <td className="px-3.5 py-2.5 text-center font-mono font-bold text-emerald-400">
+                          +{qty} uds
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-mono text-sand-50">
+                          {money(suppCost)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-mono font-bold text-emerald-300">
+                          {money(weightedCost)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-mono font-bold text-blue-300">
+                          {money(newPvp)}
+                          <span className="block text-[10px] text-sand-200/40 font-normal">
+                            (+{marginPct}% margen)
+                          </span>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </Modal>
       )}
     </div>

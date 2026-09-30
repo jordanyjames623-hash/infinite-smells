@@ -125,6 +125,7 @@ export interface CreatePurchaseOrderInput {
   items: PurchaseOrderItemInput[]
   handlingCost?: number
   shippingCost?: number
+  invoiceNumber?: string | null
   notes?: string | null
   status?: 'draft' | 'ordered'
 }
@@ -218,11 +219,13 @@ export async function createPurchaseOrderAction(params: CreatePurchaseOrderInput
 
     const metaTag = `[OC_DATA:subtotal=${itemsSubtotal}:handling=${handling}:shipping=${shipping}:total=${total}]`
     const itemsTag = `[OC_ITEMS:${JSON.stringify(items)}]`
+    const invoiceTag = params.invoiceNumber ? `[FACTURA:${params.invoiceNumber.trim()}]` : ''
     const cleanUserNotes = (params.notes || '')
       .replace(/\[OC_DATA:[^\]]+\]/g, '')
       .replace(/\[OC_ITEMS:[^\]]+\]/g, '')
+      .replace(/\[FACTURA:[^\]]+\]/g, '')
       .trim()
-    const fullNotes = [cleanUserNotes, metaTag, itemsTag].filter(Boolean).join(' · ')
+    const fullNotes = [cleanUserNotes, invoiceTag, metaTag, itemsTag].filter(Boolean).join(' · ')
 
     const orderPayload = {
       company_id: effectiveCompanyId,
@@ -413,6 +416,10 @@ export async function receivePurchaseOrderAction(orderId: string) {
       return { success: false, error: 'Orden de compra no encontrada' }
     }
 
+    if (currentOrder.status === 'received') {
+      return { success: false, error: 'Esta orden ya fue recibida previamente y su inventario fue procesado' }
+    }
+
     // 2. Actualizar estado a recibida
     let { data: order, error } = await admin
       .from('purchase_orders')
@@ -470,16 +477,37 @@ export async function receivePurchaseOrderAction(orderId: string) {
       console.warn('Aviso generando cuenta por pagar para orden recibida:', payableErr)
     }
 
-    // 4. Si la orden tiene renglones en purchase_order_items, ingresar existencias a inventory
+    // 4. Procesar renglones de forma 100% INDIVIDUAL E INDEPENDIENTE:
+    //    a) Costo Promedio Ponderado por producto:
+    //       (Stock_Actual * Costo_Anterior + Nuevas_Uds * Costo_Nuevo) / (Stock_Actual + Nuevas_Uds)
+    //    b) Actualización de costo en product_costs
+    //    c) Recálculo de nuevo precio de venta (PVP) según su margen % previo
+    //    d) Ajuste de inventario (+stock) en la sucursal
+    const updatedProductsSummary: Array<{
+      productId: string
+      name: string
+      quantity: number
+      previousStock: number
+      previousCost: number
+      supplierUnitCost: number
+      weightedCost: number
+      previousPrice: number
+      newPrice: number
+    }> = []
+
     try {
       let orderItems: any[] = []
       const { data: dbItems } = await admin
         .from('purchase_order_items')
-        .select('product_id, quantity_ordered')
+        .select('product_id, quantity_ordered, unit_cost')
         .eq('purchase_id', order.id)
 
       if (dbItems && dbItems.length > 0) {
-        orderItems = dbItems
+        orderItems = dbItems.map((it: any) => ({
+          product_id: it.product_id,
+          quantity_ordered: Number(it.quantity_ordered) || 1,
+          unit_cost: Number(it.unit_cost) || 0,
+        }))
       } else if (order.notes?.includes('[OC_ITEMS:')) {
         const match = order.notes.match(/\[OC_ITEMS:(\[.+?\])\]/)
         if (match) {
@@ -487,7 +515,8 @@ export async function receivePurchaseOrderAction(orderId: string) {
             const parsed = JSON.parse(match[1])
             orderItems = parsed.map((p: any) => ({
               product_id: p.productId,
-              quantity_ordered: p.quantity,
+              quantity_ordered: Number(p.quantity) || 1,
+              unit_cost: Number(p.unitCost) || 0,
             }))
           } catch {}
         }
@@ -496,22 +525,104 @@ export async function receivePurchaseOrderAction(orderId: string) {
       if (orderItems && orderItems.length > 0) {
         for (const it of orderItems) {
           const qty = Number(it.quantity_ordered || 0)
-          if (qty > 0 && it.product_id) {
-            await admin.rpc('adjust_inventory', {
-              p_product: it.product_id,
-              p_store: order.store_id,
-              p_delta: qty,
-              p_reason: 'restock',
-              p_note: `Recepción Orden de Compra #${order.order_number}`,
-            })
+          const supplierCost = Number(it.unit_cost || 0)
+          if (qty <= 0 || !it.product_id) continue
+
+          // 1) Consultar stock actual de esta fragancia en la sucursal de recepción
+          const { data: invRow } = await admin
+            .from('inventory')
+            .select('quantity')
+            .eq('product_id', it.product_id)
+            .eq('store_id', order.store_id)
+            .maybeSingle()
+
+          const previousStock = Math.max(0, Number(invRow?.quantity || 0))
+
+          // 2) Consultar costo unitario registrado previamente
+          const { data: costRow } = await admin
+            .from('product_costs')
+            .select('unit_cost')
+            .eq('product_id', it.product_id)
+            .maybeSingle()
+
+          const previousCost = Number(costRow?.unit_cost || 0)
+
+          // 3) Consultar precio de venta PVP registrado previamente
+          const { data: prodRow } = await admin
+            .from('products')
+            .select('id, name, price')
+            .eq('id', it.product_id)
+            .maybeSingle()
+
+          const previousPrice = Number(prodRow?.price || 0)
+
+          // 4) ECUACIÓN DE COSTO PROMEDIO PONDERADO INDIVIDUAL:
+          //    (Stock_Actual * Costo_Anterior + Nuevas_Unidades * Costo_Nuevo) / (Stock_Actual + Nuevas_Unidades)
+          let weightedCost = supplierCost
+          if (previousStock > 0 && previousCost > 0 && supplierCost > 0) {
+            weightedCost = Math.round(
+              (previousStock * previousCost + qty * supplierCost) / (previousStock + qty)
+            )
+          } else if (supplierCost > 0) {
+            weightedCost = Math.round(supplierCost)
+          } else if (previousCost > 0) {
+            weightedCost = previousCost
           }
+
+          // 5) DETERMINAR MARGEN PORCENTUAL PREVIO DEL PRODUCTO
+          let marginRatio = 0.5 // Default 50% si no tenía costo previo
+          if (previousCost > 0 && previousPrice > previousCost) {
+            marginRatio = (previousPrice - previousCost) / previousCost
+          } else if (supplierCost > 0 && previousPrice > supplierCost) {
+            marginRatio = (previousPrice - supplierCost) / supplierCost
+          }
+
+          // 6) NUEVO PRECIO DE VENTA (PVP) CALCULADO
+          let newSellingPrice = previousPrice
+          if (weightedCost > 0) {
+            newSellingPrice = Math.round(weightedCost * (1 + marginRatio))
+          }
+
+          // 7) ACTUALIZAR COSTO PROMEDIO EN PRODUCT_COSTS
+          if (weightedCost > 0) {
+            await admin.from('product_costs').upsert(
+              { product_id: it.product_id, unit_cost: weightedCost },
+              { onConflict: 'product_id' }
+            )
+          }
+
+          // 8) ACTUALIZAR PVP EN PRODUCTS
+          if (newSellingPrice > 0 && newSellingPrice !== previousPrice) {
+            await admin.from('products').update({ price: newSellingPrice }).eq('id', it.product_id)
+          }
+
+          // 9) INGRESAR EXISTENCIAS FÍSICAS A INVENTORY
+          await admin.rpc('adjust_inventory', {
+            p_product: it.product_id,
+            p_store: order.store_id,
+            p_delta: qty,
+            p_reason: 'restock',
+            p_note: `Recepción Orden #${order.order_number} (+${qty} uds. Costo prom: RD$ ${weightedCost}, Nuevo PVP: RD$ ${newSellingPrice})`,
+          })
+
+          updatedProductsSummary.push({
+            productId: it.product_id,
+            name: prodRow?.name || 'Fragancia',
+            quantity: qty,
+            previousStock,
+            previousCost,
+            supplierUnitCost: supplierCost,
+            weightedCost,
+            previousPrice,
+            newPrice: newSellingPrice,
+          })
         }
       }
     } catch (invErr) {
-      console.warn('Aviso ingresando inventario de orden de compra:', invErr)
+      console.warn('Aviso procesando inventario y costos de orden de compra:', invErr)
     }
 
-    return { success: true, order }
+    return { success: true, order, updatedProducts: updatedProductsSummary }
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error inesperado al recibir orden' }
   }
@@ -542,17 +653,33 @@ export async function fetchPurchasesDataAction(params?: FetchPurchasesParams) {
       suppliers = userSup.data || []
     }
 
-    // 2. Cargar catálogo de productos y costos para el selector interactivo
-    const [prodsRes, costsRes] = await Promise.all([
+    // 2. Cargar catálogo de productos, costos e inventario para el selector interactivo
+    const [prodsRes, costsRes, invRes] = await Promise.all([
       admin.from('products').select('id, name, sku, brand, price').eq('active', true).order('name'),
       admin.from('product_costs').select('product_id, unit_cost'),
+      params?.storeId
+        ? admin.from('inventory').select('product_id, quantity').eq('store_id', params.storeId)
+        : admin.from('inventory').select('product_id, quantity'),
     ])
 
     const costMap = new Map(((costsRes.data || []) as any[]).map((c) => [c.product_id, Number(c.unit_cost || 0)]))
-    const catalogProducts = ((prodsRes.data || []) as any[]).map((p) => ({
-      ...p,
-      suggestedCost: costMap.get(p.id) || Math.round(Number(p.price || 0) * 0.65),
-    }))
+    const stockMap = new Map<string, number>()
+    for (const row of (invRes.data || []) as any[]) {
+      stockMap.set(row.product_id, (stockMap.get(row.product_id) || 0) + Number(row.quantity || 0))
+    }
+
+    const catalogProducts = ((prodsRes.data || []) as any[]).map((p) => {
+      const currentCost = costMap.get(p.id) || Math.round(Number(p.price || 0) * 0.65)
+      const currentPrice = Number(p.price || 0)
+      const marginPct = currentCost > 0 ? Math.round(((currentPrice - currentCost) / currentCost) * 100) : 50
+      return {
+        ...p,
+        suggestedCost: currentCost,
+        currentCost,
+        marginPct,
+        stock: stockMap.get(p.id) || 0,
+      }
+    })
 
     // 3. Cargar órdenes de compra con items asociados
     let ordersQuery = admin

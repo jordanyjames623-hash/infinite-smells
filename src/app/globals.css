@@ -1981,3 +1981,78 @@ html.admin-light .admin-shell label.btn-ghost:has(input[type="file"]):hover {
 
 
 
+
+/* ==============================================================================
+   21. MÓDULO DE COMPRAS, RECEPCIÓN Y BALANCE DE COSTO PROMEDIO (/admin/compras)
+   ============================================================================== */
+
+/* Mini-tarjeta de balance y proyección en cada renglón de compra */
+html.admin-light .admin-shell span.rounded-lg[class*="text-emerald-300"] {
+  color: #047857 !important;
+  background-color: #f0fdf4 !important;
+  border: 1px solid #86efac !important;
+}
+
+html.admin-light .admin-shell span.rounded-lg[class*="text-blue-300"] {
+  color: #1d4ed8 !important;
+  background-color: #eff6ff !important;
+  border: 1px solid #93c5fd !important;
+}
+
+/* Modal de Recepción de Mercancía */
+html.admin-light .admin-shell div.grid > div.rounded-xl[class*="bg-white/[0.02]"] {
+  background-color: #f7f5ee !important;
+  border: 1px solid rgba(0, 0, 0, 0.08) !important;
+}
+
+html.admin-light .admin-shell div.grid > div.rounded-xl[class*="bg-white/[0.02]"] span[class*="text-sand-200/50"] {
+  color: #6b7280 !important;
+  font-weight: 700 !important;
+}
+
+html.admin-light .admin-shell div.grid > div.rounded-xl[class*="bg-white/[0.02]"] span[class*="text-sand-50"] {
+  color: #111827 !important;
+  font-weight: 700 !important;
+}
+
+html.admin-light .admin-shell div.grid > div.rounded-xl[class*="bg-white/[0.02]"] span.font-mono.text-emerald-400 {
+  color: #047857 !important;
+  font-weight: 800 !important;
+}
+
+/* Tabla de proyección en Modal Recepción */
+html.admin-light .admin-shell div.overflow-x-auto > table thead tr[class*="bg-white/[0.02]"] {
+  background-color: #f3f0e6 !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08) !important;
+}
+
+html.admin-light .admin-shell div.overflow-x-auto > table thead tr th {
+  color: #4b5563 !important;
+}
+
+html.admin-light .admin-shell div.overflow-x-auto > table tbody tr:hover {
+  background-color: #fbf9f4 !important;
+}
+
+html.admin-light .admin-shell div.overflow-x-auto > table tbody tr td p.font-bold {
+  color: #111827 !important;
+}
+
+html.admin-light .admin-shell div.overflow-x-auto > table tbody tr td p[class*="text-sand-200/50"] {
+  color: #6b7280 !important;
+}
+
+html.admin-light .admin-shell div.overflow-x-auto > table tbody tr td.text-center.text-emerald-400 {
+  color: #047857 !important;
+  font-weight: 800 !important;
+}
+
+html.admin-light .admin-shell div.overflow-x-auto > table tbody tr td.text-right.text-emerald-300 {
+  color: #047857 !important;
+  font-weight: 800 !important;
+}
+
+html.admin-light .admin-shell div.overflow-x-auto > table tbody tr td.text-right.text-blue-300 {
+  color: #1d4ed8 !important;
+  font-weight: 800 !important;
+}
