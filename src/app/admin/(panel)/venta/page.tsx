@@ -16,6 +16,8 @@ import {
   ShoppingCart,
   Trash2,
   TrendingDown,
+  TrendingUp,
+  FileText,
   X,
   Zap,
 } from 'lucide-react'
@@ -1178,52 +1180,86 @@ export default function VentaPage() {
           </button>
         </div>
 
-        {/* Tarjetas KPI de Resumen del Historial Filtrado (Centralizadas y Armonizadas) */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4.5 backdrop-blur-xl text-center flex flex-col items-center justify-center">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-sand-200/50 block">
-              Total Ventas Facturadas
-            </span>
-            <p className="font-display text-2xl font-bold tracking-tight text-emerald-400 mt-1 tabular-nums">
+        {/* Tarjetas KPI de Resumen del Historial Filtrado (Elegantes y Armonizadas con el Sistema) */}
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          {/* 1. Total Ventas Facturadas */}
+          <div className="card p-5 transition hover:-translate-y-0.5 hover:shadow-lift">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-sand-200/70 flex items-center gap-1.5">
+                <ArrowUpRight size={14} className="text-emerald-500" />
+                Total Ventas
+              </span>
+              <span className="rounded-full bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border border-emerald-500/20 px-2 py-0.5 text-[10px] font-mono font-bold">
+                Cobradas
+              </span>
+            </div>
+            <p className="font-display text-3xl font-extrabold tracking-tight text-emerald-600 dark:text-emerald-400 mt-2 tabular-nums">
               {money(summaryMetrics.salesTotal)}
             </p>
-            <span className="text-[11px] text-sand-200/60 mt-0.5 block">
-              {summaryMetrics.salesCount} ventas cobradas
+            <span className="text-xs text-sand-200/60 mt-1 block">
+              {summaryMetrics.salesCount} venta{summaryMetrics.salesCount === 1 ? '' : 's'} en el período
             </span>
           </div>
 
-          <div className="rounded-3xl border border-rose-500/25 bg-rose-950/20 p-4.5 backdrop-blur-xl text-center flex flex-col items-center justify-center">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-rose-300/70 block">
-              Total Gastos Egresados
-            </span>
-            <p className="font-display text-2xl font-bold tracking-tight text-rose-400 mt-1 tabular-nums">
+          {/* 2. Total Gastos Egresados */}
+          <div className="card p-5 transition hover:-translate-y-0.5 hover:shadow-lift">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-sand-200/70 flex items-center gap-1.5">
+                <ArrowDownRight size={14} className="text-rose-500" />
+                Total Gastos
+              </span>
+              <span className="rounded-full bg-rose-500/10 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300 border border-rose-500/20 px-2 py-0.5 text-[10px] font-mono font-bold">
+                Egresos
+              </span>
+            </div>
+            <p className="font-display text-3xl font-extrabold tracking-tight text-rose-600 dark:text-rose-400 mt-2 tabular-nums">
               -{money(summaryMetrics.expensesTotal)}
             </p>
-            <span className="text-[11px] text-rose-300/60 mt-0.5 block">
-              {summaryMetrics.expensesCount} egresos asentados
+            <span className="text-xs text-sand-200/60 mt-1 block">
+              {summaryMetrics.expensesCount} gasto{summaryMetrics.expensesCount === 1 ? '' : 's'} asentado{summaryMetrics.expensesCount === 1 ? '' : 's'}
             </span>
           </div>
 
-          <div className="rounded-3xl border border-emerald-500/30 bg-emerald-950/20 p-4.5 backdrop-blur-xl text-center flex flex-col items-center justify-center">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300/80 block">
-              Balance Neto
-            </span>
-            <p className="font-display text-2xl font-bold tracking-tight text-emerald-200 mt-1 tabular-nums">
+          {/* 3. Balance Neto */}
+          <div className="card p-5 transition hover:-translate-y-0.5 hover:shadow-lift">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-sand-200/70 flex items-center gap-1.5">
+                <TrendingUp size={14} className={summaryMetrics.netBalance >= 0 ? "text-emerald-500" : "text-rose-500"} />
+                Balance Neto
+              </span>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-mono font-bold border ${
+                summaryMetrics.netBalance >= 0
+                  ? 'bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border-emerald-500/20'
+                  : 'bg-rose-500/10 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300 border-rose-500/20'
+              }`}>
+                {summaryMetrics.netBalance >= 0 ? 'Superávit' : 'Déficit'}
+              </span>
+            </div>
+            <p className={`font-display text-3xl font-extrabold tracking-tight mt-2 tabular-nums ${
+              summaryMetrics.netBalance >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+            }`}>
               {money(summaryMetrics.netBalance)}
             </p>
-            <span className="text-[11px] text-emerald-300/60 mt-0.5 block">
+            <span className="text-xs text-sand-200/60 mt-1 block">
               Ingresos − Gastos
             </span>
           </div>
 
-          <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4.5 backdrop-blur-xl text-center flex flex-col items-center justify-center">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-sand-200/50 block">
-              Total Movimientos
-            </span>
-            <p className="font-display text-2xl font-bold tracking-tight text-sand-50 mt-1 tabular-nums">
-              {filteredHistory.length}
+          {/* 4. Total Movimientos */}
+          <div className="card p-5 transition hover:-translate-y-0.5 hover:shadow-lift">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-sand-200/70 flex items-center gap-1.5">
+                <FileText size={14} className="text-sand-200/60" />
+                Total Movimientos
+              </span>
+              <span className="rounded-full bg-white/10 dark:bg-white/10 text-sand-700 dark:text-sand-200 border border-black/10 dark:border-white/10 px-2 py-0.5 text-[10px] font-mono font-bold">
+                Historial
+              </span>
+            </div>
+            <p className="font-display text-3xl font-extrabold tracking-tight text-sand-900 dark:text-sand-50 mt-2 tabular-nums">
+              {filteredHistory.length} <span className="text-base font-normal text-sand-200/50">reg.</span>
             </p>
-            <span className="text-[11px] text-sand-200/60 mt-0.5 block">
+            <span className="text-xs text-sand-200/60 mt-1 block">
               En el período seleccionado
             </span>
           </div>

@@ -196,10 +196,10 @@ export default function InventarioPage() {
                 setShareTab('wholesale')
                 setShare(true)
               }}
-              className="rounded-2xl border border-purple-500/40 bg-purple-950/20 hover:bg-purple-900/30 text-purple-200 px-3.5 py-2 text-xs font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer"
+              className="btn-wholesale-catalog rounded-2xl border border-purple-700 bg-purple-700 hover:bg-purple-800 text-white dark:border-purple-500/40 dark:bg-purple-950/40 dark:hover:bg-purple-900/50 dark:text-purple-200 px-3.5 py-2 text-xs font-bold transition flex items-center gap-2 shadow-sm cursor-pointer active:scale-95"
             >
-              <Crown size={14} className="text-purple-400" />
-              <span>Catálogo Al Por Mayor</span>
+              <Crown size={14} className="text-amber-300 dark:text-purple-300 shrink-0" />
+              <span className="font-bold tracking-tight">Catálogo Al Por Mayor</span>
             </button>
             <button
               type="button"
@@ -563,14 +563,14 @@ export default function InventarioPage() {
         >
           <div className="space-y-5">
             {/* PESTAÑAS DETALLE VS MAYORISTA */}
-            <div className="flex items-center gap-2 border-b border-white/10 pb-3">
+            <div className="flex items-center gap-2 border-b border-black/10 dark:border-white/10 pb-3">
               <button
                 type="button"
                 onClick={() => setShareTab('retail')}
                 className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
                   shareTab === 'retail'
                     ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'bg-white/[0.04] text-sand-200/60 hover:text-sand-100'
+                    : 'bg-black/5 text-stone-700 hover:bg-black/10 dark:bg-white/[0.04] dark:text-sand-200/60 dark:hover:text-sand-100'
                 }`}
               >
                 <span>🛍️ Catálogo Normal (Público al Detalle)</span>
@@ -580,11 +580,11 @@ export default function InventarioPage() {
                 onClick={() => setShareTab('wholesale')}
                 className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
                   shareTab === 'wholesale'
-                    ? 'bg-purple-600 text-white shadow-sm'
-                    : 'bg-white/[0.04] text-sand-200/60 hover:text-sand-100'
+                    ? 'bg-purple-700 text-white shadow-sm'
+                    : 'bg-black/5 text-stone-700 hover:bg-black/10 dark:bg-white/[0.04] dark:text-sand-200/60 dark:hover:text-sand-100'
                 }`}
               >
-                <Crown size={14} />
+                <Crown size={14} className={shareTab === 'wholesale' ? 'text-amber-300' : ''} />
                 <span>👑 Catálogo Al Por Mayor (B2B)</span>
               </button>
             </div>
@@ -625,12 +625,12 @@ export default function InventarioPage() {
             ) : (
               <div className="space-y-4">
                 {/* TARJETA EXPLICATIVA AL POR MAYOR */}
-                <div className="rounded-2xl border border-purple-500/30 bg-purple-950/20 p-4 space-y-2 text-xs text-purple-200/90 leading-relaxed">
+                <div className="rounded-2xl border border-purple-200 bg-purple-50 text-purple-950 dark:border-purple-500/30 dark:bg-purple-950/20 dark:text-purple-200/90 p-4 space-y-2 text-xs leading-relaxed">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-sand-50 flex items-center gap-1.5">
-                      <Crown size={15} className="text-purple-400" /> Reglas del Catálogo al Por Mayor
+                    <span className="font-bold text-sm text-purple-950 dark:text-sand-50 flex items-center gap-1.5">
+                      <Crown size={15} className="text-purple-700 dark:text-purple-400" /> Reglas del Catálogo al Por Mayor
                     </span>
-                    <span className="rounded-full bg-purple-500/25 px-2.5 py-0.5 font-mono text-[11px] font-bold text-purple-200">
+                    <span className="rounded-full bg-purple-200 text-purple-900 border border-purple-300 dark:bg-purple-500/25 dark:text-purple-200 dark:border-purple-500/40 px-2.5 py-0.5 font-mono text-[11px] font-bold">
                       Mínimo: {data.data?.wholesaleSettings?.minUnits ?? 3} uds
                     </span>
                   </div>

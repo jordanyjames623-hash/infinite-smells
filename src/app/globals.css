@@ -1351,45 +1351,59 @@ html.admin-light .admin-shell span.rounded-full[class*="border-rose-500"] {
 /* ==============================================================================
    15. HISTORIAL DE VENTAS & GASTOS INFERIOR (/admin/venta)
    ============================================================================== */
-/* 4 TARJETAS KPI INFERIORES */
-html.admin-light .admin-shell section div.grid-cols-2 > div[class*="bg-rose-950/20"] {
-  background-color: #fff5f5 !important;
-  border: 1px solid #fecdd3 !important;
+/* 4 TARJETAS KPI INFERIORES - DISEÑO LIMPIO Y COHESIVO CON EL SISTEMA */
+html.admin-light .admin-shell div:has(> .card) > .card,
+html.admin-light .admin-shell div.grid-cols-1 > .card,
+html.admin-light .admin-shell div.sm\:grid-cols-2 > .card,
+html.admin-light .admin-shell div.lg\:grid-cols-4 > .card {
+  background-color: #ffffff !important;
+  border: 1px solid rgba(0, 0, 0, 0.09) !important;
+  color: #111827 !important;
+  box-shadow: 0 2px 10px -2px rgba(0, 0, 0, 0.05) !important;
 }
 
-html.admin-light .admin-shell section div.grid-cols-2 > div[class*="bg-rose-950/20"] span {
-  color: #b91c1c !important;
+html.admin-light .admin-shell .card span[class*="text-sand-200/70"],
+html.admin-light .admin-shell .card span[class*="text-sand-200/60"] {
+  color: #4b5563 !important;
+  font-weight: 600 !important;
+}
+
+html.admin-light .admin-shell .card span[class*="text-sand-200/50"] {
+  color: #6b7280 !important;
+}
+
+/* ==============================================================================
+   BOTÓN CATÁLOGO AL POR MAYOR (HEADER INVENTARIO) - MODO CLARO
+   ============================================================================== */
+html.admin-light .admin-shell .btn-wholesale-catalog,
+html.admin-light .admin-shell button.btn-wholesale-catalog,
+html.admin-light .admin-shell button:has(svg.lucide-crown) {
+  background-color: #6b21a8 !important;
+  background-image: linear-gradient(135deg, #7e22ce 0%, #6b21a8 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid #581c87 !important;
   font-weight: 700 !important;
+  box-shadow: 0 2px 8px rgba(107, 33, 168, 0.3) !important;
 }
 
-html.admin-light .admin-shell section div.grid-cols-2 > div[class*="bg-rose-950/20"] p.font-display {
-  color: #dc2626 !important;
-  font-weight: 800 !important;
+html.admin-light .admin-shell .btn-wholesale-catalog:hover,
+html.admin-light .admin-shell button.btn-wholesale-catalog:hover,
+html.admin-light .admin-shell button:has(svg.lucide-crown):hover {
+  background-color: #581c87 !important;
+  background-image: linear-gradient(135deg, #6b21a8 0%, #581c87 100%) !important;
+  color: #ffffff !important;
 }
 
-html.admin-light .admin-shell section div.grid-cols-2 > div[class*="bg-rose-950/20"] span[class*="text-[11px]"] {
-  color: #7f1d1d !important;
-  font-weight: 500 !important;
+html.admin-light .admin-shell .btn-wholesale-catalog *,
+html.admin-light .admin-shell button.btn-wholesale-catalog *,
+html.admin-light .admin-shell button:has(svg.lucide-crown) * {
+  color: #ffffff !important;
 }
 
-html.admin-light .admin-shell section div.grid-cols-2 > div[class*="bg-emerald-950/20"] {
-  background-color: #f0fdf4 !important;
-  border: 1px solid #bbf7d0 !important;
-}
-
-html.admin-light .admin-shell section div.grid-cols-2 > div[class*="bg-emerald-950/20"] span {
-  color: #047857 !important;
-  font-weight: 700 !important;
-}
-
-html.admin-light .admin-shell section div.grid-cols-2 > div[class*="bg-emerald-950/20"] p.font-display {
-  color: #047857 !important;
-  font-weight: 800 !important;
-}
-
-html.admin-light .admin-shell section div.grid-cols-2 > div[class*="bg-emerald-950/20"] span[class*="text-[11px]"] {
-  color: #065f46 !important;
-  font-weight: 500 !important;
+html.admin-light .admin-shell .btn-wholesale-catalog svg,
+html.admin-light .admin-shell button.btn-wholesale-catalog svg,
+html.admin-light .admin-shell button:has(svg.lucide-crown) svg {
+  color: #fde047 !important; /* Corona dorada */
 }
 
 /* FILTROS DEL HISTORIAL */
