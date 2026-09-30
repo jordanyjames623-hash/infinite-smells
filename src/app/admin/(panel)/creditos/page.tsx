@@ -463,31 +463,31 @@ export default function CreditosPage() {
     switch (cat) {
       case 'supplier':
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/20 px-2 py-0.5 text-[11px] font-semibold text-blue-300 border border-blue-500/30">
+          <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 text-blue-800 border border-blue-200/60 dark:bg-blue-500/20 dark:text-blue-300 dark:border-blue-500/30 px-2 py-0.5 text-[11px] font-semibold">
             <Truck size={11} /> Suplidor
           </span>
         )
       case 'loan':
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-300 border border-amber-500/30">
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200/60 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30 px-2 py-0.5 text-[11px] font-semibold">
             <Landmark size={11} /> Préstamo
           </span>
         )
       case 'credit_card':
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/20 px-2 py-0.5 text-[11px] font-semibold text-purple-300 border border-purple-500/30">
+          <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 text-purple-800 border border-purple-200/60 dark:bg-purple-500/20 dark:text-purple-300 dark:border-purple-500/30 px-2 py-0.5 text-[11px] font-semibold">
             <CreditCard size={11} /> Tarjeta
           </span>
         )
       case 'service':
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-cyan-500/20 px-2 py-0.5 text-[11px] font-semibold text-cyan-300 border border-cyan-500/30">
+          <span className="inline-flex items-center gap-1 rounded-full bg-cyan-100 text-cyan-800 border border-cyan-200/60 dark:bg-cyan-500/20 dark:text-cyan-300 dark:border-cyan-500/30 px-2 py-0.5 text-[11px] font-semibold">
             <Zap size={11} /> Servicio
           </span>
         )
       default:
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-sand-200/10 px-2 py-0.5 text-[11px] font-semibold text-sand-200 border border-white/10">
+          <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 text-stone-700 border border-stone-200/80 dark:bg-sand-200/10 dark:text-sand-200 dark:border-white/10 px-2 py-0.5 text-[11px] font-semibold">
             Otro Pasivo
           </span>
         )
@@ -510,7 +510,7 @@ export default function CreditosPage() {
             <button
               type="button"
               onClick={() => setModalNewPayable(true)}
-              className="btn-primary btn-sm !bg-rose-800 hover:!bg-rose-700 !border-rose-500/40 inline-flex items-center gap-1.5 text-white"
+              className="btn-primary btn-sm !bg-rose-700 hover:!bg-rose-600 !border-rose-700 inline-flex items-center gap-1.5 text-white font-bold shadow-sm"
             >
               <Plus size={15} /> Registrar cuenta por pagar
             </button>
@@ -521,75 +521,75 @@ export default function CreditosPage() {
       {/* ================= TARJETAS KPI DE RESUMEN GLOBAL ================= */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {/* Total por cobrar */}
-        <div className="rounded-3xl border border-emerald-500/25 bg-emerald-950/20 p-5 backdrop-blur-xl">
+        <div className="rounded-3xl border border-emerald-200 bg-white dark:border-emerald-500/25 dark:bg-emerald-950/20 p-5 backdrop-blur-xl shadow-sm dark:shadow-none">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300/80 flex items-center gap-1.5">
-              <ArrowDownLeft size={14} className="text-emerald-400" />
+            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300/80 flex items-center gap-1.5">
+              <ArrowDownLeft size={14} className="text-emerald-600 dark:text-emerald-400" />
               Por Cobrar (Clientes)
             </span>
-            <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-mono font-bold text-emerald-300">
+            <span className="rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200/60 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-transparent px-2 py-0.5 text-[10px] font-mono font-bold">
               {orders.length} facturas
             </span>
           </div>
-          <p className="font-display text-3xl font-extrabold tracking-tight text-emerald-100 mt-2 tabular-nums">
+          <p className="font-display text-3xl font-extrabold tracking-tight text-stone-900 dark:text-emerald-100 mt-2 tabular-nums">
             {money(totalPorCobrar)}
           </p>
-          <span className="text-xs text-emerald-300/60 mt-1 block">
+          <span className="text-xs text-stone-500 dark:text-emerald-300/60 mt-1 block font-medium">
             {vencidos.length > 0 ? `${vencidos.length} facturas vencidas` : 'Todas al día'}
           </span>
         </div>
 
         {/* Total por pagar */}
-        <div className="rounded-3xl border border-rose-500/25 bg-rose-950/20 p-5 backdrop-blur-xl">
+        <div className="rounded-3xl border border-rose-200 bg-white dark:border-rose-500/25 dark:bg-rose-950/20 p-5 backdrop-blur-xl shadow-sm dark:shadow-none">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-rose-300/80 flex items-center gap-1.5">
-              <ArrowUpRight size={14} className="text-rose-400" />
+            <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300/80 flex items-center gap-1.5">
+              <ArrowUpRight size={14} className="text-rose-600 dark:text-rose-400" />
               Por Pagar (Deudas & Suplidores)
             </span>
-            <span className="rounded-full bg-rose-500/20 px-2 py-0.5 text-[10px] font-mono font-bold text-rose-300">
+            <span className="rounded-full bg-rose-100 text-rose-800 border border-rose-200/60 dark:bg-rose-500/20 dark:text-rose-300 dark:border-transparent px-2 py-0.5 text-[10px] font-mono font-bold">
               {payablesPendientes.length + payablesVencidos.length} pendientes
             </span>
           </div>
-          <p className="font-display text-3xl font-extrabold tracking-tight text-rose-100 mt-2 tabular-nums">
+          <p className="font-display text-3xl font-extrabold tracking-tight text-stone-900 dark:text-rose-100 mt-2 tabular-nums">
             {money(totalPorPagar)}
           </p>
-          <span className="text-xs text-rose-300/60 mt-1 block">
+          <span className="text-xs text-stone-500 dark:text-rose-300/60 mt-1 block font-medium">
             {payablesVencidos.length > 0 ? `${payablesVencidos.length} deudas vencidas` : 'Compromisos al día'}
           </span>
         </div>
 
         {/* Balance de Posición Neta */}
-        <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-xl">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-sand-200/50 block">
+        <div className="rounded-3xl border border-black/10 bg-white dark:border-white/10 dark:bg-white/[0.03] p-5 backdrop-blur-xl shadow-sm dark:shadow-none">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-sand-200/50 block">
             Posición Neta (Cobros − Deudas)
           </span>
           <p
             className={`font-display text-3xl font-extrabold tracking-tight mt-2 tabular-nums ${
-              totalPorCobrar - totalPorPagar >= 0 ? 'text-emerald-400' : 'text-rose-400'
+              totalPorCobrar - totalPorPagar >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
             }`}
           >
             {money(totalPorCobrar - totalPorPagar)}
           </p>
-          <span className="text-xs text-sand-200/60 mt-1 block">
+          <span className="text-xs text-stone-500 dark:text-sand-200/60 mt-1 block font-medium">
             Liquidez resultante al saldar cuentas
           </span>
         </div>
       </div>
 
       {/* ================= SELECTOR DE APARTADO: POR COBRAR VS POR PAGAR ================= */}
-      <div className="flex border-b border-white/10">
+      <div className="flex border-b border-stone-200 dark:border-white/10">
         <button
           type="button"
           onClick={() => setMainSection('cobrar')}
           className={`flex-1 sm:flex-initial pb-3.5 px-6 font-display text-base sm:text-lg font-bold transition-all relative flex items-center justify-center gap-2 ${
             mainSection === 'cobrar'
-              ? 'text-emerald-300 border-b-2 border-emerald-400'
-              : 'text-sand-200/50 hover:text-sand-100'
+              ? 'text-emerald-700 border-b-2 border-emerald-600 dark:text-emerald-300 dark:border-emerald-400'
+              : 'text-stone-500 hover:text-stone-900 dark:text-sand-200/50 dark:hover:text-sand-100'
           }`}
         >
-          <ArrowDownLeft size={18} className={mainSection === 'cobrar' ? 'text-emerald-400' : 'text-sand-200/40'} />
+          <ArrowDownLeft size={18} className={mainSection === 'cobrar' ? 'text-emerald-600 dark:text-emerald-400' : 'text-stone-400 dark:text-sand-200/40'} />
           <span>Por cobrar</span>
-          <span className="ml-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-xs font-mono font-bold text-emerald-300">
+          <span className="ml-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200/60 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-transparent px-2 py-0.5 text-xs font-mono font-bold">
             {orders.length}
           </span>
         </button>
@@ -599,13 +599,13 @@ export default function CreditosPage() {
           onClick={() => setMainSection('pagar')}
           className={`flex-1 sm:flex-initial pb-3.5 px-6 font-display text-base sm:text-lg font-bold transition-all relative flex items-center justify-center gap-2 ${
             mainSection === 'pagar'
-              ? 'text-rose-300 border-b-2 border-rose-400'
-              : 'text-sand-200/50 hover:text-sand-100'
+              ? 'text-rose-700 border-b-2 border-rose-600 dark:text-rose-300 dark:border-rose-400'
+              : 'text-stone-500 hover:text-stone-900 dark:text-sand-200/50 dark:hover:text-sand-100'
           }`}
         >
-          <ArrowUpRight size={18} className={mainSection === 'pagar' ? 'text-rose-400' : 'text-sand-200/40'} />
+          <ArrowUpRight size={18} className={mainSection === 'pagar' ? 'text-rose-600 dark:text-rose-400' : 'text-stone-400 dark:text-sand-200/40'} />
           <span>Por pagar</span>
-          <span className="ml-1 rounded-full bg-rose-500/20 px-2 py-0.5 text-xs font-mono font-bold text-rose-300">
+          <span className="ml-1 rounded-full bg-rose-100 text-rose-800 border border-rose-200/60 dark:bg-rose-500/20 dark:text-rose-300 dark:border-transparent px-2 py-0.5 text-xs font-mono font-bold">
             {payablesPendientes.length + payablesVencidos.length}
           </span>
         </button>
@@ -615,27 +615,27 @@ export default function CreditosPage() {
       {mainSection === 'cobrar' && (
         <div className="space-y-6 animate-fade-in">
           {/* Barra de Filtros Liquid Glass */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.02] p-3 backdrop-blur-xl">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 rounded-2xl border border-black/10 bg-white dark:border-white/10 dark:bg-white/[0.02] p-3 backdrop-blur-xl shadow-sm dark:shadow-none">
             <div className="relative flex-1">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-sand-200/40" />
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-stone-400 dark:text-sand-200/40" />
               <input
                 type="text"
                 placeholder="Buscar por cliente o número de factura..."
                 value={searchCobrar}
                 onChange={(e) => setSearchCobrar(e.target.value)}
-                className="w-full rounded-xl border border-white/10 bg-white/[0.03] pl-9 pr-3 py-2 text-xs text-sand-100 placeholder:text-sand-200/30 outline-none focus:border-white/20"
+                className="w-full rounded-xl border border-stone-200 bg-stone-50/80 pl-9 pr-3 py-2 text-xs text-stone-900 placeholder:text-stone-400 outline-none focus:border-army-500 focus:bg-white dark:border-white/10 dark:bg-white/[0.03] dark:text-sand-100 dark:placeholder:text-sand-200/30 dark:focus:border-white/20"
               />
             </div>
 
             {/* Pestañas Activos / Vencidos estilo Pill */}
-            <div className="inline-flex rounded-xl bg-black/30 p-1 border border-white/10 self-start sm:self-auto text-xs">
+            <div className="inline-flex rounded-xl bg-stone-100/90 border border-stone-200/80 p-1 dark:bg-black/30 dark:border-white/10 self-start sm:self-auto text-xs shadow-inner dark:shadow-none">
               <button
                 type="button"
                 onClick={() => setTabCobrar('activos')}
-                className={`px-4 py-1.5 font-semibold rounded-lg transition-all ${
+                className={`px-4 py-1.5 font-bold rounded-lg transition-all ${
                   tabCobrar === 'activos'
-                    ? 'bg-emerald-500/20 text-emerald-300 shadow-sm border border-emerald-500/40'
-                    : 'text-sand-200/50 hover:text-sand-100'
+                    ? 'bg-white text-emerald-800 border border-emerald-600/30 shadow-sm dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/40'
+                    : 'text-stone-600 hover:text-stone-900 hover:bg-white/60 dark:text-sand-200/50 dark:hover:text-sand-100 dark:hover:bg-transparent font-semibold'
                 }`}
               >
                 Al día ({activos.length})
@@ -643,10 +643,10 @@ export default function CreditosPage() {
               <button
                 type="button"
                 onClick={() => setTabCobrar('vencidos')}
-                className={`px-4 py-1.5 font-semibold rounded-lg transition-all ${
+                className={`px-4 py-1.5 font-bold rounded-lg transition-all ${
                   tabCobrar === 'vencidos'
-                    ? 'bg-rose-900/60 text-rose-200 shadow-sm border border-rose-500/30'
-                    : 'text-sand-200/50 hover:text-sand-100'
+                    ? 'bg-white text-rose-700 border border-rose-500/30 shadow-sm dark:bg-rose-900/60 dark:text-rose-200 dark:border-rose-500/30'
+                    : 'text-stone-600 hover:text-stone-900 hover:bg-white/60 dark:text-sand-200/50 dark:hover:text-sand-100 dark:hover:bg-transparent font-semibold'
                 }`}
               >
                 Vencidos ({vencidos.length})
@@ -679,13 +679,13 @@ export default function CreditosPage() {
                     <tr>
                       <td colSpan={6} className="py-16 text-center">
                         <div className="max-w-xs mx-auto space-y-3">
-                          <div className="grid h-16 w-16 place-items-center rounded-3xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 mx-auto">
+                          <div className="grid h-16 w-16 place-items-center rounded-3xl bg-emerald-50 border border-emerald-200 text-emerald-600 dark:bg-emerald-500/10 dark:border-emerald-500/20 dark:text-emerald-400 mx-auto shadow-sm dark:shadow-none">
                             <CheckCircle2 size={32} />
                           </div>
-                          <p className="font-display text-lg font-bold text-sand-50">
+                          <p className="font-display text-lg font-bold text-stone-900 dark:text-sand-50">
                             No tienes deudas por cobrar
                           </p>
-                          <p className="text-xs text-sand-200/60">
+                          <p className="text-xs text-stone-500 dark:text-sand-200/60">
                             Cuando vendas a crédito a tus clientes desde el Punto de Venta, aparecerán aquí para control de abonos.
                           </p>
                           <Link
@@ -706,20 +706,20 @@ export default function CreditosPage() {
 
                       return (
                         <tr key={order.id} className="hover:bg-white/[0.02] transition">
-                          <td className={`${td} font-medium font-mono text-sand-50`}>
+                          <td className={`${td} font-medium font-mono text-stone-900 dark:text-sand-50`}>
                             #{order.order_number || order.id.slice(0, 6)}
                           </td>
                           <td className={td}>
-                            <span className="font-semibold text-sand-50 block">
+                            <span className="font-semibold text-stone-900 dark:text-sand-50 block">
                               {order.customer_name || 'Cliente general'}
                             </span>
                             {order.customer_phone && (
-                              <span className="text-[11px] text-sand-200/50 block">
+                              <span className="text-[11px] text-stone-500 dark:text-sand-200/50 block">
                                 Tel: {order.customer_phone}
                               </span>
                             )}
                           </td>
-                          <td className={`${td} text-right font-mono text-sand-200/70`}>
+                          <td className={`${td} text-right font-mono text-stone-600 dark:text-sand-200/70`}>
                             {money(order.total)}
                           </td>
                           <td className={`${td} text-right font-mono font-bold text-amber-300`}>
@@ -742,7 +742,7 @@ export default function CreditosPage() {
                                 setSelectedOrder(order)
                                 setAbonoMonto(order.pending_amount ?? order.total)
                               }}
-                              className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 transition shadow-sm"
+                              className="inline-flex items-center gap-1 rounded-xl border border-emerald-600/30 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-200 dark:hover:bg-emerald-500/25 transition shadow-sm"
                             >
                               <DollarSign size={13} /> Abonar
                             </button>
@@ -752,7 +752,7 @@ export default function CreditosPage() {
                                 setDateOrder(order)
                                 setNewDueDate(dueDateObj.toISOString().split('T')[0])
                               }}
-                              className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-sand-200 hover:bg-white/10 transition"
+                              className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 dark:border-white/10 dark:bg-white/[0.04] dark:text-sand-200 dark:hover:bg-white/10 transition shadow-sm dark:shadow-none"
                             >
                               <Calendar size={13} /> Plazo
                             </button>
@@ -774,10 +774,10 @@ export default function CreditosPage() {
           {/* Barra Superior con Botón de Creación y Filtros */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h3 className="font-display text-xl font-bold tracking-wide text-sand-50">
+              <h3 className="font-display text-xl font-bold tracking-wide text-stone-900 dark:text-sand-50">
                 Compromisos & Cuentas por Pagar
               </h3>
-              <p className="text-xs text-sand-200/60 mt-0.5">
+              <p className="text-xs text-stone-500 dark:text-sand-200/60 mt-0.5">
                 Lleva un control estricto de deudas con suplidores de fragancias, cuotas de préstamos, saldos de tarjetas y facturas de servicios.
               </p>
             </div>
@@ -785,7 +785,7 @@ export default function CreditosPage() {
             <button
               type="button"
               onClick={() => setModalNewPayable(true)}
-              className="self-start sm:self-auto inline-flex items-center gap-2 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-bold px-4 py-2.5 shadow-lg border border-rose-400/40 transition active:scale-95 text-xs sm:text-sm"
+              className="self-start sm:self-auto inline-flex items-center gap-2 rounded-2xl bg-rose-700 hover:bg-rose-600 text-white font-bold px-4 py-2.5 shadow-md border border-rose-700 transition active:scale-95 text-xs sm:text-sm"
             >
               <Plus size={16} />
               <span>Registrar Cuenta por Pagar</span>
@@ -796,7 +796,7 @@ export default function CreditosPage() {
           <div className="card p-3.5 space-y-3">
             {/* Píldoras de Categoría */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-sand-200/50 mr-1 shrink-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500 dark:text-sand-200/50 mr-1 shrink-0">
                 Filtrar por:
               </span>
               {[
@@ -813,8 +813,8 @@ export default function CreditosPage() {
                   onClick={() => setCategoryPagar(c.key)}
                   className={`px-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap transition border ${
                     categoryPagar === c.key
-                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/40 shadow-sm'
-                      : 'bg-white/[0.03] text-sand-200/60 hover:bg-white/[0.08] hover:text-white border-white/5'
+                      ? 'bg-rose-50 text-rose-800 border-rose-300 shadow-sm font-bold dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/40'
+                      : 'border-stone-200 bg-stone-100/80 text-stone-700 hover:bg-stone-200/80 hover:text-stone-900 dark:border-white/5 dark:bg-white/[0.03] dark:text-sand-200/60 dark:hover:bg-white/[0.08] dark:hover:text-white'
                   }`}
                 >
                   {c.label}
@@ -822,28 +822,28 @@ export default function CreditosPage() {
               ))}
             </div>
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1 border-t border-white/5">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2 border-t border-stone-200 dark:border-white/5">
               {/* Buscador */}
               <div className="relative flex-1">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-sand-200/40" />
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-stone-400 dark:text-sand-200/40" />
                 <input
                   type="text"
                   placeholder="Buscar por acreedor, suplidor, concepto o referencia..."
                   value={searchPagar}
                   onChange={(e) => setSearchPagar(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-white/[0.03] pl-9 pr-3 py-2 text-xs text-sand-100 placeholder:text-sand-200/30 outline-none focus:border-white/20"
+                  className="w-full rounded-xl border border-stone-200 bg-stone-50/80 pl-9 pr-3 py-2 text-xs text-stone-900 placeholder:text-stone-400 outline-none focus:border-army-500 focus:bg-white dark:border-white/10 dark:bg-white/[0.03] dark:text-sand-100 dark:placeholder:text-sand-200/30 dark:focus:border-white/20"
                 />
               </div>
 
               {/* Pestañas de Estado */}
-              <div className="inline-flex rounded-xl bg-black/30 p-1 border border-white/10 self-start sm:self-auto text-xs">
+              <div className="inline-flex rounded-xl bg-stone-100/90 border border-stone-200/80 p-1 dark:bg-black/30 dark:border-white/10 self-start sm:self-auto text-xs shadow-inner dark:shadow-none">
                 <button
                   type="button"
                   onClick={() => setTabPagar('pendientes')}
-                  className={`px-3.5 py-1.5 font-semibold rounded-lg transition ${
+                  className={`px-3.5 py-1.5 font-bold rounded-lg transition ${
                     tabPagar === 'pendientes'
-                      ? 'bg-emerald-500/20 text-emerald-300 shadow-sm border border-emerald-500/40'
-                      : 'text-sand-200/50 hover:text-sand-100'
+                      ? 'bg-white text-emerald-800 border border-emerald-600/30 shadow-sm dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/40'
+                      : 'text-stone-600 hover:text-stone-900 hover:bg-white/60 dark:text-sand-200/50 dark:hover:text-sand-100 dark:hover:bg-transparent font-semibold'
                   }`}
                 >
                   Al día ({payablesPendientes.length})
@@ -851,10 +851,10 @@ export default function CreditosPage() {
                 <button
                   type="button"
                   onClick={() => setTabPagar('vencidos')}
-                  className={`px-3.5 py-1.5 font-semibold rounded-lg transition ${
+                  className={`px-3.5 py-1.5 font-bold rounded-lg transition ${
                     tabPagar === 'vencidos'
-                      ? 'bg-rose-900/60 text-rose-200 shadow-sm border border-rose-500/30'
-                      : 'text-sand-200/50 hover:text-sand-100'
+                      ? 'bg-white text-rose-700 border border-rose-500/30 shadow-sm dark:bg-rose-900/60 dark:text-rose-200 dark:border-rose-500/30'
+                      : 'text-stone-600 hover:text-stone-900 hover:bg-white/60 dark:text-sand-200/50 dark:hover:text-sand-100 dark:hover:bg-transparent font-semibold'
                   }`}
                 >
                   Vencidas ({payablesVencidos.length})
@@ -862,10 +862,10 @@ export default function CreditosPage() {
                 <button
                   type="button"
                   onClick={() => setTabPagar('pagados')}
-                  className={`px-3.5 py-1.5 font-semibold rounded-lg transition ${
+                  className={`px-3.5 py-1.5 font-bold rounded-lg transition ${
                     tabPagar === 'pagados'
-                      ? 'bg-emerald-500/20 text-emerald-300 shadow-sm border border-emerald-500/40'
-                      : 'text-sand-200/50 hover:text-sand-100'
+                      ? 'bg-white text-emerald-800 border border-emerald-600/30 shadow-sm dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/40'
+                      : 'text-stone-600 hover:text-stone-900 hover:bg-white/60 dark:text-sand-200/50 dark:hover:text-sand-100 dark:hover:bg-transparent font-semibold'
                   }`}
                 >
                   Saldadas ({payablesPagados.length})
@@ -873,10 +873,10 @@ export default function CreditosPage() {
                 <button
                   type="button"
                   onClick={() => setTabPagar('todos')}
-                  className={`px-3.5 py-1.5 font-semibold rounded-lg transition ${
+                  className={`px-3.5 py-1.5 font-bold rounded-lg transition ${
                     tabPagar === 'todos'
-                      ? 'bg-white/[0.12] text-sand-50 shadow-sm border border-white/20'
-                      : 'text-sand-200/50 hover:text-sand-100'
+                      ? 'bg-white text-stone-900 border border-stone-300 shadow-sm dark:bg-white/[0.12] dark:text-sand-50 dark:border-white/20'
+                      : 'text-stone-600 hover:text-stone-900 hover:bg-white/60 dark:text-sand-200/50 dark:hover:text-sand-100 dark:hover:bg-transparent font-semibold'
                   }`}
                 >
                   Todas ({payables.length})
@@ -911,19 +911,19 @@ export default function CreditosPage() {
                     <tr>
                       <td colSpan={7} className="py-16 text-center">
                         <div className="max-w-xs mx-auto space-y-3">
-                          <div className="grid h-16 w-16 place-items-center rounded-3xl bg-rose-500/10 border border-rose-500/20 text-rose-400 mx-auto">
+                          <div className="grid h-16 w-16 place-items-center rounded-3xl bg-rose-50 border border-rose-200 text-rose-600 dark:bg-rose-500/10 dark:border-rose-500/20 dark:text-rose-400 mx-auto shadow-sm dark:shadow-none">
                             <Banknote size={32} />
                           </div>
-                          <p className="font-display text-lg font-bold text-sand-50">
+                          <p className="font-display text-lg font-bold text-stone-900 dark:text-sand-50">
                             No hay cuentas por pagar aquí
                           </p>
-                          <p className="text-xs text-sand-200/60">
+                          <p className="text-xs text-stone-500 dark:text-sand-200/60">
                             Presiona el botón para asentar facturas pendientes de suplidores, cuotas de préstamos, saldos de tarjetas o servicios.
                           </p>
                           <button
                             type="button"
                             onClick={() => setModalNewPayable(true)}
-                            className="inline-flex items-center gap-1.5 rounded-full bg-rose-700 hover:bg-rose-600 px-4 py-2 text-xs font-bold text-white transition shadow"
+                            className="inline-flex items-center gap-1.5 rounded-full bg-rose-700 hover:bg-rose-600 px-4 py-2 text-xs font-bold text-white transition shadow active:scale-95"
                           >
                             <Plus size={14} /> Registrar Cuenta por Pagar
                           </button>
@@ -938,7 +938,7 @@ export default function CreditosPage() {
                       return (
                         <tr key={p.id} className="hover:bg-white/[0.02] transition">
                           <td className={td}>
-                            <span className="font-semibold text-sand-50 block">{p.creditor_name}</span>
+                            <span className="font-semibold text-stone-900 dark:text-sand-50 block">{p.creditor_name}</span>
                             {p.reference_number && (
                               <span className="text-[11px] font-mono text-sand-200/50 block">
                                 Ref: {p.reference_number}
@@ -950,7 +950,7 @@ export default function CreditosPage() {
                             <p className="text-xs text-sand-100 truncate">{p.concept}</p>
                             {p.notes && <p className="text-[11px] text-sand-200/40 truncate">{p.notes}</p>}
                           </td>
-                          <td className={`${td} text-right font-mono text-sand-200/70`}>
+                          <td className={`${td} text-right font-mono text-stone-600 dark:text-sand-200/70`}>
                             {money(p.total_amount)}
                           </td>
                           <td
@@ -982,7 +982,7 @@ export default function CreditosPage() {
                                   setModalPayPayable(p)
                                   setPayAmount(p.pending_amount)
                                 }}
-                                className="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 transition shadow-sm"
+                                className="inline-flex items-center gap-1 rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-800 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-200 dark:hover:bg-rose-500/25 transition shadow-sm"
                               >
                                 <DollarSign size={13} /> Pagar / Abonar
                               </button>
@@ -990,7 +990,7 @@ export default function CreditosPage() {
                             <button
                               type="button"
                               onClick={() => openEditPayableModal(p)}
-                              className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs font-semibold text-sand-200 hover:bg-white/10 transition"
+                              className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 dark:border-white/10 dark:bg-white/[0.04] dark:text-sand-200 dark:hover:bg-white/10 transition shadow-sm dark:shadow-none"
                             >
                               <Edit2 size={12} /> Editar
                             </button>
@@ -1198,14 +1198,14 @@ export default function CreditosPage() {
           }
         >
           <form onSubmit={handlePayPayable} className="space-y-4">
-            <div className="rounded-2xl border border-rose-500/20 bg-rose-950/20 p-4 text-xs space-y-1.5">
-              <p className="text-rose-300 font-semibold uppercase tracking-wider text-[11px]">
+            <div className="rounded-2xl border border-rose-200 bg-rose-50/80 dark:border-rose-500/20 dark:bg-rose-950/20 p-4 text-xs space-y-1.5 shadow-sm dark:shadow-none">
+              <p className="text-rose-700 dark:text-rose-300 font-bold uppercase tracking-wider text-[11px]">
                 {modalPayPayable.creditor_name}
               </p>
-              <p className="text-sand-100">{modalPayPayable.concept}</p>
-              <div className="flex justify-between items-baseline pt-2 border-t border-rose-500/20 text-sm">
-                <span className="text-sand-200/60">Saldo pendiente actual:</span>
-                <span className="font-mono font-bold text-rose-300 text-base">
+              <p className="text-stone-800 dark:text-sand-100 font-medium">{modalPayPayable.concept}</p>
+              <div className="flex justify-between items-baseline pt-2 border-t border-rose-200 dark:border-rose-500/20 text-sm">
+                <span className="text-stone-500 dark:text-sand-200/60 font-medium">Saldo pendiente actual:</span>
+                <span className="font-mono font-bold text-rose-700 dark:text-rose-300 text-base">
                   {money(modalPayPayable.pending_amount)}
                 </span>
               </div>
@@ -1448,7 +1448,7 @@ export default function CreditosPage() {
                 required
                 value={abonoMonto}
                 onChange={(e) => setAbonoMonto(e.target.value === '' ? '' : Number(e.target.value))}
-                className="field !border-white/10 !bg-white/5 !text-sand-50 font-mono text-lg"
+                className="field font-mono text-lg"
               />
             </Field>
 
@@ -1456,7 +1456,7 @@ export default function CreditosPage() {
               <select
                 value={abonoMetodo}
                 onChange={(e) => setAbonoMetodo(e.target.value)}
-                className="field !border-white/10 !bg-white/5 !text-sand-50"
+                className="field"
               >
                 <option value="efectivo" className="bg-army-950 text-white">
                   Efectivo en caja (Ingresa a la gaveta del turno)
@@ -1476,7 +1476,7 @@ export default function CreditosPage() {
                 placeholder="Ej: Transferencia Banco Popular, No. Aprobación 1234..."
                 value={abonoNota}
                 onChange={(e) => setAbonoNota(e.target.value)}
-                className="field !border-white/10 !bg-white/5 !text-sand-50"
+                className="field"
               />
             </Field>
           </form>
@@ -1515,7 +1515,7 @@ export default function CreditosPage() {
                 required
                 value={newDueDate}
                 onChange={(e) => setNewDueDate(e.target.value)}
-                className="field !border-white/10 !bg-white/5 !text-sand-50 font-mono"
+                className="field font-mono"
               />
             </Field>
           </form>

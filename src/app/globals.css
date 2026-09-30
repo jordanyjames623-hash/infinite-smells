@@ -2478,3 +2478,17 @@ html.admin-light .admin-shell div:has(> input[placeholder="45"]) span {
   color: #047857 !important;
   font-weight: 700 !important;
 }
+
+/* ==============================================================================
+   CUENTAS POR COBRAR & PAGAR (/admin/creditos) - MODO CLARO
+   Harmonización completa de tarjetas, pestañas y filtros Al día / Vencidos
+   ============================================================================== */
+html.admin-light .admin-shell div:has(> .lucide-arrow-up-right.text-rose-600) {
+  background-color: #ffffff !important;
+  border-color: #fecdd3 !important;
+}
+
+html.admin-light .admin-shell div:has(> .lucide-arrow-down-left.text-emerald-600) {
+  background-color: #ffffff !important;
+  border-color: #a7f3d0 !important;
+}
