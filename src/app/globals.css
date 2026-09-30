@@ -705,6 +705,26 @@ html.admin-light .admin-shell [class*="text-amber-500"] {
   color: #b45309 !important;
 }
 
+html.admin-light .admin-shell [class*="text-blue-300"],
+html.admin-light .admin-shell [class*="text-blue-400"] {
+  color: #1d4ed8 !important;
+}
+
+html.admin-light .admin-shell [class*="text-purple-300"],
+html.admin-light .admin-shell [class*="text-purple-400"] {
+  color: #7e22ce !important;
+}
+
+html.admin-light .admin-shell [class*="text-indigo-300"],
+html.admin-light .admin-shell [class*="text-indigo-400"] {
+  color: #4338ca !important;
+}
+
+html.admin-light .admin-shell [class*="text-cyan-300"],
+html.admin-light .admin-shell [class*="text-cyan-400"] {
+  color: #0e7490 !important;
+}
+
 /* 2. BORDES Y DIVISORES EN MODO CLARO */
 html.admin-light .admin-shell [class*="border-white/"] {
   border-color: rgba(0, 0, 0, 0.09) !important;
@@ -2491,4 +2511,41 @@ html.admin-light .admin-shell div:has(> .lucide-arrow-up-right.text-rose-600) {
 html.admin-light .admin-shell div:has(> .lucide-arrow-down-left.text-emerald-600) {
   background-color: #ffffff !important;
   border-color: #a7f3d0 !important;
+}
+
+
+/* ==============================================================================
+   ACCESOS RÁPIDOS DEL INICIO (/admin) - MODO CLARO
+   Garantizar contraste óptimo y nitidez en Catálogo Virtual, Cartera, Inventario
+   ============================================================================== */
+html.admin-light .admin-shell a:has(.lucide-globe) span.text-stone-900,
+html.admin-light .admin-shell a:has(.lucide-globe) span.text-sand-50,
+html.admin-light .admin-shell a:has(.lucide-wallet) span.text-stone-900,
+html.admin-light .admin-shell a:has(.lucide-wallet) span.text-sand-50,
+html.admin-light .admin-shell a:has(.lucide-package) span.text-stone-900,
+html.admin-light .admin-shell a:has(.lucide-package) span.text-sand-50 {
+  color: #111827 !important;
+  font-weight: 700 !important;
+}
+
+html.admin-light .admin-shell a:has(.lucide-globe) span.text-stone-500,
+html.admin-light .admin-shell a:has(.lucide-globe) span[class*="text-sand-200"],
+html.admin-light .admin-shell a:has(.lucide-wallet) span.text-stone-500,
+html.admin-light .admin-shell a:has(.lucide-wallet) span[class*="text-sand-200"],
+html.admin-light .admin-shell a:has(.lucide-package) span.text-stone-500,
+html.admin-light .admin-shell a:has(.lucide-package) span[class*="text-sand-200"] {
+  color: #6b7280 !important;
+  font-weight: 500 !important;
+}
+
+html.admin-light .admin-shell a:has(.lucide-globe) .lucide-globe {
+  color: #2563eb !important;
+}
+
+html.admin-light .admin-shell a:has(.lucide-wallet) .lucide-wallet {
+  color: #9333ea !important;
+}
+
+html.admin-light .admin-shell a:has(.lucide-package) .lucide-package {
+  color: #4f46e5 !important;
 }

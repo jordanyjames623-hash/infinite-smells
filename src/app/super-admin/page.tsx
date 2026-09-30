@@ -61,8 +61,7 @@ const ALL_MODULES: ModuleItem[] = [
   { key: 'financials', label: 'Ganancia & Balance', desc: 'Estado de resultados, ingresos, costos y ganancia neta', section: 'Principal' },
   { key: 'pos', label: 'Crear venta / Gasto', desc: 'Punto de venta POS de mostrador y registro de gastos', section: 'Principal' },
   { key: 'quotations', label: 'Cotizaciones', desc: 'Presupuestos para clientes sin reservar ni alterar stock', section: 'Principal' },
-  { key: 'orders', label: 'Pedidos Omnicanal', desc: 'Control de órdenes web, pickup y mostrador', section: 'Principal' },
-  { key: 'daily_closing', label: 'Cierre de Día', desc: 'Conciliación de turnos de caja y reporte formal (Arqueo Z)', section: 'Principal' },
+  { key: 'orders', label: 'Pedidos', desc: 'Control de órdenes web, pickup y mostrador', section: 'Principal' },
 
   // --- OPERACIONES ---
   { key: 'inventory', label: 'Inventario', desc: 'Existencias físicas por sucursal, kardex y ajustes', section: 'Operaciones' },
@@ -76,7 +75,7 @@ const ALL_MODULES: ModuleItem[] = [
   // --- COMERCIAL & CLIENTES ---
   { key: 'customers', label: 'Clientes & CRM', desc: 'Directorio de clientes, números de WhatsApp y saldos', section: 'Comercial & Clientes' },
   { key: 'credits', label: 'Cuentas por Cobrar / Pagar', desc: 'Cobranza de créditos a clientes y deudas con proveedores', section: 'Comercial & Clientes' },
-  { key: 'commissions', label: 'Comisiones de Personal', desc: 'Liquidación de comisiones a empleados sobre ventas', section: 'Comercial & Clientes' },
+  { key: 'commissions', label: 'Comisiones', desc: 'Liquidación de comisiones a empleados sobre ventas', section: 'Comercial & Clientes' },
   { key: 'collaborators', label: 'Colaboradores & B2B', desc: 'Asignación de perfumes a vendedores externos y liquidación', section: 'Comercial & Clientes' },
   { key: 'promotions', label: 'Ofertas & Precios', desc: 'Descuentos por volumen, paquetes y promociones temporales', section: 'Comercial & Clientes' },
   { key: 'discounts', label: 'Cupones', desc: 'Generación de cupones de descuento para marketing', section: 'Comercial & Clientes' },
@@ -84,7 +83,7 @@ const ALL_MODULES: ModuleItem[] = [
 
   // --- GESTIÓN & EMPRESA ---
   { key: 'stores', label: 'Sucursales', desc: 'Creación y administración de locales físicos y online', section: 'Gestión & Empresa' },
-  { key: 'users', label: 'Personal', desc: 'Cuentas de acceso, asignación a sucursales y estados', section: 'Gestión & Empresa' },
+  { key: 'users', label: 'Empleados', desc: 'Cuentas de acceso, asignación a sucursales y estados', section: 'Gestión & Empresa' },
   { key: 'roles', label: 'Roles & Permisos', desc: 'Matriz de privilegios granulares y restricción de costos', section: 'Gestión & Empresa' },
   { key: 'reports', label: 'Reportes Financieros', desc: 'Gráficos avanzados, ventas por vendedor y exportaciones', section: 'Gestión & Empresa' },
   { key: 'accounting_dgii', label: 'Panel de Contador', desc: 'Formatos 606/607, ITBIS fiscal y retenciones', section: 'Gestión & Empresa' },
@@ -121,7 +120,6 @@ const DEFAULT_PLANS: Record<string, SaaSPlan> = {
       pos: true,
       quotations: true,
       orders: true,
-      daily_closing: false,
       inventory: true,
       products: true,
       decants: false,
@@ -165,7 +163,6 @@ const DEFAULT_PLANS: Record<string, SaaSPlan> = {
       pos: true,
       quotations: true,
       orders: true,
-      daily_closing: true,
       inventory: true,
       products: true,
       decants: true,
