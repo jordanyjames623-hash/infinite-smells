@@ -393,7 +393,7 @@ export default function DashboardHome() {
           <Link
             href="/"
             target="_blank"
-            className="group relative flex flex-col items-center justify-center rounded-3xl border border-black/10 bg-white p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-black/20 hover:shadow-md dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-white/20 dark:hover:bg-white/[0.06] active:scale-95 shadow-sm dark:shadow-none"
+            className="quick-access-card group relative flex flex-col items-center justify-center rounded-3xl border border-black/10 bg-white p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-black/20 hover:shadow-md dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-white/20 dark:hover:bg-white/[0.06] active:scale-95 shadow-sm dark:shadow-none"
           >
             <div className="relative mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-blue-50 border border-blue-200 text-blue-700 dark:bg-gradient-to-tr dark:from-blue-600/30 dark:to-cyan-400/20 dark:text-blue-300 shadow-inner">
               <Globe size={26} className="text-blue-600 dark:text-blue-300 group-hover:scale-110 transition-transform" />
@@ -401,27 +401,27 @@ export default function DashboardHome() {
                 ★
               </span>
             </div>
-            <span className="font-bold text-xs sm:text-sm text-stone-900 dark:text-sand-50">Catálogo Virtual</span>
-            <span className="text-[10px] text-stone-500 dark:text-sand-200/50 mt-0.5 font-medium">Tienda web activa</span>
+            <span className="quick-access-title font-bold text-xs sm:text-sm text-stone-900 dark:text-sand-50">Catálogo Virtual</span>
+            <span className="quick-access-desc text-[10px] text-stone-500 dark:text-sand-200/50 mt-0.5 font-medium">Tienda web activa</span>
           </Link>
 
           {can('credits', 'view') && (
             <Link
               href="/admin/creditos"
-              className="group relative flex flex-col items-center justify-center rounded-3xl border border-black/10 bg-white p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-black/20 hover:shadow-md dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-white/20 dark:hover:bg-white/[0.06] active:scale-95 shadow-sm dark:shadow-none"
+              className="quick-access-card group relative flex flex-col items-center justify-center rounded-3xl border border-black/10 bg-white p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-black/20 hover:shadow-md dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-white/20 dark:hover:bg-white/[0.06] active:scale-95 shadow-sm dark:shadow-none"
             >
               <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-gradient-to-tr dark:from-emerald-600/30 dark:to-teal-400/20 dark:text-emerald-300 shadow-inner">
                 <CreditCard size={26} className="text-emerald-600 dark:text-emerald-300 group-hover:scale-110 transition-transform" />
               </div>
-              <span className="font-bold text-xs sm:text-sm text-stone-900 dark:text-sand-50">Cobrar / Pagar</span>
-              <span className="text-[10px] text-stone-500 dark:text-sand-200/50 mt-0.5 font-medium">Créditos y deudas</span>
+              <span className="quick-access-title font-bold text-xs sm:text-sm text-stone-900 dark:text-sand-50">Cobrar / Pagar</span>
+              <span className="quick-access-desc text-[10px] text-stone-500 dark:text-sand-200/50 mt-0.5 font-medium">Créditos y deudas</span>
             </Link>
           )}
 
           {can('orders', 'view') && (
             <Link
               href="/admin/cotizaciones"
-              className="group relative flex flex-col items-center justify-center rounded-3xl border border-black/10 bg-white p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-black/20 hover:shadow-md dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-white/20 dark:hover:bg-white/[0.06] active:scale-95 shadow-sm dark:shadow-none"
+              className="quick-access-card group relative flex flex-col items-center justify-center rounded-3xl border border-black/10 bg-white p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-black/20 hover:shadow-md dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-white/20 dark:hover:bg-white/[0.06] active:scale-95 shadow-sm dark:shadow-none"
             >
               <div className="relative mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 dark:bg-gradient-to-tr dark:from-amber-600/30 dark:to-orange-400/20 dark:text-amber-300 shadow-inner">
                 <ClipboardList size={26} className="text-amber-600 dark:text-amber-300 group-hover:scale-110 transition-transform" />
@@ -429,47 +429,47 @@ export default function DashboardHome() {
                   ✓
                 </span>
               </div>
-              <span className="font-bold text-xs sm:text-sm text-stone-900 dark:text-sand-50">Cotizaciones</span>
-              <span className="text-[10px] text-stone-500 dark:text-sand-200/50 mt-0.5 font-medium">Presupuestos sin stock</span>
+              <span className="quick-access-title font-bold text-xs sm:text-sm text-stone-900 dark:text-sand-50">Cotizaciones</span>
+              <span className="quick-access-desc text-[10px] text-stone-500 dark:text-sand-200/50 mt-0.5 font-medium">Presupuestos sin stock</span>
             </Link>
           )}
 
           {can('reports', 'view') && (
             <Link
               href="/admin/cartera"
-              className="group relative flex flex-col items-center justify-center rounded-3xl border border-black/10 bg-white p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-black/20 hover:shadow-md dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-white/20 dark:hover:bg-white/[0.06] active:scale-95 shadow-sm dark:shadow-none"
+              className="quick-access-card group relative flex flex-col items-center justify-center rounded-3xl border border-black/10 bg-white p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-black/20 hover:shadow-md dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-white/20 dark:hover:bg-white/[0.06] active:scale-95 shadow-sm dark:shadow-none"
             >
               <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-purple-50 border border-purple-200 text-purple-700 dark:bg-gradient-to-tr dark:from-purple-600/30 dark:to-pink-400/20 dark:text-purple-300 shadow-inner">
                 <Wallet size={26} className="text-purple-600 dark:text-purple-300 group-hover:scale-110 transition-transform" />
               </div>
-              <span className="font-bold text-xs sm:text-sm text-stone-900 dark:text-sand-50">Cartera</span>
-              <span className="text-[10px] text-stone-500 dark:text-sand-200/50 mt-0.5 font-medium">Métricas & Filtros</span>
+              <span className="quick-access-title font-bold text-xs sm:text-sm text-stone-900 dark:text-sand-50">Cartera</span>
+              <span className="quick-access-desc text-[10px] text-stone-500 dark:text-sand-200/50 mt-0.5 font-medium">Métricas & Filtros</span>
             </Link>
           )}
 
           {can('inventory', 'view') && (
             <Link
               href="/admin/inventario"
-              className="group relative flex flex-col items-center justify-center rounded-3xl border border-black/10 bg-white p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-black/20 hover:shadow-md dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-white/20 dark:hover:bg-white/[0.06] active:scale-95 shadow-sm dark:shadow-none"
+              className="quick-access-card group relative flex flex-col items-center justify-center rounded-3xl border border-black/10 bg-white p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-black/20 hover:shadow-md dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-white/20 dark:hover:bg-white/[0.06] active:scale-95 shadow-sm dark:shadow-none"
             >
               <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 dark:bg-gradient-to-tr dark:from-indigo-600/30 dark:to-sky-400/20 dark:text-indigo-300 shadow-inner">
                 <Package size={26} className="text-indigo-600 dark:text-indigo-300 group-hover:scale-110 transition-transform" />
               </div>
-              <span className="font-bold text-xs sm:text-sm text-stone-900 dark:text-sand-50">Inventario</span>
-              <span className="text-[10px] text-stone-500 dark:text-sand-200/50 mt-0.5 font-medium">Stock de fragancias</span>
+              <span className="quick-access-title font-bold text-xs sm:text-sm text-stone-900 dark:text-sand-50">Inventario</span>
+              <span className="quick-access-desc text-[10px] text-stone-500 dark:text-sand-200/50 mt-0.5 font-medium">Stock de fragancias</span>
             </Link>
           )}
 
           {can('cash', 'view') && (
             <Link
               href="/admin/caja"
-              className="group relative flex flex-col items-center justify-center rounded-3xl border border-black/10 bg-white p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-black/20 hover:shadow-md dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-white/20 dark:hover:bg-white/[0.06] active:scale-95 shadow-sm dark:shadow-none"
+              className="quick-access-card group relative flex flex-col items-center justify-center rounded-3xl border border-black/10 bg-white p-4 text-center backdrop-blur-xl transition hover:-translate-y-1 hover:border-black/20 hover:shadow-md dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-white/20 dark:hover:bg-white/[0.06] active:scale-95 shadow-sm dark:shadow-none"
             >
               <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-teal-50 border border-teal-200 text-teal-700 dark:bg-gradient-to-tr dark:from-emerald-600/30 dark:to-lime-400/20 dark:text-emerald-300 shadow-inner">
                 <Landmark size={26} className="text-teal-600 dark:text-emerald-300 group-hover:scale-110 transition-transform" />
               </div>
-              <span className="font-bold text-xs sm:text-sm text-stone-900 dark:text-sand-50">Caja</span>
-              <span className="text-[10px] text-stone-500 dark:text-sand-200/50 mt-0.5 font-medium">Arqueo y turnos</span>
+              <span className="quick-access-title font-bold text-xs sm:text-sm text-stone-900 dark:text-sand-50">Caja</span>
+              <span className="quick-access-desc text-[10px] text-stone-500 dark:text-sand-200/50 mt-0.5 font-medium">Arqueo y turnos</span>
             </Link>
           )}
         </div>
