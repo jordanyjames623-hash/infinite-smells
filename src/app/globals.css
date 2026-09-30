@@ -1525,14 +1525,16 @@ html.admin-light .admin-shell div[class*="bg-black/40"] button[class*="bg-rose"]
 }
 
 /* BOTONES DE PERÍODO DEL HISTORIAL */
-html.admin-light .admin-shell div:has(> button.rounded-xl[class*="cursor-pointer"]) button {
+html.admin-light .admin-shell div[class*="bg-black/40"] div:has(> button.rounded-xl[class*="cursor-pointer"]) button,
+html.admin-light .admin-shell div:has(> button[class*="btn-history-tab"]) ~ div button {
   background-color: #ffffff !important;
   border: 1px solid rgba(0, 0, 0, 0.1) !important;
   color: #4b5563 !important;
   font-weight: 600 !important;
 }
 
-html.admin-light .admin-shell div:has(> button.rounded-xl[class*="cursor-pointer"]) button[class*="bg-army-700"] {
+html.admin-light .admin-shell div[class*="bg-black/40"] div:has(> button.rounded-xl[class*="cursor-pointer"]) button[class*="bg-army-700"],
+html.admin-light .admin-shell div:has(> button[class*="btn-history-tab"]) ~ div button[class*="bg-army-700"] {
   background-color: #047857 !important;
   color: #ffffff !important;
   border: 1px solid #047857 !important;
@@ -2424,4 +2426,55 @@ html.admin-light .admin-shell div:has(> button:has(.lucide-trash-2)) button {
 html.admin-light .admin-shell .config-danger-zone button *,
 html.admin-light .admin-shell div:has(> button:has(.lucide-trash-2)) button * {
   color: #ffffff !important;
+}
+
+
+/* ==============================================================================
+   BOTÓN GENERAR CÓDIGO MAYORISTA (/admin/clientes) - MODO CLARO
+   Garantiza máxima legibilidad sobre fondo lila/lavanda pastel
+   ============================================================================== */
+html.admin-light .admin-shell .btn-generate-wholesale-code,
+html.admin-light .admin-shell .customer-wholesale-card button.btn-generate-wholesale-code,
+html.admin-light .admin-shell .customer-wholesale-card button:has(.lucide-wand-2) {
+  background-color: #6b21a8 !important;
+  background-image: linear-gradient(135deg, #7e22ce 0%, #6b21a8 100%) !important;
+  border: 1px solid #581c87 !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  box-shadow: 0 2px 6px rgba(107, 33, 168, 0.3) !important;
+}
+
+html.admin-light .admin-shell .btn-generate-wholesale-code *,
+html.admin-light .admin-shell .customer-wholesale-card button.btn-generate-wholesale-code *,
+html.admin-light .admin-shell .customer-wholesale-card button:has(.lucide-wand-2) * {
+  color: #ffffff !important;
+}
+
+html.admin-light .admin-shell .btn-generate-wholesale-code svg,
+html.admin-light .admin-shell .customer-wholesale-card button.btn-generate-wholesale-code svg,
+html.admin-light .admin-shell .customer-wholesale-card button:has(.lucide-wand-2) svg {
+  color: #fde047 !important; /* Varita mágica dorada */
+}
+
+/* ==============================================================================
+   SALUD DE PRECIOS & MARKUP GENERAL (/admin/salud-precios) - MODO CLARO
+   Harmonización completa del panel de salud y control de ganancia
+   ============================================================================== */
+html.admin-light .admin-shell div:has(> .lucide-sliders) ~ div div[class*="bg-black/60"],
+html.admin-light .admin-shell div:has(> input[placeholder="45"]) {
+  background-color: #ecfdf5 !important;
+  border: 1.5px solid #a7f3d0 !important;
+  color: #065f46 !important;
+}
+
+html.admin-light .admin-shell div:has(> .lucide-sliders) ~ div div[class*="bg-black/60"] input,
+html.admin-light .admin-shell div:has(> input[placeholder="45"]) input {
+  color: #065f46 !important;
+  font-weight: 800 !important;
+}
+
+html.admin-light .admin-shell div:has(> .lucide-sliders) ~ div div[class*="bg-black/60"] span,
+html.admin-light .admin-shell div:has(> input[placeholder="45"]) span {
+  color: #047857 !important;
+  font-weight: 700 !important;
 }

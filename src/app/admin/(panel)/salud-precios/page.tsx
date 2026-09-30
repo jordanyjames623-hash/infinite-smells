@@ -229,22 +229,22 @@ export default function SaludPreciosPage() {
           onClick={() => setFilterHealth(filterHealth === 'critical' ? 'all' : 'critical')}
           className={`rounded-3xl border p-4 text-left backdrop-blur-xl transition ${
             filterHealth === 'critical'
-              ? 'border-rose-500 bg-rose-950/40 shadow-lift'
-              : 'border-rose-500/30 bg-rose-950/15 hover:border-rose-500/50'
+              ? 'border-rose-500 bg-rose-50 dark:bg-rose-950/40 shadow-lift ring-2 ring-rose-500/20'
+              : 'border-rose-200 bg-white hover:border-rose-300 dark:border-rose-500/30 dark:bg-rose-950/15 dark:hover:border-rose-500/50 shadow-sm dark:shadow-none'
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-rose-300 flex items-center gap-1">
-              <AlertTriangle size={13} /> Margen Crítico (&lt; 20%)
+            <span className="text-[10px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300 flex items-center gap-1">
+              <AlertTriangle size={13} className="text-rose-600 dark:text-rose-400" /> Margen Crítico (&lt; 20%)
             </span>
-            <span className="rounded-full bg-rose-500/20 px-2 py-0.5 text-[10px] font-mono font-bold text-rose-300">
+            <span className="rounded-full bg-rose-100 text-rose-800 border border-rose-200/60 dark:bg-rose-500/20 dark:text-rose-300 dark:border-transparent px-2 py-0.5 text-[10px] font-mono font-bold">
               Alerta
             </span>
           </div>
-          <p className="font-display text-2xl font-bold text-rose-200 mt-2 tabular-nums">
-            {criticalCount} <span className="text-xs font-normal text-rose-300/60">referencias</span>
+          <p className="font-display text-2xl font-bold text-stone-900 dark:text-rose-200 mt-2 tabular-nums">
+            {criticalCount} <span className="text-xs font-normal text-rose-700/60 dark:text-rose-300/60">referencias</span>
           </p>
-          <span className="text-[11px] text-rose-300/70 mt-1 block">
+          <span className="text-[11px] text-stone-500 dark:text-rose-300/70 mt-1 block">
             Riesgo de venta por debajo de la rentabilidad mínima
           </span>
         </button>
@@ -254,22 +254,22 @@ export default function SaludPreciosPage() {
           onClick={() => setFilterHealth(filterHealth === 'regular' ? 'all' : 'regular')}
           className={`rounded-3xl border p-4 text-left backdrop-blur-xl transition ${
             filterHealth === 'regular'
-              ? 'border-amber-500 bg-amber-950/40 shadow-lift'
-              : 'border-amber-500/30 bg-amber-950/15 hover:border-amber-500/50'
+              ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/40 shadow-lift ring-2 ring-amber-500/20'
+              : 'border-amber-200 bg-white hover:border-amber-300 dark:border-amber-500/30 dark:bg-amber-950/15 dark:hover:border-amber-500/50 shadow-sm dark:shadow-none'
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1">
-              <Sliders size={13} /> Margen Regular (20% - 35%)
+            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-1">
+              <Sliders size={13} className="text-amber-600 dark:text-amber-400" /> Margen Regular (20% - 35%)
             </span>
-            <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-mono font-bold text-amber-300">
+            <span className="rounded-full bg-amber-100 text-amber-800 border border-amber-200/60 dark:bg-amber-500/20 dark:text-amber-300 dark:border-transparent px-2 py-0.5 text-[10px] font-mono font-bold">
               Revisar
             </span>
           </div>
-          <p className="font-display text-2xl font-bold text-amber-200 mt-2 tabular-nums">
-            {regularCount} <span className="text-xs font-normal text-amber-300/60">referencias</span>
+          <p className="font-display text-2xl font-bold text-stone-900 dark:text-amber-200 mt-2 tabular-nums">
+            {regularCount} <span className="text-xs font-normal text-amber-700/60 dark:text-amber-300/60">referencias</span>
           </p>
-          <span className="text-[11px] text-amber-300/70 mt-1 block">
+          <span className="text-[11px] text-stone-500 dark:text-amber-300/70 mt-1 block">
             Margen operativo medio, apto para promociones
           </span>
         </button>
@@ -279,36 +279,36 @@ export default function SaludPreciosPage() {
           onClick={() => setFilterHealth(filterHealth === 'healthy' ? 'all' : 'healthy')}
           className={`rounded-3xl border p-4 text-left backdrop-blur-xl transition ${
             filterHealth === 'healthy'
-              ? 'border-emerald-500 bg-emerald-950/40 shadow-lift'
-              : 'border-emerald-500/30 bg-emerald-950/15 hover:border-emerald-500/50'
+              ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 shadow-lift ring-2 ring-emerald-500/20'
+              : 'border-emerald-200 bg-white hover:border-emerald-300 dark:border-emerald-500/30 dark:bg-emerald-950/15 dark:hover:border-emerald-500/50 shadow-sm dark:shadow-none'
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1">
-              <CheckCircle2 size={13} /> Margen Óptimo (&gt; 35%)
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
+              <CheckCircle2 size={13} className="text-emerald-600 dark:text-emerald-400" /> Margen Óptimo (&gt; 35%)
             </span>
-            <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-mono font-bold text-emerald-300">
+            <span className="rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200/60 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-transparent px-2 py-0.5 text-[10px] font-mono font-bold">
               Saludable
             </span>
           </div>
-          <p className="font-display text-2xl font-bold text-emerald-200 mt-2 tabular-nums">
-            {healthyCount} <span className="text-xs font-normal text-emerald-300/60">referencias</span>
+          <p className="font-display text-2xl font-bold text-stone-900 dark:text-emerald-200 mt-2 tabular-nums">
+            {healthyCount} <span className="text-xs font-normal text-emerald-700/60 dark:text-emerald-300/60">referencias</span>
           </p>
-          <span className="text-[11px] text-emerald-300/70 mt-1 block">
+          <span className="text-[11px] text-stone-500 dark:text-emerald-300/70 mt-1 block">
             Alta rentabilidad y cobertura de costos operativos
           </span>
         </button>
       </div>
 
       {/* CONFIGURADOR GLOBAL DE MARKUP */}
-      <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="rounded-3xl border border-black/10 bg-white dark:border-white/10 dark:bg-white/[0.03] p-5 backdrop-blur-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-sm dark:shadow-none">
         <div className="flex items-center gap-3">
-          <div className="grid h-10 w-10 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0">
+          <div className="grid h-10 w-10 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
             <Sliders size={20} />
           </div>
           <div>
-            <h3 className="font-display text-sm font-bold text-sand-50">Regla de Ganancia / Markup General</h3>
-            <p className="text-xs text-sand-200/60">
+            <h3 className="font-display text-sm font-bold text-stone-900 dark:text-sand-50">Regla de Ganancia / Markup General</h3>
+            <p className="text-xs text-stone-500 dark:text-sand-200/60">
               Aplica un porcentaje base sobre el costo. También puedes cambiar el margen de cualquier perfume individualmente en la tabla.
             </p>
           </div>
@@ -323,8 +323,8 @@ export default function SaludPreciosPage() {
                 onClick={() => setMarkupInput(String(pct))}
                 className={`rounded-xl px-2.5 py-1 text-xs font-mono font-bold transition ${
                   targetMarkup === pct
-                    ? 'bg-emerald-500 !text-black shadow'
-                    : 'bg-white/[0.04] text-sand-200/70 hover:text-white border border-white/10'
+                    ? 'bg-emerald-600 text-white shadow-sm font-extrabold'
+                    : 'border border-stone-200 bg-stone-100/90 text-stone-700 hover:bg-stone-200 dark:border-white/10 dark:bg-white/[0.04] dark:text-sand-200/70 dark:hover:text-white'
                 }`}
               >
                 +{pct}%
@@ -332,8 +332,8 @@ export default function SaludPreciosPage() {
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/60 px-3 py-1.5 font-mono text-xs font-bold text-emerald-300 shadow-inner">
-            <span className="text-sand-200/50 text-[11px]">Markup general:</span>
+          <div className="flex items-center gap-1.5 rounded-xl border border-emerald-600/30 bg-emerald-50/90 px-3 py-1.5 font-mono text-xs font-bold text-emerald-950 dark:border-white/15 dark:bg-black/60 dark:text-emerald-300 shadow-sm dark:shadow-inner">
+            <span className="text-emerald-900/80 dark:text-sand-200/50 text-[11px] font-semibold">Markup general:</span>
             <input
               type="text"
               inputMode="numeric"
@@ -343,9 +343,9 @@ export default function SaludPreciosPage() {
                 setMarkupInput(val)
               }}
               placeholder="45"
-              className="w-12 bg-transparent text-center font-bold text-emerald-300 text-sm outline-none"
+              className="w-12 bg-transparent text-center font-extrabold text-emerald-950 dark:text-emerald-300 text-sm outline-none"
             />
-            <span className="text-emerald-400">%</span>
+            <span className="text-emerald-700 dark:text-emerald-400 font-bold">%</span>
           </div>
         </div>
       </div>
@@ -375,9 +375,9 @@ export default function SaludPreciosPage() {
           )}
         </div>
 
-        <div className="overflow-x-auto rounded-3xl border border-white/10 bg-white/[0.02] shadow-lift">
+        <div className="overflow-x-auto rounded-3xl border border-black/10 bg-white dark:border-white/10 dark:bg-white/[0.02] shadow-sm dark:shadow-lift">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-white/10 bg-white/[0.03] text-sand-200/60">
+            <thead className="border-b border-black/10 bg-stone-50/80 text-stone-600 dark:border-white/10 dark:bg-white/[0.03] dark:text-sand-200/60 font-bold">
               <tr>
                 <th className="p-3.5">Perfume & Marca</th>
                 <th className="p-3.5">Costo Base</th>
@@ -450,8 +450,8 @@ export default function SaludPreciosPage() {
                     <td className="p-3.5">
                       <div className="space-y-1.5">
                         <div className="flex items-center gap-1.5">
-                          <div className="flex items-center gap-1 rounded-lg border border-white/15 bg-black/40 px-2 py-1 font-mono text-xs shadow-inner">
-                            <span className="text-[10px] text-sand-200/50">+</span>
+                          <div className="flex items-center gap-1 rounded-lg border border-stone-300 bg-stone-50/90 dark:border-white/15 dark:bg-black/40 px-2 py-1 font-mono text-xs shadow-inner">
+                            <span className="text-[10px] text-stone-500 dark:text-sand-200/50 font-bold">+</span>
                             <input
                               type="number"
                               min="0"
@@ -461,9 +461,9 @@ export default function SaludPreciosPage() {
                                 const val = e.target.value
                                 setProductMarkups((prev) => ({ ...prev, [p.id]: val }))
                               }}
-                              className="w-10 bg-transparent text-center font-bold text-emerald-300 outline-none text-xs"
+                              className="w-10 bg-transparent text-center font-bold text-emerald-800 dark:text-emerald-300 outline-none text-xs"
                             />
-                            <span className="text-emerald-400 font-bold">%</span>
+                            <span className="text-emerald-700 dark:text-emerald-400 font-bold">%</span>
                           </div>
 
                           {/* Presets rápidos por fila */}
@@ -477,8 +477,8 @@ export default function SaludPreciosPage() {
                                 }
                                 className={`px-1.5 py-0.5 rounded text-[10px] font-mono transition border ${
                                   p.specificMarkup === quickPct
-                                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50 font-bold'
-                                    : 'bg-white/[0.02] text-sand-200/50 border-white/10 hover:text-white'
+                                    ? 'bg-emerald-600 text-white border-emerald-600 font-bold shadow-sm'
+                                    : 'border-stone-200 bg-stone-100/80 text-stone-700 hover:bg-stone-200 dark:border-white/10 dark:bg-white/[0.02] dark:text-sand-200/50 dark:hover:text-white'
                                 }`}
                               >
                                 {quickPct}%
@@ -487,8 +487,8 @@ export default function SaludPreciosPage() {
                           </div>
                         </div>
 
-                        <span className="text-[10px] text-sand-200/50 block font-mono">
-                          Margen proyectado: <strong className="text-emerald-300">{p.projectedMarginPct.toFixed(1)}%</strong> (+{money(p.projectedProfit)})
+                        <span className="text-[10px] text-stone-500 dark:text-sand-200/50 block font-mono">
+                          Margen proyectado: <strong className="text-emerald-700 dark:text-emerald-300 font-bold">{p.projectedMarginPct.toFixed(1)}%</strong> (+{money(p.projectedProfit)})
                         </span>
                       </div>
                     </td>

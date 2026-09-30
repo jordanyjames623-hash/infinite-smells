@@ -409,10 +409,10 @@ export default function ClientesPage() {
                       type="button"
                       disabled={busy}
                       onClick={handleGenerateWholesaleCode}
-                      className="rounded-xl border border-purple-600 dark:border-purple-500/40 bg-purple-700 hover:bg-purple-600 text-white font-bold px-3.5 py-1.5 text-xs shadow-sm transition flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95"
+                      className="btn-generate-wholesale-code rounded-xl border border-purple-700 dark:border-purple-500/40 bg-purple-700 hover:bg-purple-800 text-white font-bold px-3.5 py-1.5 text-xs shadow-sm transition flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95"
                     >
-                      <Wand2 size={13} />
-                      <span>{edit.wholesale_code ? 'Regenerar código' : 'Generar código único'}</span>
+                      <Wand2 size={13} className="text-amber-300 shrink-0" />
+                      <span className="text-white font-bold">{edit.wholesale_code ? 'Regenerar código' : 'Generar código único'}</span>
                     </button>
                   </div>
 
@@ -455,7 +455,7 @@ export default function ClientesPage() {
 
             <Field label="Nombre del Cliente *">
               <input
-                className="field !border-white/10 !bg-white/5 !text-sand-50"
+                className="field"
                 disabled={ro}
                 value={edit.name}
                 onChange={(e) => setEdit({ ...edit, name: e.target.value })}
@@ -464,7 +464,7 @@ export default function ClientesPage() {
             </Field>
             <Field label="Teléfono de Contacto">
               <input
-                className="field !border-white/10 !bg-white/5 !text-sand-50"
+                className="field"
                 disabled={ro}
                 inputMode="tel"
                 value={edit.phone}
@@ -474,7 +474,7 @@ export default function ClientesPage() {
             </Field>
             <Field label="Notas Internas" className="sm:col-span-2">
               <input
-                className="field !border-white/10 !bg-white/5 !text-sand-50"
+                className="field"
                 disabled={ro}
                 value={edit.notes}
                 onChange={(e) => setEdit({ ...edit, notes: e.target.value })}
@@ -502,7 +502,7 @@ export default function ClientesPage() {
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs text-sand-200 hover:bg-white/10 transition flex items-center gap-1"
+                    className="rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs text-stone-700 hover:bg-stone-50 transition flex items-center gap-1 dark:border-white/10 dark:bg-white/[0.03] dark:text-sand-200 dark:hover:bg-white/10 font-bold shadow-sm"
                     onClick={() =>
                       setEdit({
                         ...edit,
@@ -514,7 +514,7 @@ export default function ClientesPage() {
                   </button>
                   <button
                     type="button"
-                    className="rounded-xl border border-army-500/30 bg-army-700/60 px-3 py-1.5 text-xs text-sand-50 hover:bg-army-700 transition flex items-center gap-1 shadow-sm"
+                    className="rounded-xl border border-emerald-600 bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs text-white transition flex items-center gap-1 shadow-sm font-bold active:scale-95"
                     onClick={() => generate()}
                   >
                     <Wand2 size={13} /> Generar código
