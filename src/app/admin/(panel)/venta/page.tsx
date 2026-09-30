@@ -626,7 +626,7 @@ export default function VentaPage() {
               <button
                 type="button"
                 onClick={() => setMainTab('sale')}
-                className="ml-3 shrink-0 rounded-lg bg-rose-500/20 text-rose-200 hover:text-white hover:bg-rose-500/30 border border-rose-500/30 px-2.5 py-1 font-semibold transition"
+                className="ml-3 shrink-0 rounded-lg bg-emerald-600 hover:bg-emerald-500 !text-white border border-emerald-400 px-3 py-1 font-bold text-xs shadow-sm transition"
               >
                 Ir a Ventas
               </button>
@@ -718,21 +718,21 @@ export default function VentaPage() {
         {/* COLUMNA DERECHA: ASIDE DE VENTA / GASTO */}
         <aside className="card space-y-4 p-5 lg:sticky lg:top-24">
           {/* BOTONES PRINCIPALES: VENTA VS GASTO */}
-          <div className="grid grid-cols-2 gap-2 p-1.5 bg-black/30 backdrop-blur-md rounded-2xl border border-white/10">
+          <div className="grid grid-cols-2 gap-2 p-1.5 bg-black/30 dark:bg-black/30 rounded-2xl border border-white/10 dark:border-white/10">
             <button
               type="button"
               onClick={() => {
                 setMainTab('sale')
                 setErr('')
               }}
-              className={`relative flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all duration-200 ${
+              className={`btn-tab-sale relative flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
                 mainTab === 'sale'
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-[0_0_16px_rgba(16,185,129,0.25)]'
-                  : 'text-sand-200/60 hover:text-sand-100 hover:bg-white/[0.06] border border-transparent'
+                  ? 'btn-tab-sale-active bg-emerald-600 !text-white border border-emerald-500 shadow-md font-bold'
+                  : 'btn-tab-sale-inactive text-sand-200/70 hover:text-sand-100 hover:bg-white/[0.06] border border-transparent'
               }`}
             >
-              <ShoppingCart size={15} className={mainTab === 'sale' ? 'text-emerald-300' : 'text-sand-200/60'} />
-              <span>Venta</span>
+              <ShoppingCart size={15} className={mainTab === 'sale' ? '!text-white shrink-0' : 'text-sand-200/60 shrink-0'} />
+              <span className={mainTab === 'sale' ? '!text-white font-bold' : ''}>Venta</span>
             </button>
             <button
               type="button"
@@ -740,14 +740,14 @@ export default function VentaPage() {
                 setMainTab('expense')
                 setErr('')
               }}
-              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all duration-200 ${
+              className={`btn-tab-expense relative flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
                 mainTab === 'expense'
-                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40 shadow-[0_0_16px_rgba(244,63,94,0.25)]'
-                  : 'text-sand-200/60 hover:text-sand-100 hover:bg-white/[0.06] border border-transparent'
+                  ? 'btn-tab-expense-active bg-rose-600 !text-white border border-rose-500 shadow-md font-bold'
+                  : 'btn-tab-expense-inactive text-sand-200/70 hover:text-sand-100 hover:bg-white/[0.06] border border-transparent'
               }`}
             >
-              <TrendingDown size={15} className={mainTab === 'expense' ? 'text-rose-300' : 'text-sand-200/60'} />
-              <span>Gasto</span>
+              <TrendingDown size={15} className={mainTab === 'expense' ? '!text-white shrink-0' : 'text-sand-200/60 shrink-0'} />
+              <span className={mainTab === 'expense' ? '!text-white font-bold' : ''}>Gasto</span>
             </button>
           </div>
 
@@ -1237,44 +1237,56 @@ export default function VentaPage() {
               <button
                 type="button"
                 onClick={() => setHistoryTab('all')}
-                className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                className={`btn-history-tab-all flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                   historyTab === 'all'
-                    ? 'bg-white/[0.12] text-sand-50 shadow-sm border border-white/20'
-                    : 'text-sand-200/60 hover:text-white hover:bg-white/[0.04]'
+                    ? 'btn-history-tab-all-active bg-white/[0.15] text-sand-50 shadow-sm border border-white/20'
+                    : 'btn-history-tab-inactive text-sand-200/60 hover:text-white hover:bg-white/[0.04]'
                 }`}
               >
                 <span>Todos</span>
-                <span className="rounded-full bg-white/10 px-1.5 py-0.2 text-[10px] font-mono">
+                <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono ${
+                  historyTab === 'all'
+                    ? 'bg-white/20 text-white font-bold'
+                    : 'bg-white/10 text-sand-200/70'
+                }`}>
                   {historyList.length}
                 </span>
               </button>
               <button
                 type="button"
                 onClick={() => setHistoryTab('sales')}
-                className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                className={`btn-history-tab-sales flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                   historyTab === 'sales'
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-[0_0_12px_rgba(16,185,129,0.2)]'
-                    : 'text-sand-200/60 hover:text-white hover:bg-white/[0.04]'
+                    ? 'btn-history-tab-sales-active bg-emerald-600 !text-white border border-emerald-500 shadow-sm'
+                    : 'btn-history-tab-inactive text-sand-200/60 hover:text-white hover:bg-white/[0.04]'
                 }`}
               >
-                <ShoppingCart size={13} />
-                <span>Solo Ventas</span>
-                <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.2 text-[10px] font-mono text-emerald-300">
+                <ShoppingCart size={13} className={historyTab === 'sales' ? '!text-white' : ''} />
+                <span className={historyTab === 'sales' ? '!text-white font-bold' : ''}>Solo Ventas</span>
+                <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono ${
+                  historyTab === 'sales'
+                    ? 'bg-white/25 !text-white font-bold'
+                    : 'bg-emerald-500/20 text-emerald-300'
+                }`}>
                   {historyList.filter((x) => x.kind !== 'expense').length}
                 </span>
               </button>
               <button
                 type="button"
                 onClick={() => setHistoryTab('expenses')}
-                className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                className={`btn-history-tab-expenses flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                   historyTab === 'expenses'
-                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40 shadow-[0_0_12px_rgba(244,63,94,0.2)]'
-                    : 'text-sand-200/60 hover:text-white hover:bg-white/[0.04]'
+                    ? 'btn-history-tab-expenses-active bg-rose-600 !text-white border border-rose-500 shadow-sm'
+                    : 'btn-history-tab-inactive text-sand-200/60 hover:text-white hover:bg-white/[0.04]'
                 }`}
               >
-                <TrendingDown size={13} />
-                <span>Solo Gastos</span>
-                <span className="rounded-full bg-rose-500/20 px-1.5 py-0.2 text-[10px] font-mono text-rose-300">
+                <TrendingDown size={13} className={historyTab === 'expenses' ? '!text-white' : ''} />
+                <span className={historyTab === 'expenses' ? '!text-white font-bold' : ''}>Solo Gastos</span>
+                <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono ${
+                  historyTab === 'expenses'
+                    ? 'bg-white/25 !text-white font-bold'
+                    : 'bg-rose-500/20 text-rose-300'
+                }`}>
                   {historyList.filter((x) => x.kind === 'expense').length}
                 </span>
               </button>

@@ -1050,48 +1050,80 @@ html.admin-light .admin-shell button[class*="bg-amber-500"] {
 html.admin-light .admin-shell aside div[class*="bg-black/30"],
 html.admin-light .admin-shell div.grid[class*="bg-black/30"] {
   background-color: #ede9df !important;
-  border: 1px solid rgba(0, 0, 0, 0.08) !important;
+  border: 1px solid rgba(0, 0, 0, 0.1) !important;
 }
 
-html.admin-light .admin-shell aside div[class*="bg-black/30"] button,
-html.admin-light .admin-shell div.grid[class*="bg-black/30"] button {
-  color: #4b5563 !important;
+/* Pestañas inactivas en Modo Claro */
+html.admin-light .admin-shell .btn-tab-sale-inactive,
+html.admin-light .admin-shell .btn-tab-expense-inactive,
+html.admin-light .admin-shell aside div[class*="bg-black/30"] button:not(.btn-tab-sale-active):not(.btn-tab-expense-active):not([class*="bg-emerald"]):not([class*="bg-rose"]),
+html.admin-light .admin-shell div.grid[class*="bg-black/30"] button:not(.btn-tab-sale-active):not(.btn-tab-expense-active):not([class*="bg-emerald"]):not([class*="bg-rose"]) {
+  color: #374151 !important;
+  background-color: transparent !important;
   font-weight: 700 !important;
 }
 
-html.admin-light .admin-shell aside div[class*="bg-black/30"] button svg,
-html.admin-light .admin-shell div.grid[class*="bg-black/30"] button svg {
-  color: #4b5563 !important;
+html.admin-light .admin-shell .btn-tab-sale-inactive *,
+html.admin-light .admin-shell .btn-tab-expense-inactive *,
+html.admin-light .admin-shell aside div[class*="bg-black/30"] button:not(.btn-tab-sale-active):not(.btn-tab-expense-active):not([class*="bg-emerald"]):not([class*="bg-rose"]) *,
+html.admin-light .admin-shell div.grid[class*="bg-black/30"] button:not(.btn-tab-sale-active):not(.btn-tab-expense-active):not([class*="bg-emerald"]):not([class*="bg-rose"]) * {
+  color: #374151 !important;
 }
 
-/* Pestaña Venta Activa */
+/* Pestaña Venta Activa (ALTA VISIBILIDAD & CONTRASTE TOTAL) */
+.btn-tab-sale-active,
+button.btn-tab-sale-active,
+html.admin-light .admin-shell .btn-tab-sale-active,
+html.admin-light .admin-shell button.btn-tab-sale-active,
+html.admin-light .admin-shell button.btn-tab-sale[class*="bg-emerald"],
+html.admin-light .admin-shell button:has(.lucide-shopping-cart)[class*="bg-emerald"],
 html.admin-light .admin-shell button[class*="bg-emerald-500/20"]:has(.lucide-shopping-cart),
 html.admin-light .admin-shell button[class*="text-emerald-300"]:has(.lucide-shopping-cart) {
   background-color: #047857 !important;
   color: #ffffff !important;
-  border: 1px solid #047857 !important;
+  border: 1px solid #059669 !important;
   font-weight: 700 !important;
-  box-shadow: 0 2px 8px rgba(4, 120, 87, 0.25) !important;
+  box-shadow: 0 2px 10px rgba(4, 120, 87, 0.35) !important;
 }
 
-html.admin-light .admin-shell button[class*="bg-emerald-500/20"]:has(.lucide-shopping-cart) svg,
-html.admin-light .admin-shell button[class*="text-emerald-300"]:has(.lucide-shopping-cart) svg {
+.btn-tab-sale-active *,
+button.btn-tab-sale-active *,
+html.admin-light .admin-shell .btn-tab-sale-active *,
+html.admin-light .admin-shell button.btn-tab-sale-active *,
+html.admin-light .admin-shell button.btn-tab-sale[class*="bg-emerald"] *,
+html.admin-light .admin-shell button:has(.lucide-shopping-cart)[class*="bg-emerald"] *,
+html.admin-light .admin-shell button[class*="bg-emerald-500/20"]:has(.lucide-shopping-cart) *,
+html.admin-light .admin-shell button[class*="text-emerald-300"]:has(.lucide-shopping-cart) * {
   color: #ffffff !important;
+  fill: none !important;
 }
 
-/* Pestaña Gasto Activa */
+/* Pestaña Gasto Activa (ALTA VISIBILIDAD & CONTRASTE TOTAL) */
+.btn-tab-expense-active,
+button.btn-tab-expense-active,
+html.admin-light .admin-shell .btn-tab-expense-active,
+html.admin-light .admin-shell button.btn-tab-expense-active,
+html.admin-light .admin-shell button.btn-tab-expense[class*="bg-rose"],
+html.admin-light .admin-shell button:has(.lucide-trending-down)[class*="bg-rose"],
 html.admin-light .admin-shell button[class*="bg-rose-500/20"]:has(.lucide-trending-down),
 html.admin-light .admin-shell button[class*="text-rose-300"]:has(.lucide-trending-down) {
   background-color: #dc2626 !important;
   color: #ffffff !important;
-  border: 1px solid #dc2626 !important;
+  border: 1px solid #ef4444 !important;
   font-weight: 700 !important;
-  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.25) !important;
+  box-shadow: 0 2px 10px rgba(220, 38, 38, 0.35) !important;
 }
 
-html.admin-light .admin-shell button[class*="bg-rose-500/20"]:has(.lucide-trending-down) svg,
-html.admin-light .admin-shell button[class*="text-rose-300"]:has(.lucide-trending-down) svg {
+.btn-tab-expense-active *,
+button.btn-tab-expense-active *,
+html.admin-light .admin-shell .btn-tab-expense-active *,
+html.admin-light .admin-shell button.btn-tab-expense-active *,
+html.admin-light .admin-shell button.btn-tab-expense[class*="bg-rose"] *,
+html.admin-light .admin-shell button:has(.lucide-trending-down)[class*="bg-rose"] *,
+html.admin-light .admin-shell button[class*="bg-rose-500/20"]:has(.lucide-trending-down) *,
+html.admin-light .admin-shell button[class*="text-rose-300"]:has(.lucide-trending-down) * {
   color: #ffffff !important;
+  fill: none !important;
 }
 
 /* BANNER SUPERIOR DE GASTOS ACTIVO */
@@ -1213,10 +1245,11 @@ html.admin-light .admin-shell button[class*="bg-rose-500/20"]:has(.lucide-trendi
 /* BOTONES VENTA ACTUAL (COBRAR Y REGISTRAR VENTA) */
 html.admin-light .admin-shell button.btn-primary:disabled {
   background-color: #e5e0d4 !important;
-  color: #788274 !important;
-  border: 1px solid #d4cdbe !important;
+  color: #4b5563 !important;
+  border: 1px solid #d1cbbe !important;
   box-shadow: none !important;
-  opacity: 0.7 !important;
+  opacity: 0.88 !important;
+  font-weight: 700 !important;
   cursor: not-allowed !important;
 }
 
@@ -1378,25 +1411,54 @@ html.admin-light .admin-shell div[class*="bg-black/40"] button[class*="bg-white/
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04) !important;
 }
 
-html.admin-light .admin-shell div[class*="bg-black/40"] button[class*="bg-emerald-500/20"] {
+/* SELECTOR DE HISTORIAL EN MODO CLARO */
+html.admin-light .admin-shell div[class*="bg-black/40"] {
+  background-color: #ede9df !important;
+  border: 1px solid rgba(0, 0, 0, 0.1) !important;
+}
+
+html.admin-light .admin-shell .btn-history-tab-all-active,
+html.admin-light .admin-shell div[class*="bg-black/40"] button[class*="bg-white/"]:not([class*="bg-emerald"]):not([class*="bg-rose"]) {
+  background-color: #ffffff !important;
+  color: #111827 !important;
+  border: 1px solid rgba(0, 0, 0, 0.12) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05) !important;
+}
+
+html.admin-light .admin-shell .btn-history-tab-all-active *,
+html.admin-light .admin-shell div[class*="bg-black/40"] button[class*="bg-white/"]:not([class*="bg-emerald"]):not([class*="bg-rose"]) * {
+  color: #111827 !important;
+}
+
+html.admin-light .admin-shell .btn-history-tab-sales-active,
+html.admin-light .admin-shell div[class*="bg-black/40"] button.btn-history-tab-sales-active,
+html.admin-light .admin-shell div[class*="bg-black/40"] button[class*="bg-emerald"] {
   background-color: #047857 !important;
   color: #ffffff !important;
-  border: 1px solid #047857 !important;
+  border: 1px solid #059669 !important;
   font-weight: 700 !important;
+  box-shadow: 0 2px 8px rgba(4, 120, 87, 0.25) !important;
 }
 
-html.admin-light .admin-shell div[class*="bg-black/40"] button[class*="bg-emerald-500/20"] svg {
+html.admin-light .admin-shell .btn-history-tab-sales-active *,
+html.admin-light .admin-shell div[class*="bg-black/40"] button.btn-history-tab-sales-active *,
+html.admin-light .admin-shell div[class*="bg-black/40"] button[class*="bg-emerald"] * {
   color: #ffffff !important;
 }
 
-html.admin-light .admin-shell div[class*="bg-black/40"] button[class*="bg-rose-500/20"] {
+html.admin-light .admin-shell .btn-history-tab-expenses-active,
+html.admin-light .admin-shell div[class*="bg-black/40"] button.btn-history-tab-expenses-active,
+html.admin-light .admin-shell div[class*="bg-black/40"] button[class*="bg-rose"] {
   background-color: #dc2626 !important;
   color: #ffffff !important;
-  border: 1px solid #dc2626 !important;
+  border: 1px solid #ef4444 !important;
   font-weight: 700 !important;
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.25) !important;
 }
 
-html.admin-light .admin-shell div[class*="bg-black/40"] button[class*="bg-rose-500/20"] svg {
+html.admin-light .admin-shell .btn-history-tab-expenses-active *,
+html.admin-light .admin-shell div[class*="bg-black/40"] button.btn-history-tab-expenses-active *,
+html.admin-light .admin-shell div[class*="bg-black/40"] button[class*="bg-rose"] * {
   color: #ffffff !important;
 }
 
