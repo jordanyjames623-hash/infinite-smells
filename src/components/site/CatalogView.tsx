@@ -135,24 +135,29 @@ export function CatalogView({
     <div>
       {/* BANNER SUPERIOR CUANDO EL MODO MAYORISTA ESTÁ ACTIVO */}
       {isWholesale && wholesaleCustomer && (
-        <div className="mb-5 rounded-3xl border border-purple-500/40 bg-purple-950/30 p-4 sm:p-5 backdrop-blur-xl shadow-lift animate-fade-in text-purple-200">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start sm:items-center gap-3">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-purple-600 text-white font-bold text-base shadow-sm">
+        <div className="mb-6 rounded-3xl border-2 border-purple-300 bg-gradient-to-r from-purple-50 via-purple-100/70 to-fuchsia-50 p-4 sm:p-5 shadow-md animate-fade-in text-purple-950 dark:border-purple-500/40 dark:bg-purple-950/40 dark:text-purple-100">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start sm:items-center gap-3.5">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-purple-700 text-white font-bold text-lg shadow-sm border border-purple-800">
                 👑
               </span>
               <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-display text-base sm:text-lg font-bold text-sand-50">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h2 className="font-display text-base sm:text-lg font-extrabold text-purple-950 dark:text-white tracking-wide">
                     Modo Mayorista Activo
                   </h2>
-                  <span className="rounded-full bg-purple-500/30 border border-purple-400/40 px-2.5 py-0.5 text-xs font-mono font-bold text-purple-200">
+                  <span className="rounded-full bg-purple-700 text-white border border-purple-800 px-3 py-0.5 text-xs font-mono font-extrabold shadow-sm">
                     {wholesaleCustomer.code}
                   </span>
                 </div>
-                <p className="text-xs text-purple-200/80 mt-0.5">
-                  Precios al por mayor para: <strong>{wholesaleCustomer.name}</strong> · Mínimo de compra:{' '}
-                  <strong>{wholesaleSettings?.minUnits || 3} unidades surtidas</strong>
+                <p className="text-xs text-purple-900/90 dark:text-purple-200 mt-1 font-medium">
+                  Precios al por mayor para:{' '}
+                  <strong className="text-purple-950 dark:text-white font-bold">{wholesaleCustomer.name}</strong>
+                  {' · '}
+                  Mínimo de compra:{' '}
+                  <strong className="text-purple-950 dark:text-white font-bold">
+                    {wholesaleSettings?.minUnits || 3} unidades surtidas
+                  </strong>
                 </p>
               </div>
             </div>
@@ -160,7 +165,7 @@ export function CatalogView({
             <button
               type="button"
               onClick={deactivateWholesale}
-              className="self-end sm:self-auto rounded-full border border-white/15 bg-white/5 hover:bg-white/15 px-4 py-1.5 text-xs font-semibold text-sand-100 transition cursor-pointer"
+              className="self-end sm:self-auto rounded-full border border-purple-300 bg-white hover:bg-purple-100/80 text-purple-950 dark:border-white/20 dark:bg-white/10 dark:text-white dark:hover:bg-white/20 px-4 py-1.5 text-xs font-bold transition shadow-sm cursor-pointer active:scale-95"
             >
               Salir del Modo Mayorista ✕
             </button>
@@ -225,13 +230,13 @@ export function CatalogView({
             setShowSales(false)
             setCat(cat === 'decants' || cat === 'decant' ? '' : 'decants')
           }}
-          className={`${chip((cat === 'decants' || cat === 'decant') && !showSales)} inline-flex items-center gap-1.5 ${
+          className={`whitespace-nowrap rounded-full px-5 py-2.5 text-sm font-bold transition active:scale-95 border inline-flex items-center gap-1.5 shadow-sm ${
             cat === 'decants' || cat === 'decant'
-              ? '!bg-emerald-600 !text-white !border-emerald-500 shadow-sm'
-              : '!border-emerald-500/30 !bg-emerald-500/10 !text-emerald-800 dark:!text-emerald-300 hover:!bg-emerald-500/20'
+              ? 'bg-emerald-700 text-white border-emerald-700 shadow-md'
+              : 'border-emerald-300 bg-emerald-50 text-emerald-950 hover:bg-emerald-100 hover:border-emerald-400'
           }`}
         >
-          <span>🧪</span> Decants
+          <span>🧪</span> <span>Decants</span>
         </button>
 
         {/* OFERTAS */}
@@ -254,14 +259,23 @@ export function CatalogView({
         <button
           type="button"
           onClick={() => setShowWholesaleModal(true)}
-          className={`whitespace-nowrap rounded-full px-4 py-2 text-xs font-bold transition active:scale-95 border inline-flex items-center gap-1.5 cursor-pointer ${
+          className={`whitespace-nowrap rounded-full px-5 py-2.5 text-sm font-bold transition active:scale-95 border inline-flex items-center gap-1.5 cursor-pointer shadow-sm ${
             isWholesale
-              ? 'bg-purple-600 text-white border-purple-500 shadow-md'
-              : 'border-purple-500/40 bg-purple-500/10 text-purple-700 dark:text-purple-300 hover:bg-purple-500/20'
+              ? 'bg-purple-700 text-white border-purple-800 shadow-md hover:bg-purple-800 ring-2 ring-purple-400/40'
+              : 'border-purple-300 bg-purple-50 text-purple-950 hover:bg-purple-100 hover:border-purple-400'
           }`}
         >
-          <KeyRound size={13} />
-          <span>{isWholesale ? '👑 Mayorista Activo' : '🔑 ¿Eres mayorista?'}</span>
+          {isWholesale ? (
+            <>
+              <span className="text-base">👑</span>
+              <span className="font-extrabold">Mayorista Activo</span>
+            </>
+          ) : (
+            <>
+              <KeyRound size={15} className="text-purple-700" />
+              <span>¿Eres mayorista?</span>
+            </>
+          )}
         </button>
 
         <label className="ml-auto flex shrink-0 cursor-pointer items-center gap-2 pl-4 text-sm text-black/60">

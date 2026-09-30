@@ -213,20 +213,15 @@ export function ProductCard({
           {isWholesale && p.wholesale_price ? (
             <div className="mt-2.5 space-y-0.5">
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-black/45 dark:text-white/40 line-through">
+                <span className="text-[11px] text-white/50 line-through font-mono">
                   PVP: {money(p.price)}
                 </span>
-                {Number(p.price) > Number(p.wholesale_price) && (
-                  <span className="inline-flex items-center px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-700 dark:text-emerald-400">
-                    Ganas {money(Number(p.price) - Number(p.wholesale_price))}
-                  </span>
-                )}
               </div>
               <div className="flex items-baseline gap-1.5">
-                <span className="font-display text-lg font-extrabold text-purple-700 dark:text-purple-300 tabular-nums">
+                <span className="font-display text-lg font-extrabold text-purple-300 tabular-nums">
                   👑 {money(p.wholesale_price)}
                 </span>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-purple-400">
                   Por Mayor
                 </span>
               </div>
