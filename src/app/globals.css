@@ -2312,3 +2312,68 @@ html.admin-light .admin-shell .customer-wholesale-card button[class*="bg-purple"
 html.admin-light .admin-shell .customer-wholesale-card button[class*="bg-purple"] * {
   color: #ffffff !important;
 }
+
+
+/* ==============================================================================
+   PÁGINA DE CONFIGURACIÓN (/admin/configuracion) - MODO CLARO
+   Harmonización total de subcontenedores y zonas de alerta
+   ============================================================================== */
+html.admin-light .admin-shell .config-subcard,
+html.admin-light .admin-shell form div.rounded-2xl:has(input[type="password"]) {
+  background-color: #fcfbf7 !important;
+  border: 1px solid rgba(0, 0, 0, 0.08) !important;
+  color: #111827 !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03) !important;
+}
+
+html.admin-light .admin-shell .config-subcard h4,
+html.admin-light .admin-shell .config-subcard label {
+  color: #111827 !important;
+  font-weight: 700 !important;
+}
+
+html.admin-light .admin-shell .config-subcard p {
+  color: #4b5563 !important;
+}
+
+html.admin-light .admin-shell .config-subcard button {
+  color: #4b5563 !important;
+}
+
+html.admin-light .admin-shell .config-subcard button:hover {
+  color: #111827 !important;
+}
+
+/* Zona de peligro en configuración */
+html.admin-light .admin-shell .config-danger-zone,
+html.admin-light .admin-shell div:has(> button:has(.lucide-trash-2)) {
+  background: #fff1f2 !important; /* Rojo suave pastel de advertencia */
+  background-image: none !important;
+  border: 1.5px solid #fecdd3 !important;
+  color: #881337 !important;
+  box-shadow: 0 2px 10px rgba(225, 29, 72, 0.04) !important;
+}
+
+html.admin-light .admin-shell .config-danger-zone h2,
+html.admin-light .admin-shell div:has(> button:has(.lucide-trash-2)) h2 {
+  color: #9f1239 !important;
+  font-weight: 800 !important;
+}
+
+html.admin-light .admin-shell .config-danger-zone p,
+html.admin-light .admin-shell div:has(> button:has(.lucide-trash-2)) p {
+  color: #4c0519 !important;
+}
+
+html.admin-light .admin-shell .config-danger-zone button,
+html.admin-light .admin-shell div:has(> button:has(.lucide-trash-2)) button {
+  background-color: #e11d48 !important;
+  border: 1px solid #be123c !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 8px rgba(225, 29, 72, 0.25) !important;
+}
+
+html.admin-light .admin-shell .config-danger-zone button *,
+html.admin-light .admin-shell div:has(> button:has(.lucide-trash-2)) button * {
+  color: #ffffff !important;
+}

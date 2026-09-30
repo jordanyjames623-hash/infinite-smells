@@ -614,11 +614,11 @@ export default function ConfiguracionPage() {
                   </Field>
 
                   <Field label="Correo Electrónico de Acceso" hint="Vinculado a tu sesión principal">
-                    <input className="field opacity-60 cursor-not-allowed bg-black/40" value={userEmail} disabled />
+                    <input className="field opacity-75 cursor-not-allowed bg-black/[0.04] dark:bg-black/40 text-sand-100" value={userEmail} disabled />
                   </Field>
 
                   {/* Sección Cambio de Contraseña */}
-                  <div className="rounded-2xl border border-white/10 bg-black/30 p-4 space-y-4">
+                  <div className="config-subcard rounded-2xl border border-black/10 bg-black/[0.03] dark:border-white/10 dark:bg-black/30 p-4 space-y-4 shadow-sm dark:shadow-none">
                     <div className="flex items-center justify-between">
                       <div>
                         <h4 className="text-xs font-bold text-sand-100 flex items-center gap-1.5">
@@ -893,7 +893,7 @@ export default function ConfiguracionPage() {
                   </div>
 
                   {/* SECCIÓN LOGO (SUBIDA DIRECTA DESDE EL DISPOSITIVO) */}
-                  <div className="rounded-2xl border border-white/10 bg-black/30 p-5 space-y-4">
+                  <div className="config-subcard rounded-2xl border border-black/10 bg-black/[0.03] dark:border-white/10 dark:bg-black/30 p-5 space-y-4 shadow-sm dark:shadow-none">
                     <div className="flex items-center justify-between">
                       <label className="text-xs font-bold uppercase tracking-wider text-sand-100 block">
                         Logo de la Tienda
@@ -910,7 +910,7 @@ export default function ConfiguracionPage() {
                     </div>
 
                     <div className="flex flex-col sm:flex-row items-center gap-5">
-                      <div className="relative flex h-24 w-24 shrink-0 items-center justify-center rounded-full border-2 border-emerald-500/40 bg-black/60 shadow-lift overflow-hidden group">
+                      <div className="relative flex h-24 w-24 shrink-0 items-center justify-center rounded-full border-2 border-emerald-500/40 bg-white dark:bg-black/60 shadow-md overflow-hidden group">
                         <img
                           src={storeLogoUrl.trim() || '/logo.png'}
                           alt="Logo Infinite Smells"
@@ -1209,10 +1209,10 @@ export default function ConfiguracionPage() {
                     </span>
                   </div>
 
-                  <div className="rounded-2xl border border-white/10 bg-black/25 p-4 text-xs text-sand-200/70 leading-relaxed space-y-1">
+                  <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 dark:border-white/10 dark:bg-black/25 p-4 text-xs text-amber-900 dark:text-sand-200/70 leading-relaxed space-y-1 shadow-sm dark:shadow-none">
                     <p>
                       <strong>¿Cómo funciona?</strong> Por defecto, tu clave de confirmación es tu{' '}
-                      <span className="text-sand-100 font-semibold">contraseña de inicio de sesión</span>.
+                      <span className="text-amber-950 dark:text-sand-100 font-bold">contraseña de inicio de sesión</span>.
                     </p>
                     <p>
                       Si deseas un PIN o clave secreta exclusiva para borrar datos, puedes personalizarla aquí abajo.
@@ -1278,12 +1278,12 @@ export default function ConfiguracionPage() {
               </div>
 
               {/* ZONA DE PELIGRO: BORRAR TODO */}
-              <div className="rounded-3xl border border-rose-500/30 bg-gradient-to-br from-rose-950/20 via-black/40 to-black/60 p-6 space-y-4 backdrop-blur-xl shadow-lift">
-                <div className="flex items-center gap-2.5 text-rose-400">
+              <div className="config-danger-zone rounded-3xl border border-rose-200 dark:border-rose-500/30 bg-rose-50/80 dark:bg-gradient-to-br dark:from-rose-950/20 dark:via-black/40 dark:to-black/60 p-6 space-y-4 backdrop-blur-xl shadow-sm dark:shadow-lift">
+                <div className="flex items-center gap-2.5 text-rose-600 dark:text-rose-400">
                   <AlertTriangle className="h-5 w-5 shrink-0" />
-                  <h2 className="font-display text-lg font-bold text-sand-50">Zona de Peligro: Reiniciar Historial</h2>
+                  <h2 className="font-display text-lg font-bold text-rose-950 dark:text-sand-50">Zona de Peligro: Reiniciar Historial</h2>
                 </div>
-                <p className="text-xs leading-relaxed text-sand-200/70">
+                <p className="text-xs leading-relaxed text-rose-900/80 dark:text-sand-200/70">
                   Esta acción borra permanentemente todos los pedidos, las ventas de mostrador (POS), el historial de
                   cambios de estados, los registros de gastos y los movimientos de caja. Tu catálogo de productos,
                   existencias actuales y clientes se mantendrán intactos.
@@ -1295,9 +1295,9 @@ export default function ConfiguracionPage() {
                       setResetAuthKey('')
                       setShowResetModal(true)
                     }}
-                    className="inline-flex items-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 px-4 py-2.5 text-xs font-bold text-rose-300 shadow-sm transition active:scale-95 cursor-pointer"
+                    className="inline-flex items-center gap-2 rounded-2xl border border-rose-600 dark:border-rose-500/40 bg-rose-600 hover:bg-rose-500 text-white dark:bg-rose-500/10 dark:hover:bg-rose-500/20 dark:text-rose-300 px-4 py-2.5 text-xs font-bold shadow-sm transition active:scale-95 cursor-pointer"
                   >
-                    <Trash2 className="h-4 w-4 text-rose-400" />
+                    <Trash2 className="h-4 w-4 text-white dark:text-rose-400" />
                     <span>Borrar historial de ventas y pedidos</span>
                   </button>
                 </div>
