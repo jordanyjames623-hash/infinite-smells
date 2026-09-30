@@ -27,8 +27,13 @@ import {
   Building2,
   Package,
   ShoppingCart,
+  FileSpreadsheet,
+  FileUp,
+  Sparkles,
+  UploadCloud,
 } from 'lucide-react'
 import type { PurchaseOrder, Supplier } from '@/lib/types'
+import { parseSupplierInvoiceAction } from '@/actions/invoiceParser'
 import {
   createSupplierAction,
   createPurchaseOrderAction,
@@ -75,6 +80,13 @@ export default function ComprasPage() {
   const [prodSearch, setProdSearch] = useState('')
   const [modalReceiveOrder, setModalReceiveOrder] = useState<any | null>(null)
   const [isReceivingOrder, setIsReceivingOrder] = useState(false)
+
+  // Estados del Lector Automático de Facturas
+  const [isParsingInvoice, setIsParsingInvoice] = useState(false)
+  const [parseMethod, setParseMethod] = useState<'file' | 'text'>('file')
+  const [invoiceRawText, setInvoiceRawText] = useState('')
+  const [uploadedFileName, setUploadedFileName] = useState('')
+  const [parseSuccessMsg, setParseSuccessMsg] = useState('')
 
   // ================= MODAL VISTA PREVIA & COMPARTIR =================
   const [previewOrder, setPreviewOrder] = useState<any | null>(null)
@@ -209,6 +221,64 @@ export default function ComprasPage() {
 
   function removeConcludeItem(index: number) {
     setConcludeItems((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  // Lector automático de factura / lista del suplidor (PDF, Excel, CSV o texto)
+  async function handleParseInvoice(file?: File | null, customText?: string) {
+    setIsParsingInvoice(true)
+    setParseSuccessMsg('')
+    try {
+      const fd = new FormData()
+      if (companyId) fd.append('companyId', companyId)
+      if (file) {
+        fd.append('file', file)
+        setUploadedFileName(file.name)
+      }
+      if (customText) {
+        fd.append('rawText', customText)
+      } else if (invoiceRawText.trim()) {
+        fd.append('rawText', invoiceRawText.trim())
+      }
+
+      const res = await parseSupplierInvoiceAction(fd)
+      if (!res.success) {
+        return toast(res.error || 'No se pudo leer la factura', 'err')
+      }
+
+      if (res.items.length === 0) {
+        return toast('No se detectaron renglones de fragancias en el archivo', 'err')
+      }
+
+      // Precargar los datos en la orden de compra
+      setOrderItems(
+        res.items.map((it) => ({
+          productId: it.productId,
+          productName: it.productName,
+          sku: it.sku || '',
+          brand: it.brand || '',
+          size: it.size || '100ml',
+          quantity: it.quantity,
+          unitCost: it.unitCost,
+        }))
+      )
+
+      if (res.invoiceNumber) {
+        setOrderInvoiceNumber(res.invoiceNumber)
+      }
+
+      if (res.supplierId) {
+        setOrderSupplierId(res.supplierId)
+      }
+
+      const invTag = res.invoiceNumber ? ` (Factura #${res.invoiceNumber})` : ''
+      const supTag = res.supplierName ? ` del suplidor ${res.supplierName}` : ''
+      setParseSuccessMsg(`¡Factura leída con éxito! Se cargaron ${res.items.length} fragancias${supTag}${invTag}.`)
+      toast(`¡Factura leída con éxito! Se precargaron ${res.items.length} productos.`)
+    } catch (e: any) {
+      toast(e?.message || 'Error al procesar archivo de factura', 'err')
+    } finally {
+      setIsParsingInvoice(false)
+    }
   }
 
   // Guardar nuevo proveedor
@@ -476,6 +546,9 @@ Favor confirmar disponibilidad y tarifas de envío.`
                 setOrderNotes('')
                 setOrderInvoiceNumber('')
                 setOrderStatus('ordered')
+                setUploadedFileName('')
+                setParseSuccessMsg('')
+                setInvoiceRawText('')
                 setOrderStoreId(storeId || stores[0]?.id || '')
                 setModalOrder(true)
               }}
@@ -887,6 +960,128 @@ Favor confirmar disponibilidad y tarifas de envío.`
           }
         >
           <form onSubmit={handleCreateOrder} className="space-y-6">
+            {/* APARTADO: LECTOR AUTOMÁTICO DE FACTURAS Y LISTAS (PDF / EXCEL / CSV) */}
+            <div className="rounded-2xl border border-dashed border-emerald-500/40 bg-emerald-950/20 p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-emerald-500/20 pb-3">
+                <div className="flex items-center gap-3">
+                  <div className="grid h-10 w-10 place-items-center rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
+                    <FileSpreadsheet size={20} />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-bold text-sand-50 text-sm">
+                        Cargar y Leer Factura del Suplidor Automáticamente
+                      </h3>
+                      <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 border border-emerald-500/30">
+                        PDF · Excel · CSV
+                      </span>
+                    </div>
+                    <p className="text-xs text-sand-200/70 mt-0.5">
+                      Sube el archivo de tu suplidor y el sistema leerá los renglones, cruzará contra tu catálogo y precargará la orden.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Toggle Método: Archivo vs Texto */}
+                <div className="flex items-center rounded-xl bg-black/40 border border-white/10 p-1 self-start sm:self-auto text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setParseMethod('file')}
+                    className={`px-3 py-1 rounded-lg font-semibold transition cursor-pointer ${
+                      parseMethod === 'file'
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'text-sand-200/60 hover:text-white'
+                    }`}
+                  >
+                    <FileUp size={12} className="inline mr-1" /> Archivo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setParseMethod('text')}
+                    className={`px-3 py-1 rounded-lg font-semibold transition cursor-pointer ${
+                      parseMethod === 'text'
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'text-sand-200/60 hover:text-white'
+                    }`}
+                  >
+                    <FileText size={12} className="inline mr-1" /> Pegar Texto
+                  </button>
+                </div>
+              </div>
+
+              {parseMethod === 'file' ? (
+                <div className="space-y-3">
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.02] p-4">
+                    <div className="flex items-center gap-3">
+                      <div className="grid h-10 w-10 place-items-center rounded-xl bg-white/5 border border-white/10 text-sand-200/60">
+                        <UploadCloud size={20} />
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-sand-100">
+                          {uploadedFileName ? uploadedFileName : 'Seleccionar factura en PDF, Excel (.xlsx) o CSV'}
+                        </p>
+                        <p className="text-[11px] text-sand-200/40 mt-0.5">
+                          Formatos soportados: Facturas PDF, hojas de cálculo Excel y listados CSV
+                        </p>
+                      </div>
+                    </div>
+
+                    <label className="btn-primary !py-2 !px-4 text-xs font-bold inline-flex items-center gap-2 cursor-pointer shadow-sm">
+                      <FileUp size={14} />
+                      <span>{isParsingInvoice ? 'Analizando archivo…' : 'Subir y Leer Factura'}</span>
+                      <input
+                        type="file"
+                        accept=".pdf,.xlsx,.xls,.csv,.tsv,.txt"
+                        disabled={isParsingInvoice}
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0]
+                          if (f) handleParseInvoice(f)
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <textarea
+                    rows={3}
+                    value={invoiceRawText}
+                    onChange={(e) => setInvoiceRawText(e.target.value)}
+                    placeholder="Pega aquí el texto de la factura, pedido o mensaje de WhatsApp (ej: Creed Aventus 100ml - Cant: 10 - Costo: 14500)..."
+                    className="w-full rounded-xl border border-white/10 bg-black/40 p-3 text-xs text-sand-100 placeholder:text-sand-200/30 outline-none focus:border-emerald-500 font-mono"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={isParsingInvoice || !invoiceRawText.trim()}
+                      onClick={() => handleParseInvoice(null, invoiceRawText)}
+                      className="btn-primary !py-2 !px-4 text-xs font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                    >
+                      <Sparkles size={14} />
+                      <span>{isParsingInvoice ? 'Analizando texto…' : 'Leer y Precargar Renglones'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {parseSuccessMsg && (
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-300 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 font-medium">
+                    <CheckCircle2 size={15} className="text-emerald-400 shrink-0" />
+                    {parseSuccessMsg}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setParseSuccessMsg('')}
+                    className="text-emerald-400/60 hover:text-emerald-300 cursor-pointer"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
+            </div>
+
             {/* 1. SELECCIÓN DE PROVEEDOR Y SUCURSAL */}
             <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 space-y-4">
               <div className="flex items-center justify-between border-b border-white/5 pb-2.5">

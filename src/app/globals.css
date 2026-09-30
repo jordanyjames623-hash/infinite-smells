@@ -2056,3 +2056,34 @@ html.admin-light .admin-shell div.overflow-x-auto > table tbody tr td.text-right
   color: #1d4ed8 !important;
   font-weight: 800 !important;
 }
+
+/* Lector Automático de Facturas (PDF/Excel/CSV) en Compras */
+html.admin-light .admin-shell div[class*="bg-emerald-950/20"]:has(.lucide-file-spreadsheet) {
+  background-color: #f5fbf7 !important;
+  border: 1.5px dashed #86efac !important;
+}
+
+html.admin-light .admin-shell div[class*="bg-emerald-950/20"]:has(.lucide-file-spreadsheet) h3 {
+  color: #065f46 !important;
+  font-weight: 800 !important;
+}
+
+html.admin-light .admin-shell div[class*="bg-emerald-950/20"]:has(.lucide-file-spreadsheet) p {
+  color: #166534 !important;
+}
+
+html.admin-light .admin-shell div[class*="bg-emerald-950/20"]:has(.lucide-file-spreadsheet) div.rounded-xl[class*="bg-white/[0.02]"] {
+  background-color: #ffffff !important;
+  border: 1px solid rgba(0, 0, 0, 0.08) !important;
+}
+
+html.admin-light .admin-shell div[class*="bg-emerald-950/20"]:has(.lucide-file-spreadsheet) div.rounded-xl[class*="bg-white/[0.02]"] p.text-sand-100 {
+  color: #111827 !important;
+  font-weight: 700 !important;
+}
+
+html.admin-light .admin-shell div[class*="bg-emerald-950/20"]:has(.lucide-file-spreadsheet) textarea {
+  background-color: #ffffff !important;
+  border: 1px solid rgba(0, 0, 0, 0.15) !important;
+  color: #111827 !important;
+}
