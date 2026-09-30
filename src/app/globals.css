@@ -865,14 +865,62 @@ html.admin-light .admin-shell [class*="bg-white/[0.03]"],
 html.admin-light .admin-shell [class*="bg-white/[0.02]"],
 html.admin-light .admin-shell [class*="bg-white/[0.04]"],
 html.admin-light .admin-shell [class*="bg-white/[0.05]"],
-html.admin-light .admin-shell [class*="bg-emerald-950/20"],
-html.admin-light .admin-shell [class*="bg-emerald-950/25"],
-html.admin-light .admin-shell [class*="bg-emerald-950/30"] {
+html.admin-light .admin-shell [class*="bg-emerald-950"]:not([class*="from-emerald-950"]),
+html.admin-light .admin-shell [class*="bg-amber-950"],
+html.admin-light .admin-shell [class*="bg-rose-950"]:not(.config-danger-zone):not([class*="from-rose-950"]),
+html.admin-light .admin-shell [class*="bg-purple-950"] {
   background-color: #ffffff !important;
   background-image: none !important;
   border: 1px solid rgba(0, 0, 0, 0.09) !important;
   color: #111827 !important;
   box-shadow: 0 2px 12px -2px rgba(0, 0, 0, 0.05) !important;
+}
+
+/* Badges y acentos de color en KPI cards para modo claro */
+html.admin-light .admin-shell [class*="bg-amber-950"] span[class*="text-amber-300"],
+html.admin-light .admin-shell [class*="bg-amber-950"] span[class*="text-amber-400"] {
+  color: #b45309 !important;
+}
+
+html.admin-light .admin-shell [class*="bg-amber-950"] [class*="bg-amber-500/20"] {
+  background-color: #fef3c7 !important;
+  color: #92400e !important;
+  border: 1px solid #fde68a !important;
+}
+
+html.admin-light .admin-shell [class*="bg-amber-950"] p[class*="text-amber-100"] {
+  color: #111827 !important;
+}
+
+html.admin-light .admin-shell [class*="bg-emerald-950"] span[class*="text-emerald-300"],
+html.admin-light .admin-shell [class*="bg-emerald-950"] span[class*="text-emerald-400"] {
+  color: #047857 !important;
+}
+
+html.admin-light .admin-shell [class*="bg-emerald-950"] [class*="bg-emerald-500/20"] {
+  background-color: #d1fae5 !important;
+  color: #065f46 !important;
+  border: 1px solid #a7f3d0 !important;
+}
+
+html.admin-light .admin-shell [class*="bg-emerald-950"] p[class*="text-emerald-100"],
+html.admin-light .admin-shell [class*="bg-emerald-950"] p[class*="text-emerald-200"] {
+  color: #111827 !important;
+}
+
+html.admin-light .admin-shell [class*="bg-rose-950"] span[class*="text-rose-300"],
+html.admin-light .admin-shell [class*="bg-rose-950"] span[class*="text-rose-400"] {
+  color: #dc2626 !important;
+}
+
+html.admin-light .admin-shell [class*="bg-rose-950"] [class*="bg-rose-500/20"] {
+  background-color: #ffe4e6 !important;
+  color: #9f1239 !important;
+  border: 1px solid #fecdd3 !important;
+}
+
+html.admin-light .admin-shell [class*="bg-rose-950"] p[class*="text-rose-100"] {
+  color: #111827 !important;
 }
 
 /* 9. PÁGINA GANANCIA & BALANCE EN DETALLE */

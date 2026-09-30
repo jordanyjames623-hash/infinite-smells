@@ -218,42 +218,42 @@ export default function InventarioPage() {
 
       <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {/* 1. Valor del Inventario */}
-        <div className="rounded-3xl border border-emerald-500/25 bg-emerald-950/20 p-5 backdrop-blur-xl">
+        <div className="rounded-3xl border border-emerald-500/20 bg-white dark:border-emerald-500/25 dark:bg-emerald-950/20 p-5 backdrop-blur-xl shadow-sm dark:shadow-none">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300/80 flex items-center gap-1.5">
-              <DollarSign size={14} className="text-emerald-400" />
+            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300/80 flex items-center gap-1.5">
+              <DollarSign size={14} className="text-emerald-600 dark:text-emerald-400" />
               Valor Inventario
             </span>
-            <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-mono font-bold text-emerald-300">
+            <span className="rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200/60 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-transparent px-2 py-0.5 text-[10px] font-mono font-bold">
               Costo
             </span>
           </div>
-          <p className="font-display text-3xl font-extrabold tracking-tight text-emerald-100 mt-2 tabular-nums">
+          <p className="font-display text-3xl font-extrabold tracking-tight text-stone-900 dark:text-emerald-100 mt-2 tabular-nums">
             {money(totalCost)}
           </p>
-          <span className="text-xs text-emerald-300/60 mt-1 block">
+          <span className="text-xs text-stone-500 dark:text-emerald-300/60 mt-1 block">
             PVP est. {money(totalValue)}
           </span>
         </div>
 
         {/* 2. Unidades Disponibles */}
-        <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-5 backdrop-blur-xl">
+        <div className="rounded-3xl border border-black/10 bg-white dark:border-white/10 dark:bg-white/[0.03] p-5 backdrop-blur-xl shadow-sm dark:shadow-none">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-sand-200/60 flex items-center gap-1.5">
-              <Package size={14} className="text-sand-200/70" />
+            <span className="text-[11px] font-bold uppercase tracking-wider text-stone-600 dark:text-sand-200/60 flex items-center gap-1.5">
+              <Package size={14} className="text-stone-500 dark:text-sand-200/70" />
               Unidades Disponibles
             </span>
-            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-mono font-bold text-sand-200">
+            <span className="rounded-full bg-stone-100 text-stone-700 border border-stone-200/70 dark:bg-white/10 dark:text-sand-200 dark:border-transparent px-2 py-0.5 text-[10px] font-mono font-bold">
               Frascos
             </span>
           </div>
-          <p className="font-display text-3xl font-extrabold tracking-tight text-sand-50 mt-2 tabular-nums">
-            {units.toLocaleString()} <span className="text-base font-normal text-sand-200/50">uds</span>
+          <p className="font-display text-3xl font-extrabold tracking-tight text-stone-900 dark:text-sand-50 mt-2 tabular-nums">
+            {units.toLocaleString()} <span className="text-base font-normal text-stone-500 dark:text-sand-200/50">uds</span>
           </p>
-          <div className="flex items-center justify-between text-xs text-sand-200/60 mt-1">
+          <div className="flex items-center justify-between text-xs text-stone-500 dark:text-sand-200/60 mt-1">
             <span>En {activeProductsCount} referencias de frascos</span>
             {decantUnits > 0 && (
-              <span className="text-[10px] text-emerald-400/80 font-mono font-bold" title="Unidades de decants preparadas">
+              <span className="text-[10px] text-emerald-700 dark:text-emerald-400/80 font-mono font-bold" title="Unidades de decants preparadas">
                 +{decantUnits} decants
               </span>
             )}
@@ -261,42 +261,42 @@ export default function InventarioPage() {
         </div>
 
         {/* 3. Nivel Bajo */}
-        <div className="rounded-3xl border border-amber-500/25 bg-amber-950/15 p-5 backdrop-blur-xl">
+        <div className="rounded-3xl border border-amber-500/20 bg-white dark:border-amber-500/25 dark:bg-amber-950/15 p-5 backdrop-blur-xl shadow-sm dark:shadow-none">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300/80 flex items-center gap-1.5">
-              <AlertTriangle size={14} className="text-amber-400" />
+            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300/80 flex items-center gap-1.5">
+              <AlertTriangle size={14} className="text-amber-600 dark:text-amber-400" />
               Nivel Bajo
             </span>
-            <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-mono font-bold text-amber-300">
+            <span className="rounded-full bg-amber-100 text-amber-800 border border-amber-200/60 dark:bg-amber-500/20 dark:text-amber-300 dark:border-transparent px-2 py-0.5 text-[10px] font-mono font-bold">
               Reorden
             </span>
           </div>
-          <p className="font-display text-3xl font-extrabold tracking-tight text-amber-100 mt-2 tabular-nums">
-            {lowStockCount} <span className="text-base font-normal text-amber-200/50">ref.</span>
+          <p className="font-display text-3xl font-extrabold tracking-tight text-amber-950 dark:text-amber-100 mt-2 tabular-nums">
+            {lowStockCount} <span className="text-base font-normal text-amber-700/60 dark:text-amber-200/50">ref.</span>
           </p>
-          <span className="text-xs text-amber-300/60 mt-1 block">
+          <span className="text-xs text-amber-800/80 dark:text-amber-300/60 mt-1 block">
             Stock crítico (≤ 3 unidades)
           </span>
         </div>
 
         {/* 4. Ganancia en Mercancía */}
-        <div className="rounded-3xl border border-emerald-500/20 bg-emerald-950/15 p-5 backdrop-blur-xl">
+        <div className="rounded-3xl border border-emerald-500/20 bg-white dark:border-emerald-500/20 dark:bg-emerald-950/15 p-5 backdrop-blur-xl shadow-sm dark:shadow-none">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300/80 flex items-center gap-1.5">
-              <TrendingUp size={14} className="text-emerald-400" />
+            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300/80 flex items-center gap-1.5">
+              <TrendingUp size={14} className="text-emerald-600 dark:text-emerald-400" />
               Ganancia en Mercancía
             </span>
-            <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-mono font-bold text-emerald-300">
+            <span className="rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200/60 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-transparent px-2 py-0.5 text-[10px] font-mono font-bold">
               {avgMargin.toFixed(1)}% margen
             </span>
           </div>
-          <p className="font-display text-3xl font-extrabold tracking-tight text-emerald-200 mt-2 tabular-nums">
+          <p className="font-display text-3xl font-extrabold tracking-tight text-emerald-950 dark:text-emerald-200 mt-2 tabular-nums">
             {money(totalProfit)}
           </p>
-          <div className="text-xs text-emerald-300/70 mt-1 flex flex-wrap items-center gap-x-2">
-            <span>Total costo: <strong className="text-sand-100 font-mono">{money(totalCost)}</strong></span>
+          <div className="text-xs text-emerald-900/70 dark:text-emerald-300/70 mt-1 flex flex-wrap items-center gap-x-2">
+            <span>Total costo: <strong className="text-stone-900 dark:text-sand-100 font-mono">{money(totalCost)}</strong></span>
             <span>•</span>
-            <span>Ganancia: <strong className="text-emerald-300 font-mono">+{money(totalProfit)}</strong></span>
+            <span>Ganancia: <strong className="text-emerald-700 dark:text-emerald-300 font-mono">+{money(totalProfit)}</strong></span>
           </div>
         </div>
       </div>
@@ -308,14 +308,14 @@ export default function InventarioPage() {
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
-        <div className="flex items-center gap-1.5 self-start sm:self-auto bg-white/[0.04] p-1 rounded-2xl border border-white/10 text-xs">
+        <div className="flex items-center gap-1.5 self-start sm:self-auto bg-black/5 dark:bg-white/[0.04] p-1 rounded-2xl border border-black/10 dark:border-white/10 text-xs">
           <button
             type="button"
             onClick={() => setFilterType('all')}
             className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
               filterType === 'all'
                 ? 'bg-emerald-600 text-white shadow-sm'
-                : 'text-sand-200/60 hover:text-sand-50'
+                : 'text-stone-600 hover:text-stone-900 dark:text-sand-200/60 dark:hover:text-sand-50'
             }`}
           >
             Todos ({prods.length})
@@ -326,7 +326,7 @@ export default function InventarioPage() {
             className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
               filterType === 'bottles'
                 ? 'bg-emerald-600 text-white shadow-sm'
-                : 'text-sand-200/60 hover:text-sand-50'
+                : 'text-stone-600 hover:text-stone-900 dark:text-sand-200/60 dark:hover:text-sand-50'
             }`}
           >
             Frascos ({bottleProds.length})
@@ -337,7 +337,7 @@ export default function InventarioPage() {
             className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer ${
               filterType === 'decants'
                 ? 'bg-emerald-600 text-white shadow-sm'
-                : 'text-sand-200/60 hover:text-sand-50'
+                : 'text-stone-600 hover:text-stone-900 dark:text-sand-200/60 dark:hover:text-sand-50'
             }`}
           >
             Decants ({decantProds.length})
