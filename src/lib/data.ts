@@ -1,7 +1,11 @@
 import { createClient } from '@supabase/supabase-js'
 import { FALLBACK_WHATSAPP, BRAND } from './config'
-import type { CatalogProduct, Category, PublicSettings, DecantOption } from './types'
+import type { CatalogProduct, Category, PublicSettings, DecantOption, Store } from './types'
 import type { MotherBottle } from '@/actions/decants'
+
+// ID de la empresa Infinite Smells en la base de datos multiempresa SaaS
+export const INFINITE_SMELLS_COMPANY_ID =
+  process.env.NEXT_PUBLIC_COMPANY_ID || 'c0000000-0000-0000-0000-000000000001'
 
 // Cliente anónimo y sin caché: el catálogo público solo puede leer la vista
 // "catalog_products", las categorías activas y los ajustes marcados como públicos.
@@ -67,6 +71,7 @@ export async function getCatalog(): Promise<CatalogProduct[]> {
     publicClient()
       .from('catalog_products')
       .select('*')
+      .eq('company_id', INFINITE_SMELLS_COMPANY_ID)
       .order('featured', { ascending: false })
       .order('name'),
     getPublicMotherBottles(),
@@ -120,7 +125,12 @@ export async function getCatalog(): Promise<CatalogProduct[]> {
 }
 
 export async function getProductBySlug(slug: string): Promise<CatalogProduct | null> {
-  const { data } = await publicClient().from('catalog_products').select('*').eq('slug', slug).maybeSingle()
+  const { data } = await publicClient()
+    .from('catalog_products')
+    .select('*')
+    .eq('company_id', INFINITE_SMELLS_COMPANY_ID)
+    .eq('slug', slug)
+    .maybeSingle()
   if (!data) return null
 
   const [bottles, wholesaleMap] = await Promise.all([
@@ -163,7 +173,12 @@ export async function getProductBySlug(slug: string): Promise<CatalogProduct | n
 }
 
 export async function getCategories(): Promise<Category[]> {
-  const { data } = await publicClient().from('categories').select('*').eq('active', true).order('sort_order')
+  const { data } = await publicClient()
+    .from('categories')
+    .select('*')
+    .eq('company_id', INFINITE_SMELLS_COMPANY_ID)
+    .eq('active', true)
+    .order('sort_order')
   const cats = ((data ?? []) as Category[])
 
   // Asegurar que exista la categoría 'Decants' para filtrar en el catálogo
@@ -178,6 +193,16 @@ export async function getCategories(): Promise<Category[]> {
     })
   }
   return cats
+}
+
+export async function getPublicStores(): Promise<Store[]> {
+  const { data } = await publicClient()
+    .from('stores')
+    .select('*')
+    .eq('company_id', INFINITE_SMELLS_COMPANY_ID)
+    .eq('active', true)
+    .order('name')
+  return ((data ?? []) as Store[])
 }
 
 export async function getPublicSettings(): Promise<PublicSettings> {
