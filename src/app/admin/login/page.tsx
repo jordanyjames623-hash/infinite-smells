@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { getSupabase } from '@/lib/supabase/client'
 import { LogoMark } from '@/components/site/Logo'
 import { resolveLoginIdentifierAction } from '@/actions/employees'
+import { confirmTenantEmailAction } from '@/actions/saas'
 import { CheckCircle2 } from 'lucide-react'
 
 // Acceso EXCLUSIVO del personal. Esta página no está enlazada desde el sitio público.
@@ -18,6 +19,13 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+
+  // Modo confirmación de correo electrónico pendiente
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState('')
+  const [otpCode, setOtpCode] = useState('')
+  const [otpBusy, setOtpBusy] = useState(false)
+  const [resendBusy, setResendBusy] = useState(false)
+  const [resendMsg, setResendMsg] = useState('')
 
   // Modo "Olvidé mi contraseña"
   const [isForgot, setIsForgot] = useState(false)
@@ -61,8 +69,68 @@ export default function LoginPage() {
 
     const { error } = await supabase.auth.signInWithPassword({ email: loginEmail, password })
     setBusy(false)
-    if (error) return setErr('ID/Correo o contraseña incorrectos.')
+    if (error) {
+      if (
+        error.message.toLowerCase().includes('email not confirmed') ||
+        error.message.toLowerCase().includes('not confirmed')
+      ) {
+        setUnconfirmedEmail(loginEmail)
+        return setErr('Tu correo no ha sido verificado aún. Ingresa el código de 6 dígitos enviado a tu correo:')
+      }
+      return setErr('ID/Correo o contraseña incorrectos.')
+    }
     router.replace('/admin')
+  }
+
+  async function handleVerifyOtp(e: FormEvent) {
+    e.preventDefault()
+    setErr('')
+    setOtpBusy(true)
+    try {
+      let verifyRes = await supabase.auth.verifyOtp({
+        email: unconfirmedEmail,
+        token: otpCode.trim(),
+        type: 'signup',
+      })
+      if (verifyRes.error) {
+        verifyRes = await supabase.auth.verifyOtp({
+          email: unconfirmedEmail,
+          token: otpCode.trim(),
+          type: 'email',
+        })
+      }
+      if (verifyRes.error) {
+        setOtpBusy(false)
+        return setErr('Código incorrecto o expirado. Revisa tu correo.')
+      }
+
+      await confirmTenantEmailAction(unconfirmedEmail, verifyRes.data?.user?.id)
+      router.replace('/admin')
+    } catch {
+      setOtpBusy(false)
+      setErr('Error al verificar código.')
+    }
+  }
+
+  async function handleResendOtp() {
+    if (resendBusy) return
+    setResendBusy(true)
+    setResendMsg('')
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: unconfirmedEmail,
+      })
+      if (error) {
+        setErr(error.message)
+      } else {
+        setResendMsg('¡Nuevo código enviado a tu correo!')
+      }
+    } catch {
+      setErr('Error al reenviar código.')
+    } finally {
+      setResendBusy(false)
+    }
   }
 
   async function handleForgotPassword(e: FormEvent) {
@@ -104,10 +172,16 @@ export default function LoginPage() {
       <div className="glass-dark w-full max-w-md animate-sheet-in rounded-[36px] p-8 text-sand-50 sm:p-10">
         <LogoMark className="h-8 w-14 text-sand-200" />
         <h1 className="mt-6 font-display text-4xl font-semibold">
-          {isForgot ? 'Recuperar Contraseña' : 'Acceso del personal'}
+          {unconfirmedEmail
+            ? 'Confirma tu correo'
+            : isForgot
+            ? 'Recuperar Contraseña'
+            : 'Acceso del personal'}
         </h1>
         <p className="mt-2 text-sm text-sand-200/65">
-          {isForgot
+          {unconfirmedEmail
+            ? 'Ingresa el código de 6 dígitos que enviamos a tu bandeja de entrada.'
+            : isForgot
             ? 'Ingresa tu correo para recibir un enlace de restablecimiento.'
             : 'Solo para el equipo autorizado de Infinite Platform.'}
         </p>
@@ -119,7 +193,42 @@ export default function LoginPage() {
           </div>
         )}
 
-        {isForgot ? (
+        {unconfirmedEmail ? (
+          <form onSubmit={handleVerifyOtp} className="mt-6 space-y-4 animate-fade-in">
+            <div className="text-center space-y-1">
+              <span className="text-xs text-sand-200/70">Código de 6 dígitos enviado a:</span>
+              <strong className="block text-emerald-300 font-mono text-sm break-all">{unconfirmedEmail}</strong>
+            </div>
+
+            {resendMsg && (
+              <p className="rounded-xl border border-emerald-500/30 bg-emerald-950/30 p-2.5 text-center text-xs text-emerald-300">{resendMsg}</p>
+            )}
+
+            <input
+              type="text"
+              required
+              maxLength={8}
+              autoFocus
+              placeholder="123456"
+              value={otpCode}
+              onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9a-zA-Z]/g, '').toUpperCase())}
+              className="field !border-emerald-500/40 !bg-black/60 text-center font-mono text-2xl font-bold tracking-[0.3em] !text-emerald-300"
+            />
+
+            <button type="submit" disabled={otpBusy || otpCode.trim().length < 6} className="btn-light w-full !py-3.5 cursor-pointer">
+              {otpBusy ? 'Verificando…' : 'Confirmar Código y Entrar'}
+            </button>
+
+            <div className="flex items-center justify-between text-xs pt-1 text-sand-200/60">
+              <button type="button" onClick={handleResendOtp} disabled={resendBusy} className="hover:text-emerald-300 transition cursor-pointer">
+                {resendBusy ? 'Reenviando…' : 'Reenviar código'}
+              </button>
+              <button type="button" onClick={() => { setUnconfirmedEmail(''); setErr(''); }} className="hover:text-white transition cursor-pointer">
+                Volver
+              </button>
+            </div>
+          </form>
+        ) : isForgot ? (
           <div className="mt-6 space-y-4">
             {forgotMsg ? (
               <div className="space-y-4 animate-fade-in">

@@ -40,12 +40,13 @@ import {
   TrendingUp,
   Wallet,
   X,
+  MailCheck,
 } from 'lucide-react'
 import { getSupabase } from '@/lib/supabase/client'
 import { LogoMark } from '@/components/site/Logo'
 import { AdminContext, type AdminCtx } from './AdminContext'
 import type { Company, Profile, Role, RolePermission, Store } from '@/lib/types'
-import { loadAdminShellDataAction } from '@/actions/saas'
+import { loadAdminShellDataAction, confirmTenantEmailAction } from '@/actions/saas'
 
 const RANK: Record<Role, number> = { employee: 0, manager: 1, admin: 2 }
 
@@ -149,6 +150,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
   const [adminTheme, setAdminTheme] = useState<'dark' | 'light'>('dark')
 
+  // Estado para verificación de correo pendiente
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null)
+  const [shellOtpCode, setShellOtpCode] = useState('')
+  const [shellOtpBusy, setShellOtpBusy] = useState(false)
+  const [shellOtpErr, setShellOtpErr] = useState('')
+  const [shellResendBusy, setShellResendBusy] = useState(false)
+  const [shellResendMsg, setShellResendMsg] = useState('')
+
   useEffect(() => {
     function applyTheme() {
       try {
@@ -226,6 +235,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
       if (cancel) return
 
       if (!res.success) {
+        if ((res as any).pendingEmailConfirmation) {
+          setUnconfirmedEmail((res as any).email || email)
+          setState('pending')
+          return
+        }
         toast(res.error || 'Error al conectar con la empresa', 'err')
       }
 
@@ -421,6 +435,128 @@ export function AdminShell({ children }: { children: ReactNode }) {
   async function signOut() {
     await supabase.auth.signOut()
     router.replace('/admin/login')
+  }
+
+  async function handleVerifyShellOtp(e: React.FormEvent) {
+    e.preventDefault()
+    if (!unconfirmedEmail) return
+    setShellOtpErr('')
+    setShellOtpBusy(true)
+    try {
+      let verifyRes = await supabase.auth.verifyOtp({
+        email: unconfirmedEmail,
+        token: shellOtpCode.trim(),
+        type: 'signup',
+      })
+      if (verifyRes.error) {
+        verifyRes = await supabase.auth.verifyOtp({
+          email: unconfirmedEmail,
+          token: shellOtpCode.trim(),
+          type: 'email',
+        })
+      }
+      if (verifyRes.error) {
+        setShellOtpBusy(false)
+        return setShellOtpErr('Código de confirmación incorrecto o expirado.')
+      }
+
+      await confirmTenantEmailAction(unconfirmedEmail, verifyRes.data?.user?.id)
+      setUnconfirmedEmail(null)
+      setTick((t) => t + 1)
+    } catch (err: any) {
+      setShellOtpErr(err.message || 'Error al verificar código.')
+    } finally {
+      setShellOtpBusy(false)
+    }
+  }
+
+  async function handleResendShellOtp() {
+    if (!unconfirmedEmail || shellResendBusy) return
+    setShellResendBusy(true)
+    setShellOtpErr('')
+    setShellResendMsg('')
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: unconfirmedEmail,
+      })
+      if (error) {
+        setShellOtpErr(error.message)
+      } else {
+        setShellResendMsg('¡Nuevo código enviado a tu correo!')
+      }
+    } catch {
+      setShellOtpErr('Error al reenviar código.')
+    } finally {
+      setShellResendBusy(false)
+    }
+  }
+
+  if (unconfirmedEmail) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-[#07130b] p-6 text-sand-50">
+        <div className="relative isolate overflow-hidden rounded-[32px] border border-white/10 bg-black/60 p-8 text-center backdrop-blur-2xl max-w-md shadow-lift sm:p-10 space-y-4 animate-fade-in">
+          <div className="grid h-14 w-14 place-items-center rounded-2xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 mx-auto">
+            <MailCheck size={28} />
+          </div>
+          <h1 className="font-display text-2xl font-bold text-sand-50">Confirma tu correo electrónico</h1>
+          <p className="text-xs text-sand-200/70 leading-relaxed">
+            Hemos enviado un código de confirmación de 6 dígitos a:
+            <strong className="block text-emerald-300 font-mono text-sm mt-1 break-all">{unconfirmedEmail}</strong>
+            Debes confirmar tu correo para poder entrar a tu panel administrativo.
+          </p>
+
+          {shellResendMsg && (
+            <p className="rounded-xl border border-emerald-500/30 bg-emerald-950/30 p-2.5 text-center text-xs text-emerald-300">
+              {shellResendMsg}
+            </p>
+          )}
+
+          <form onSubmit={handleVerifyShellOtp} className="space-y-3 pt-2">
+            <input
+              type="text"
+              required
+              maxLength={8}
+              autoFocus
+              placeholder="123456"
+              value={shellOtpCode}
+              onChange={(e) => setShellOtpCode(e.target.value.replace(/[^0-9a-zA-Z]/g, '').toUpperCase())}
+              className="w-full rounded-2xl border border-emerald-500/40 bg-black/60 px-4 py-3.5 text-center font-mono text-2xl font-bold tracking-[0.35em] text-emerald-300 outline-none focus:border-emerald-400 shadow-inner"
+            />
+
+            {shellOtpErr && (
+              <p className="text-xs text-rose-300 bg-rose-950/40 p-2.5 rounded-xl border border-rose-500/30">{shellOtpErr}</p>
+            )}
+
+            <button
+              type="submit"
+              disabled={shellOtpBusy || shellOtpCode.trim().length < 6}
+              className="btn-primary w-full py-3.5 text-xs font-bold shadow-lift cursor-pointer disabled:opacity-50"
+            >
+              {shellOtpBusy ? 'Comprobando código…' : 'Confirmar Código y Entrar'}
+            </button>
+
+            <div className="flex items-center justify-between text-xs pt-1 text-sand-200/60">
+              <button
+                type="button"
+                onClick={handleResendShellOtp}
+                disabled={shellResendBusy}
+                className="text-emerald-400 hover:underline cursor-pointer disabled:opacity-50"
+              >
+                {shellResendBusy ? 'Reenviando…' : 'Reenviar código'}
+              </button>
+              <button
+                type="button"
+                onClick={signOut}
+                className="text-sand-200/50 hover:text-white cursor-pointer"
+              >
+                Cerrar sesión
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    )
   }
 
   if (state === 'loading') {

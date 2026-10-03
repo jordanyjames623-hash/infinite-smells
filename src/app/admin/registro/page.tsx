@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -11,32 +11,65 @@ import {
   Phone,
   User,
   ArrowRight,
+  ArrowLeft,
   CheckCircle2,
   ShieldCheck,
   AlertCircle,
+  KeyRound,
+  RefreshCw,
+  MailCheck,
 } from 'lucide-react'
 import { LogoMark } from '@/components/site/Logo'
-import { registerNewTenantAction } from '@/actions/saas'
+import { registerNewTenantAction, confirmTenantEmailAction } from '@/actions/saas'
 import { getSupabase } from '@/lib/supabase/client'
 
 export default function RegistroPage() {
   const router = useRouter()
   const supabase = getSupabase()
 
+  // Paso: 'form' | 'verify'
+  const [step, setStep] = useState<'form' | 'verify'>('form')
+
   const [fullName, setFullName] = useState('')
   const [businessName, setBusinessName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
+
+  // Código OTP de 6 dígitos
+  const [otpCode, setOtpCode] = useState('')
+  const [otpBusy, setOtpBusy] = useState(false)
+  const [otpError, setOtpError] = useState<string | null>(null)
+
+  // Reenvío de código y temporizador
+  const [resendBusy, setResendBusy] = useState(false)
+  const [resendTimer, setResendTimer] = useState(0)
+  const [resendMsg, setResendMsg] = useState<string | null>(null)
+
   const [busy, setBusy] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
 
+  // Temporizador regresivo para reenvío (60 segundos)
+  useEffect(() => {
+    if (resendTimer <= 0) return
+    const interval = setInterval(() => {
+      setResendTimer((t) => (t > 0 ? t - 1 : 0))
+    }, 1000)
+    return () => clearInterval(interval)
+  }, [resendTimer])
+
+  // 1. Envío del formulario de registro
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorMsg(null)
 
-    if (!fullName.trim() || !businessName.trim() || !email.trim() || !password) {
+    const cleanEmail = email.trim().toLowerCase()
+    const cleanName = fullName.trim()
+    const cleanBusiness = businessName.trim()
+    const cleanPhone = phone.trim()
+
+    if (!cleanName || !cleanBusiness || !cleanEmail || !password) {
       setErrorMsg('Por favor completa todos los campos requeridos')
       return
     }
@@ -48,11 +81,41 @@ export default function RegistroPage() {
 
     setBusy(true)
     try {
+      // Registrar usuario en Supabase Auth (desencadena envío del código de confirmación por correo)
+      const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
+        email: cleanEmail,
+        password,
+        options: {
+          data: {
+            full_name: cleanName,
+            phone: cleanPhone,
+            business_name: cleanBusiness,
+          },
+        },
+      })
+
+      if (signUpErr) {
+        if (
+          signUpErr.message.includes('already') ||
+          signUpErr.message.toLowerCase().includes('already registered')
+        ) {
+          setErrorMsg('Este correo ya tiene una cuenta registrada. Inicia sesión con tus credenciales.')
+        } else {
+          setErrorMsg(signUpErr.message)
+        }
+        setBusy(false)
+        return
+      }
+
+      const userId = signUpData.user?.id
+
+      // Dar de alta la empresa en la base de datos (inactiva hasta confirmar el código)
       const res = await registerNewTenantAction({
-        fullName: fullName.trim(),
-        businessName: businessName.trim(),
-        email: email.trim().toLowerCase(),
-        phone: phone.trim(),
+        userId,
+        fullName: cleanName,
+        businessName: cleanBusiness,
+        email: cleanEmail,
+        phone: cleanPhone,
         password,
       })
 
@@ -62,26 +125,100 @@ export default function RegistroPage() {
         return
       }
 
-      setSuccess(true)
-
-      // Iniciar sesión automáticamente en el cliente
-      const { error: loginErr } = await supabase.auth.signInWithPassword({
-        email: email.trim().toLowerCase(),
-        password,
-      })
-
-      if (!loginErr) {
-        setTimeout(() => {
-          router.push('/admin')
-        }, 1200)
-      } else {
-        setTimeout(() => {
-          router.push('/admin/login')
-        }, 1500)
+      // Si por configuración del proyecto ya vino confirmado
+      if (signUpData.user?.email_confirmed_at) {
+        await confirmTenantEmailAction(cleanEmail, userId)
+        setSuccess(true)
+        setTimeout(() => router.push('/admin'), 1000)
+        return
       }
+
+      // Transición al paso de confirmación por código
+      setStep('verify')
+      setResendTimer(60)
+      setResendMsg('Te hemos enviado un código de confirmación a tu correo electrónico.')
     } catch (err: any) {
       setErrorMsg(err.message || 'Error inesperado durante el registro')
+    } finally {
       setBusy(false)
+    }
+  }
+
+  // 2. Verificación del código de confirmación (OTP)
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setOtpError(null)
+
+    const cleanCode = otpCode.trim().replace(/\s+/g, '')
+    if (!cleanCode || cleanCode.length < 6) {
+      setOtpError('Ingresa el código completo de 6 dígitos que recibiste en tu correo.')
+      return
+    }
+
+    setOtpBusy(true)
+    try {
+      const cleanEmail = email.trim().toLowerCase()
+
+      // Verificar OTP tipo signup
+      let verifyRes = await supabase.auth.verifyOtp({
+        email: cleanEmail,
+        token: cleanCode,
+        type: 'signup',
+      })
+
+      // Fallback a tipo email
+      if (verifyRes.error) {
+        verifyRes = await supabase.auth.verifyOtp({
+          email: cleanEmail,
+          token: cleanCode,
+          type: 'email',
+        })
+      }
+
+      if (verifyRes.error) {
+        setOtpError('El código ingresado es incorrecto o ha expirado. Verifica e intenta de nuevo.')
+        setOtpBusy(false)
+        return
+      }
+
+      // Activar perfil y empresa en la base de datos
+      await confirmTenantEmailAction(cleanEmail, verifyRes.data?.user?.id)
+
+      setSuccess(true)
+      setTimeout(() => {
+        router.push('/admin')
+      }, 1200)
+    } catch (err: any) {
+      setOtpError(err.message || 'Error al validar el código.')
+    } finally {
+      setOtpBusy(false)
+    }
+  }
+
+  // 3. Reenviar código de confirmación
+  const handleResendCode = async () => {
+    if (resendTimer > 0 || resendBusy) return
+    setResendBusy(true)
+    setOtpError(null)
+    setResendMsg(null)
+
+    try {
+      const cleanEmail = email.trim().toLowerCase()
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: cleanEmail,
+      })
+
+      if (error) {
+        setOtpError(error.message || 'No se pudo reenviar el código. Intenta de nuevo.')
+      } else {
+        setResendTimer(60)
+        setResendMsg('¡Nuevo código enviado! Revisa tu bandeja de entrada o spam.')
+      }
+    } catch (err: any) {
+      setOtpError(err.message || 'Error al reenviar el código.')
+    } finally {
+      setResendBusy(false)
     }
   }
 
@@ -103,21 +240,117 @@ export default function RegistroPage() {
             </span>
           </Link>
           <p className="text-xs text-sand-200/60">
-            Crea tu cuenta de comercio y comienza a vender hoy con el <strong>Plan Free</strong>.
+            {step === 'form'
+              ? 'Crea tu cuenta de comercio y comienza a vender hoy con el Plan Free.'
+              : 'Verificación de seguridad requerida para activar tu tienda.'}
           </p>
         </div>
 
-        {/* TARJETA DE FORMULARIO */}
+        {/* TARJETA DE FORMULARIO O CONFIRMACIÓN */}
         <div className="rounded-[32px] border border-white/10 bg-white/[0.03] p-7 backdrop-blur-2xl shadow-lift space-y-5">
           {success ? (
             <div className="text-center space-y-3 py-6 animate-fade-in">
               <CheckCircle2 size={48} className="text-emerald-400 mx-auto animate-bounce" />
-              <h3 className="font-display text-xl font-bold text-sand-50">¡Tienda registrada con éxito!</h3>
+              <h3 className="font-display text-xl font-bold text-sand-50">¡Correo verificado con éxito!</h3>
               <p className="text-xs text-sand-200/70">
-                Tu empresa ha sido dada de alta con el <strong>Plan Free</strong>. Iniciando sesión en tu panel...
+                Tu tienda ha sido activada en <strong>Infinite Platform</strong>. Iniciando sesión en tu panel...
               </p>
             </div>
+          ) : step === 'verify' ? (
+            /* ================= PASO 2: CONFIRMAR CÓDIGO DE CORREO ================= */
+            <form onSubmit={handleVerifyOtp} className="space-y-4 animate-fade-in">
+              <div className="text-center space-y-2 pb-1">
+                <div className="grid h-12 w-12 place-items-center rounded-2xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 mx-auto">
+                  <MailCheck size={24} />
+                </div>
+                <h3 className="font-display text-xl font-bold text-sand-50">
+                  Revisa tu correo
+                </h3>
+                <p className="text-xs text-sand-200/70 leading-relaxed">
+                  Enviamos un código de confirmación de 6 dígitos a:
+                  <strong className="block text-emerald-300 font-mono text-sm mt-0.5 break-all">
+                    {email}
+                  </strong>
+                </p>
+              </div>
+
+              {resendMsg && (
+                <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-950/30 p-3 text-xs text-emerald-300 animate-fade-in">
+                  <CheckCircle2 size={16} className="shrink-0 text-emerald-400" />
+                  <span>{resendMsg}</span>
+                </div>
+              )}
+
+              {otpError && (
+                <div className="flex items-start gap-2.5 rounded-2xl border border-rose-500/30 bg-rose-950/40 p-3 text-xs text-rose-200 animate-fade-in">
+                  <AlertCircle size={16} className="shrink-0 text-rose-400 mt-0.5" />
+                  <span>{otpError}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="text-[11px] font-semibold text-sand-200/70 block mb-1 text-center">
+                  Código de Confirmación (6 dígitos)
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    required
+                    maxLength={8}
+                    autoFocus
+                    placeholder="123456"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9a-zA-Z]/g, '').toUpperCase())}
+                    className="w-full rounded-2xl border border-emerald-500/40 bg-black/60 px-4 py-3.5 text-center font-mono text-2xl font-bold tracking-[0.35em] text-emerald-300 outline-none focus:border-emerald-400 shadow-inner"
+                  />
+                </div>
+                <span className="block text-[10px] text-center text-sand-200/50 mt-1">
+                  No podrás acceder a tu tienda hasta verificar este código
+                </span>
+              </div>
+
+              <button
+                type="submit"
+                disabled={otpBusy || otpCode.trim().length < 6}
+                className="w-full flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3.5 text-xs shadow-lift transition active:scale-95 disabled:opacity-50 cursor-pointer"
+              >
+                <span>{otpBusy ? 'Comprobando código…' : 'Confirmar Código y Entrar'}</span>
+                <ArrowRight size={15} />
+              </button>
+
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-2 text-xs">
+                <button
+                  type="button"
+                  onClick={handleResendCode}
+                  disabled={resendTimer > 0 || resendBusy}
+                  className="text-sand-200/70 hover:text-emerald-300 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <RefreshCw size={13} className={resendBusy ? 'animate-spin' : ''} />
+                  <span>
+                    {resendTimer > 0
+                      ? `Reenviar código en (${resendTimer}s)`
+                      : resendBusy
+                      ? 'Reenviando…'
+                      : '¿No recibiste el código? Reenviar'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep('form')
+                    setOtpError(null)
+                    setOtpCode('')
+                  }}
+                  className="text-sand-200/50 hover:text-sand-200 transition flex items-center gap-1 cursor-pointer"
+                >
+                  <ArrowLeft size={13} />
+                  <span>Modificar datos</span>
+                </button>
+              </div>
+            </form>
           ) : (
+            /* ================= PASO 1: FORMULARIO DE REGISTRO ================= */
             <form onSubmit={handleSubmit} className="space-y-4">
               {errorMsg && (
                 <div className="flex items-start gap-2.5 rounded-2xl border border-rose-500/30 bg-rose-950/40 p-3 text-xs text-rose-200 animate-fade-in">
@@ -230,9 +463,9 @@ export default function RegistroPage() {
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 text-xs shadow-lift transition active:scale-95 disabled:opacity-50 mt-2"
+                className="w-full flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 text-xs shadow-lift transition active:scale-95 disabled:opacity-50 mt-2 cursor-pointer"
               >
-                <span>{busy ? 'Creando tu tienda…' : 'Crear Cuenta y Empezar Gratis'}</span>
+                <span>{busy ? 'Enviando código de confirmación…' : 'Crear Cuenta y Empezar Gratis'}</span>
                 <ArrowRight size={15} />
               </button>
             </form>

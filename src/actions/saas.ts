@@ -212,11 +212,12 @@ export async function createCompanyWithAdminAction(input: CreateCompanyWithAdmin
 
 // 3. Registro público con Plan Free
 export interface RegisterTenantInput {
+  userId?: string
   fullName: string
   businessName: string
   email: string
   phone: string
-  password: string
+  password?: string
 }
 
 export async function registerNewTenantAction(input: RegisterTenantInput) {
@@ -227,7 +228,7 @@ export async function registerNewTenantAction(input: RegisterTenantInput) {
     const fullName = input.fullName.trim()
     const phone = input.phone.trim()
 
-    if (!email || !input.password || !businessName) {
+    if (!email || !businessName || (!input.password && !input.userId)) {
       return { success: false, error: 'Todos los campos obligatorios deben completarse' }
     }
 
@@ -239,23 +240,27 @@ export async function registerNewTenantAction(input: RegisterTenantInput) {
         .replace(/^-+|-+$/g, '') || 'empresa'
     const cleanSlug = `${baseSlug}-${Math.random().toString(36).substring(2, 6)}`
 
-    const { data: authData, error: authErr } = await admin.auth.admin.createUser({
-      email,
-      password: input.password,
-      email_confirm: true,
-      user_metadata: { full_name: fullName, phone },
-    })
+    let userId = input.userId
 
-    if (authErr) {
-      return {
-        success: false,
-        error: authErr.message.includes('already')
-          ? 'Este correo ya tiene una cuenta registrada. Inicia sesión.'
-          : authErr.message,
+    if (!userId) {
+      const { data: authData, error: authErr } = await admin.auth.admin.createUser({
+        email,
+        password: input.password!,
+        email_confirm: false, // Inactivo hasta que confirme el código de correo
+        user_metadata: { full_name: fullName, phone },
+      })
+
+      if (authErr) {
+        return {
+          success: false,
+          error: authErr.message.includes('already')
+            ? 'Este correo ya tiene una cuenta registrada. Inicia sesión.'
+            : authErr.message,
+        }
       }
-    }
 
-    const userId = authData.user.id
+      userId = authData.user.id
+    }
 
     const { data: company, error: compErr } = await admin
       .from('companies')
@@ -296,12 +301,13 @@ export async function registerNewTenantAction(input: RegisterTenantInput) {
       .select()
       .single()
 
+    // Perfil inicial con active: false (se activa tras confirmar código de correo)
     await admin.from('profiles').upsert({
       id: userId,
       email,
       full_name: fullName,
       role: 'admin',
-      active: true,
+      active: false,
       default_company_id: company.id,
     })
 
@@ -310,7 +316,7 @@ export async function registerNewTenantAction(input: RegisterTenantInput) {
       company_id: company.id,
       is_owner: true,
       is_super_admin: false,
-      active: true,
+      active: false,
     })
 
     if (store) {
@@ -327,6 +333,39 @@ export async function registerNewTenantAction(input: RegisterTenantInput) {
     }
   } catch (err: any) {
     return { success: false, error: err.message || 'Error durante el registro' }
+  }
+}
+
+/**
+ * Activa la cuenta tras confirmar exitosamente el código de correo
+ */
+export async function confirmTenantEmailAction(email: string, userId?: string) {
+  try {
+    const admin = getAdminClient()
+    const cleanEmail = email.trim().toLowerCase()
+
+    let targetUserId = userId
+    if (!targetUserId) {
+      const { data: prof } = await admin.from('profiles').select('id').eq('email', cleanEmail).maybeSingle()
+      targetUserId = prof?.id
+    }
+
+    if (targetUserId) {
+      // Confirmar en Supabase Auth si aún no estaba confirmado
+      try {
+        await admin.auth.admin.updateUserById(targetUserId, { email_confirm: true })
+      } catch {}
+
+      // Activar perfil y acceso de empresa
+      await Promise.all([
+        admin.from('profiles').update({ active: true }).eq('id', targetUserId),
+        admin.from('user_company_access').update({ active: true }).eq('user_id', targetUserId),
+      ])
+    }
+
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Error al activar cuenta' }
   }
 }
 
@@ -525,6 +564,16 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
 
     if (!user) {
       return { success: false, error: 'No autenticado' }
+    }
+
+    // 0. Si el usuario no ha confirmado su correo electrónico, bloquear acceso
+    if (!user.email_confirmed_at) {
+      return {
+        success: false,
+        pendingEmailConfirmation: true,
+        email: user.email,
+        error: 'Debes confirmar tu correo electrónico con el código enviado antes de acceder al panel.',
+      }
     }
 
     const admin = getAdminClient()
