@@ -75,7 +75,10 @@ export async function middleware(request: NextRequest) {
   }
 
   // 2. Control estricto de acceso al panel empresarial (/admin)
-  if (path.startsWith('/admin') && !path.startsWith('/admin/login')) {
+  // Las rutas públicas (/admin/login y /admin/registro) no requieren autenticación previa
+  const isPublicAdminRoute = path.startsWith('/admin/login') || path.startsWith('/admin/registro')
+
+  if (path.startsWith('/admin') && !isPublicAdminRoute) {
     if (!user) {
       const url = request.nextUrl.clone()
       url.pathname = '/admin/login'
