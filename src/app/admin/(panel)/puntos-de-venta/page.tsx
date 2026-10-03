@@ -1,13 +1,13 @@
 'use client'
 
 import { useState } from 'react'
-import { Plus, Trash2, Edit2, AlertTriangle } from 'lucide-react'
+import { Plus, Trash2, Edit2, AlertTriangle, Lock } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, Modal, PageTitle, th, td } from '@/components/admin/ui'
 import { errMsg, run } from '@/components/admin/hooks'
 import { slugify } from '@/lib/format'
 import type { Store } from '@/lib/types'
-import { deleteStoreAction } from '@/actions/stores'
+import { deleteStoreAction, createStoreAction } from '@/actions/stores'
 
 interface Editing {
   id?: string
@@ -18,7 +18,8 @@ interface Editing {
 }
 
 export default function PuntosDeVentaPage() {
-  const { supabase, stores, reloadStores, toast, companyId } = useAdmin()
+  const { supabase, stores, reloadStores, toast, companyId, planLimits, planName, isSuperAdmin } = useAdmin()
+  const isStoreLimitReached = !isSuperAdmin && stores.length >= planLimits.max_stores
   const [edit, setEdit] = useState<Editing | null>(null)
   const [busy, setBusy] = useState(false)
   const [deletingStore, setDeletingStore] = useState<Store | null>(null)
@@ -27,6 +28,12 @@ export default function PuntosDeVentaPage() {
   const [ordersConflict, setOrdersConflict] = useState<boolean>(false)
 
   function open(s?: Store) {
+    if (!s && isStoreLimitReached) {
+      return toast(
+        `Has alcanzado el límite de ${planLimits.max_stores} sucursal(es) de tu ${planName}. Actualiza tu plan para crear más puntos de venta.`,
+        'err',
+      )
+    }
     setEdit(
       s
         ? { id: s.id, name: s.name, slug: s.slug, is_online: s.is_online, active: s.active }
@@ -37,17 +44,34 @@ export default function PuntosDeVentaPage() {
   async function save() {
     if (!edit) return
     if (!edit.name.trim()) return toast('Escribe el nombre', 'err')
+    if (!edit.id && isStoreLimitReached) {
+      return toast(
+        `Has alcanzado el límite de ${planLimits.max_stores} sucursal(es) de tu ${planName}.`,
+        'err',
+      )
+    }
     setBusy(true)
     try {
       const payload = {
-        company_id: companyId,
+        companyId,
         name: edit.name.trim(),
         slug: edit.slug.trim() || slugify(edit.name),
         is_online: edit.is_online,
         active: edit.active,
       }
-      if (edit.id) await run(supabase.from('stores').update(payload).eq('id', edit.id))
-      else await run(supabase.from('stores').insert(payload))
+      if (edit.id) {
+        await run(supabase.from('stores').update({
+          name: payload.name,
+          slug: payload.slug,
+          is_online: payload.is_online,
+          active: payload.active,
+        }).eq('id', edit.id))
+      } else {
+        const res = await createStoreAction(payload)
+        if (!res.success) {
+          throw new Error(res.error || 'Error al crear punto de venta')
+        }
+      }
       toast('Punto de venta guardado')
       setEdit(null)
       reloadStores()
@@ -110,11 +134,46 @@ export default function PuntosDeVentaPage() {
         title="Puntos de venta"
         sub="Cada venta y pedido queda asociado a un punto de venta. El punto “Online” recibe los pedidos del catálogo."
         actions={
-          <button type="button" className="btn-primary btn-sm" onClick={() => open()}>
-            <Plus size={15} /> Nuevo punto de venta
+          <button
+            type="button"
+            className={`btn-sm font-bold flex items-center gap-1.5 transition active:scale-95 cursor-pointer ${
+              isStoreLimitReached
+                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30'
+                : 'btn-primary'
+            }`}
+            onClick={() => open()}
+            title={isStoreLimitReached ? `Límite alcanzado (${stores.length}/${planLimits.max_stores} sucursales)` : 'Crear nuevo punto de venta'}
+          >
+            {isStoreLimitReached ? <Lock size={14} /> : <Plus size={15} />}
+            <span>Nuevo punto de venta</span>
           </button>
         }
       />
+
+      {/* AVISO DE LÍMITE DE SUCURSALES ALCANZADO */}
+      {isStoreLimitReached && (
+        <div className="mb-4 rounded-3xl border border-amber-500/30 bg-amber-950/25 p-4.5 backdrop-blur-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-200">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
+              <Lock size={18} />
+            </div>
+            <div>
+              <p className="font-bold text-sm text-sand-50">
+                Límite de sucursales alcanzado ({stores.length} de {planLimits.max_stores} permitidas en tu {planName})
+              </p>
+              <p className="text-sand-200/70 mt-0.5">
+                Has alcanzado el número máximo de puntos de venta de tu suscripción actual. Para abrir nuevas sucursales físicas o locales adicionales, actualiza tu plan.
+              </p>
+            </div>
+          </div>
+          <a
+            href="/super-admin"
+            className="rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold px-4 py-2 text-xs text-center transition active:scale-95 shrink-0"
+          >
+            Actualizar Plan
+          </a>
+        </div>
+      )}
       <div className="card overflow-x-auto">
         <table className="w-full text-sm">
           <thead>

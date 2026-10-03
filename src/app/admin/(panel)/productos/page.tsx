@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   Sparkles,
+  Lock,
 } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, Loading, Modal, PageTitle, th, td } from '@/components/admin/ui'
@@ -24,6 +25,7 @@ import { money, slugify } from '@/lib/format'
 import { compressImage, compressImageWithStats } from '@/lib/image'
 import type { Category, Product } from '@/lib/types'
 import { saveProductWholesalePriceAction } from '@/actions/wholesale'
+import { createProductAction } from '@/actions/products'
 
 interface Editing {
   notes: string
@@ -67,7 +69,7 @@ const blank = (): Editing => ({
 })
 
 export default function ProductosPage() {
-  const { supabase, isManager, isAdmin, storeId, toast, companyId } = useAdmin()
+  const { supabase, isManager, isAdmin, storeId, toast, companyId, planLimits, planName, isSuperAdmin } = useAdmin()
   const [q, setQ] = useState('')
   const [edit, setEdit] = useState<Editing | null>(null)
   const [busy, setBusy] = useState(false)
@@ -198,8 +200,17 @@ export default function ProductosPage() {
     return items
   }, [data.data, q, selectedCat, selectedStatus, sortBy, stockOf, costOf])
 
+  const totalProductsCount = data.data?.products?.length ?? 0
+  const isProductLimitReached = !isSuperAdmin && totalProductsCount >= planLimits.max_products
+
   function open(p?: Product) {
     if (!isManager) return
+    if (!p && isProductLimitReached) {
+      return toast(
+        `Has alcanzado el límite de ${planLimits.max_products} productos de tu ${planName}. Actualiza tu plan para agregar más artículos.`,
+        'err',
+      )
+    }
     if (!p) return setEdit(blank())
     const curCost = costOf.has(p.id) ? String(costOf.get(p.id)) : ''
     const cNum = Number(curCost) || 0
@@ -277,6 +288,12 @@ export default function ProductosPage() {
     if (!edit) return
     if (!edit.name.trim()) return toast('Escribe el nombre del producto', 'err')
     if (edit.price === '' || Number(edit.price) < 0) return toast('Escribe un precio válido', 'err')
+    if (!edit.id && isProductLimitReached) {
+      return toast(
+        `Has alcanzado el límite de ${planLimits.max_products} productos de tu ${planName}.`,
+        'err',
+      )
+    }
     setBusy(true)
     try {
       const payload = {
@@ -293,8 +310,25 @@ export default function ProductosPage() {
         featured: edit.featured,
       }
       let id = edit.id
-      if (id) await run(supabase.from('products').update(payload).eq('id', id))
-      else id = (await one<{ id: string }>(supabase.from('products').insert(payload).select('id').single())).id
+      if (id) {
+        await run(supabase.from('products').update(payload).eq('id', id))
+      } else {
+        const createRes = await createProductAction({
+          companyId,
+          name: payload.name,
+          brand: payload.brand,
+          sku: payload.sku,
+          slug: payload.slug,
+          description: payload.description,
+          notes: payload.notes,
+          category_id: payload.category_id,
+          price: payload.price,
+          active: payload.active,
+          featured: payload.featured,
+        })
+        if (!createRes.success) throw new Error(createRes.error || 'Error al crear producto')
+        id = createRes.id
+      }
 
       if (edit.file && id) {
         const fileToUpload = await compressImage(edit.file, { maxWidth: 1200, maxHeight: 1200, quality: 0.82 })
@@ -352,12 +386,47 @@ export default function ProductosPage() {
         sub="Organiza, edita y gestiona el catálogo y los precios de tu tienda"
         actions={
           isManager && (
-            <button type="button" className="btn-primary btn-sm shadow-lift inline-flex items-center gap-1.5" onClick={() => open()}>
-              <Plus size={15} /> Nuevo producto
+            <button
+              type="button"
+              className={`btn-sm shadow-lift inline-flex items-center gap-1.5 font-bold transition active:scale-95 cursor-pointer ${
+                isProductLimitReached
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30'
+                  : 'btn-primary'
+              }`}
+              onClick={() => open()}
+              title={isProductLimitReached ? `Límite alcanzado (${totalProductsCount}/${planLimits.max_products} productos)` : 'Nuevo producto'}
+            >
+              {isProductLimitReached ? <Lock size={14} /> : <Plus size={15} />}
+              <span>Nuevo producto</span>
             </button>
           )
         }
       />
+
+      {/* AVISO DE LÍMITE DE PRODUCTOS DEL PLAN */}
+      {isProductLimitReached && (
+        <div className="mb-4 rounded-3xl border border-amber-500/30 bg-amber-950/25 p-4.5 backdrop-blur-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-200">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
+              <Lock size={18} />
+            </div>
+            <div>
+              <p className="font-bold text-sm text-sand-50">
+                Límite de catálogo alcanzado ({totalProductsCount} de {planLimits.max_products} productos en tu {planName})
+              </p>
+              <p className="text-sand-200/70 mt-0.5">
+                Has alcanzado el límite máximo de productos permitido por tu suscripción actual. Para añadir más fragancias y artículos a tu catálogo, actualiza tu plan.
+              </p>
+            </div>
+          </div>
+          <a
+            href="/super-admin"
+            className="rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold px-4 py-2 text-xs text-center transition active:scale-95 shrink-0"
+          >
+            Actualizar Plan
+          </a>
+        </div>
+      )}
 
       {/* BARRA SUPERIOR DE BÚSQUEDA, ORDENACIÓN Y MODOS DE VISTA */}
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">

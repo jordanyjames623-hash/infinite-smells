@@ -2,6 +2,74 @@
 
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
+import { checkCompanyPlanLimit } from './saas'
+
+export interface CreateStoreInput {
+  companyId: string
+  name: string
+  slug: string
+  is_online?: boolean
+  active?: boolean
+}
+
+export async function createStoreAction(input: CreateStoreInput) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado: Debes iniciar sesión' }
+    }
+
+    const admin = getAdminClient()
+
+    // 1. Verificar perfil
+    const { data: profile } = await admin
+      .from('profiles')
+      .select('id, role, active, is_super_admin')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    if (!profile || !profile.active) {
+      return { success: false, error: 'Acceso denegado' }
+    }
+
+    if (profile.role !== 'admin' && !profile.is_super_admin) {
+      return { success: false, error: 'Solo los administradores pueden crear puntos de venta' }
+    }
+
+    // 2. Validar límite de sucursales según plan
+    if (!profile.is_super_admin) {
+      const limitCheck = await checkCompanyPlanLimit(input.companyId, 'stores', 1)
+      if (!limitCheck.allowed) {
+        return { success: false, error: limitCheck.error }
+      }
+    }
+
+    // 3. Crear sucursal
+    const { data: store, error: insErr } = await admin
+      .from('stores')
+      .insert({
+        company_id: input.companyId,
+        name: input.name.trim(),
+        slug: input.slug.trim(),
+        is_online: Boolean(input.is_online),
+        active: input.active !== undefined ? Boolean(input.active) : true,
+      })
+      .select()
+      .single()
+
+    if (insErr) {
+      return { success: false, error: insErr.message }
+    }
+
+    return { success: true, store }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Error al crear punto de venta' }
+  }
+}
 
 export interface DeleteStoreOptions {
   forceReassignToStoreId?: string

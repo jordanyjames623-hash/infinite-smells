@@ -29,6 +29,12 @@ export interface AdminCtx {
   canViewCash: boolean
   canViewFinancials: boolean
   planId: string
+  planName: string
+  planLimits: {
+    max_users: number
+    max_stores: number
+    max_products: number
+  }
   planFeatures: Record<string, boolean>
   permissions: Record<string, RolePermission>
 }

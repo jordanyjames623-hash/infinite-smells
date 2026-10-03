@@ -670,11 +670,12 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
     const planId = (activeCompany?.plan_id || 'free').toLowerCase()
     const { data: dbPlan } = await admin
       .from('saas_plans')
-      .select('features')
+      .select('name, features, max_users, max_stores, max_products')
       .eq('id', planId)
       .maybeSingle()
 
-    const defaultPlanFeatures = DEFAULT_PLANS[planId]?.features || DEFAULT_PLANS['free'].features
+    const defaultPlan = DEFAULT_PLANS[planId] || DEFAULT_PLANS['free']
+    const defaultPlanFeatures = defaultPlan?.features || DEFAULT_PLANS['free'].features
     const basePlanFeatures = dbPlan?.features || defaultPlanFeatures
     const companyCustomFeatures = (activeCompany?.settings as any)?.features || {}
 
@@ -684,6 +685,14 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
       ...companyCustomFeatures,
     }
 
+    const planLimits = {
+      max_users: dbPlan?.max_users !== undefined && dbPlan?.max_users !== null ? Number(dbPlan.max_users) : defaultPlan.max_users,
+      max_stores: dbPlan?.max_stores !== undefined && dbPlan?.max_stores !== null ? Number(dbPlan.max_stores) : defaultPlan.max_stores,
+      max_products: dbPlan?.max_products !== undefined && dbPlan?.max_products !== null ? Number(dbPlan.max_products) : defaultPlan.max_products,
+    }
+
+    const planName = dbPlan?.name || defaultPlan.name || 'Plan Free'
+
     return {
       success: true,
       profile: profile as Profile,
@@ -692,6 +701,8 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
       activeCompany,
       activeCompanyId,
       planId,
+      planName,
+      planLimits,
       planFeatures,
       stores: (companyStores ?? []) as Store[],
       myStoreIds: ((storeUsers ?? []) as { store_id: string }[]).map((r) => r.store_id),
@@ -699,5 +710,113 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
     }
   } catch (err: any) {
     return { success: false, error: err.message || 'Error al cargar shell admin' }
+  }
+}
+
+export interface PlanLimitCheckResult {
+  allowed: boolean
+  currentCount: number
+  limit: number
+  planId: string
+  planName: string
+  error?: string
+}
+
+/**
+ * Valida si la empresa puede crear una o varias unidades adicionales del recurso solicitado
+ * (users, stores, products) según su plan contratado en saas_plans / DEFAULT_PLANS.
+ */
+export async function checkCompanyPlanLimit(
+  companyId: string,
+  resource: 'users' | 'stores' | 'products',
+  additionalCount: number = 1,
+): Promise<PlanLimitCheckResult> {
+  try {
+    const admin = getAdminClient()
+
+    // 1. Obtener datos de la empresa
+    const { data: comp } = await admin
+      .from('companies')
+      .select('id, name, plan_id')
+      .eq('id', companyId)
+      .maybeSingle()
+
+    const planId = (comp?.plan_id || 'free').toLowerCase()
+
+    // 2. Obtener límites de la tabla saas_plans o fallback a DEFAULT_PLANS
+    const { data: dbPlan } = await admin
+      .from('saas_plans')
+      .select('id, name, max_users, max_stores, max_products')
+      .eq('id', planId)
+      .maybeSingle()
+
+    const defaultPlan = DEFAULT_PLANS[planId] || DEFAULT_PLANS['free']
+    const planName = dbPlan?.name || defaultPlan?.name || 'Plan Free'
+
+    let limit = 0
+    let currentCount = 0
+    let resourceLabel = ''
+
+    if (resource === 'users') {
+      limit = dbPlan?.max_users !== undefined && dbPlan?.max_users !== null ? Number(dbPlan.max_users) : defaultPlan.max_users
+      resourceLabel = 'empleados'
+
+      const { data: accessRows } = await admin
+        .from('user_company_access')
+        .select('user_id')
+        .eq('company_id', companyId)
+      const userIds = new Set((accessRows || []).map((a) => a.user_id))
+
+      const { data: profRows } = await admin
+        .from('profiles')
+        .select('id')
+        .eq('default_company_id', companyId)
+      ;(profRows || []).forEach((p) => userIds.add(p.id))
+
+      currentCount = userIds.size
+    } else if (resource === 'stores') {
+      limit = dbPlan?.max_stores !== undefined && dbPlan?.max_stores !== null ? Number(dbPlan.max_stores) : defaultPlan.max_stores
+      resourceLabel = 'sucursales'
+
+      const { count } = await admin
+        .from('stores')
+        .select('*', { count: 'exact', head: true })
+        .eq('company_id', companyId)
+      currentCount = count ?? 0
+    } else if (resource === 'products') {
+      limit = dbPlan?.max_products !== undefined && dbPlan?.max_products !== null ? Number(dbPlan.max_products) : defaultPlan.max_products
+      resourceLabel = 'productos'
+
+      let prodsQ = admin.from('products').select('*', { count: 'exact', head: true })
+      if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+        prodsQ = prodsQ.or(`company_id.eq.${companyId},company_id.is.null`)
+      } else {
+        prodsQ = prodsQ.eq('company_id', companyId)
+      }
+      const { count } = await prodsQ
+      currentCount = count ?? 0
+    }
+
+    const allowed = currentCount + additionalCount <= limit
+
+    return {
+      allowed,
+      currentCount,
+      limit,
+      planId,
+      planName,
+      error: allowed
+        ? undefined
+        : `Has alcanzado el límite máximo de ${limit} ${resourceLabel} permitido en tu ${planName} (actualmente tienes ${currentCount}). Actualiza tu suscripción para continuar agregando más.`,
+    }
+  } catch (err: any) {
+    console.error('Error al verificar límite del plan:', err)
+    return {
+      allowed: true,
+      currentCount: 0,
+      limit: 9999,
+      planId: 'unknown',
+      planName: 'Desconocido',
+    }
   }
 }

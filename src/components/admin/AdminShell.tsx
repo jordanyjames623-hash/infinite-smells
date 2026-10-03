@@ -136,6 +136,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [company, setCompany] = useState<Company | null>(null)
   const [permissions, setPermissions] = useState<Record<string, RolePermission>>({})
   const [planId, setPlanId] = useState('free')
+  const [planName, setPlanName] = useState<string>('Plan Free')
+  const [planLimits, setPlanLimits] = useState<{
+    max_users: number
+    max_stores: number
+    max_products: number
+  }>({ max_users: 1, max_stores: 1, max_products: 25 })
   const [planFeatures, setPlanFeatures] = useState<Record<string, boolean>>({})
   const [tick, setTick] = useState(0)
   const [toastMsg, setToastMsg] = useState<{ msg: string; kind: 'ok' | 'err' } | null>(null)
@@ -237,6 +243,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
       setMyIds(res.myStoreIds || [])
       setPermissions(res.permissions || {})
       if (res.planId) setPlanId(res.planId)
+      if (res.planName) setPlanName(res.planName)
+      if (res.planLimits) setPlanLimits(res.planLimits)
       if (res.planFeatures) setPlanFeatures(res.planFeatures)
       setState('ready')
 
@@ -484,6 +492,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
     canViewCash: isManager || Boolean(permissions['cash']?.view_cash),
     canViewFinancials: isManager || Boolean(permissions['financials']?.can_view || permissions['reports']?.can_view),
     planId,
+    planName,
+    planLimits,
     planFeatures,
     permissions,
   }

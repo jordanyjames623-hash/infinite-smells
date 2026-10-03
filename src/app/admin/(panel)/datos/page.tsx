@@ -96,7 +96,7 @@ const PRESET_PERFUMES = [
 type ActiveTab = 'catalogo' | 'clientes' | 'ventas_gastos'
 
 export default function DatosImportExportPage() {
-  const { supabase, toast, storeId } = useAdmin()
+  const { supabase, toast, storeId, companyId, planLimits, planName, isSuperAdmin } = useAdmin()
   const [activeTab, setActiveTab] = useState<ActiveTab>('catalogo')
 
   // Estado para Importación de Excel / CSV
@@ -252,6 +252,25 @@ export default function DatosImportExportPage() {
   // Guardar archivo Excel / CSV procesado en la base de datos
   const handleSaveParsedProducts = async () => {
     if (parsedRows.length === 0) return
+
+    // Validar límite del Plan SaaS de productos
+    let prodsQ = supabase.from('products').select('*', { count: 'exact', head: true })
+    if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+      prodsQ = prodsQ.or(`company_id.eq.${companyId},company_id.is.null`)
+    } else if (companyId) {
+      prodsQ = prodsQ.eq('company_id', companyId)
+    }
+    const { count: currentTotal } = await prodsQ
+    const currentCount = currentTotal ?? 0
+    const availableSlots = Math.max(0, planLimits.max_products - currentCount)
+
+    if (!isSuperAdmin && parsedRows.length > availableSlots) {
+      return toast(
+        `No puedes importar ${parsedRows.length} productos. Tu ${planName} solo tiene ${availableSlots} cupo(s) disponible(s) (límite: ${planLimits.max_products} productos). Actualiza tu plan para importar catálogos más grandes.`,
+        'err',
+      )
+    }
+
     setIsSavingFile(true)
     try {
       let savedCount = 0
@@ -276,6 +295,7 @@ export default function DatosImportExportPage() {
 
         await supabase.from('products').upsert(
           {
+            company_id: companyId,
             name: nameVal,
             brand: brandVal,
             price: priceVal,
@@ -305,6 +325,24 @@ export default function DatosImportExportPage() {
       return toast('Selecciona al menos un perfume para importar', 'err')
     }
 
+    // Validar límite del Plan SaaS de productos
+    let prodsQ = supabase.from('products').select('*', { count: 'exact', head: true })
+    if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+      prodsQ = prodsQ.or(`company_id.eq.${companyId},company_id.is.null`)
+    } else if (companyId) {
+      prodsQ = prodsQ.eq('company_id', companyId)
+    }
+    const { count: currentTotal } = await prodsQ
+    const currentCount = currentTotal ?? 0
+    const availableSlots = Math.max(0, planLimits.max_products - currentCount)
+
+    if (!isSuperAdmin && selectedKeys.length > availableSlots) {
+      return toast(
+        `No puedes agregar ${selectedKeys.length} perfumes. Tu ${planName} solo tiene ${availableSlots} cupo(s) disponible(s) (límite: ${planLimits.max_products} productos).`,
+        'err',
+      )
+    }
+
     setIsSavingPresets(true)
     try {
       let imported = 0
@@ -327,6 +365,7 @@ export default function DatosImportExportPage() {
           .from('products')
           .upsert(
             {
+              company_id: companyId,
               name: item.name,
               brand: item.brand,
               price: custom.price,

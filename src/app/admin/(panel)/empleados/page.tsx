@@ -37,7 +37,7 @@ import {
 } from '@/actions/employees'
 
 export default function EmpleadosPage() {
-  const { companyId, company, profile, stores, toast } = useAdmin()
+  const { companyId, company, profile, stores, toast, planLimits, planName, isSuperAdmin } = useAdmin()
 
   const [q, setQ] = useState('')
   const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive'>('all')
@@ -80,8 +80,16 @@ export default function EmpleadosPage() {
   const availableStores = data.data?.stores ?? stores ?? []
   const companyCode = data.data?.companyCode || 'IS'
 
+  const isEmployeeLimitReached = !isSuperAdmin && employees.length >= planLimits.max_users
+
   // Generar ID único automáticamente al abrir el modal de nuevo empleado
   const handleOpenNewModal = async () => {
+    if (isEmployeeLimitReached) {
+      return toast(
+        `Has alcanzado el límite de ${planLimits.max_users} empleado(s) permitido en tu ${planName}. Actualiza tu plan para registrar más personal.`,
+        'err',
+      )
+    }
     setFullName('')
     setPhone('')
     setIdentificationId('')
@@ -137,6 +145,12 @@ export default function EmpleadosPage() {
   // Guardar nuevo empleado
   const handleCreateEmployee = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isEmployeeLimitReached) {
+      return toast(
+        `Has alcanzado el límite de ${planLimits.max_users} empleado(s) permitido en tu ${planName}. Actualiza tu plan para registrar más personal.`,
+        'err',
+      )
+    }
     if (!fullName.trim()) return toast('El nombre del empleado es obligatorio', 'err')
     if (!employeeCode.trim()) return toast('El código único de empleado es obligatorio', 'err')
     if (codeAvailable === false) return toast('El código ingresado ya está en uso', 'err')
@@ -322,12 +336,42 @@ export default function EmpleadosPage() {
         <button
           type="button"
           onClick={handleOpenNewModal}
-          className="flex items-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2.5 text-xs shadow-lift transition active:scale-95 cursor-pointer shrink-0"
+          className={`flex items-center gap-2 rounded-2xl font-bold px-4 py-2.5 text-xs shadow-lift transition active:scale-95 cursor-pointer shrink-0 ${
+            isEmployeeLimitReached
+              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30'
+              : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+          }`}
+          title={isEmployeeLimitReached ? `Límite alcanzado (${employees.length}/${planLimits.max_users} empleados)` : 'Crear nuevo empleado'}
         >
-          <Plus size={16} />
+          {isEmployeeLimitReached ? <Lock size={15} /> : <Plus size={16} />}
           <span>+ Nuevo Empleado</span>
         </button>
       </div>
+
+      {/* AVISO DE LÍMITE DE PLAN SAAS ALCANZADO */}
+      {isEmployeeLimitReached && (
+        <div className="rounded-3xl border border-amber-500/30 bg-amber-950/25 p-4.5 backdrop-blur-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-200">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
+              <Lock size={18} />
+            </div>
+            <div>
+              <p className="font-bold text-sm text-sand-50">
+                Límite de empleados alcanzado ({employees.length} de {planLimits.max_users} permitidos en tu {planName})
+              </p>
+              <p className="text-sand-200/70 mt-0.5">
+                Tu plan actual ha llegado a su capacidad máxima de usuarios. Para registrar más empleados y cajeros, actualiza tu suscripción a un plan superior.
+              </p>
+            </div>
+          </div>
+          <a
+            href="/super-admin"
+            className="rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold px-4 py-2 text-xs text-center transition active:scale-95 shrink-0"
+          >
+            Actualizar Plan
+          </a>
+        </div>
+      )}
 
       {/* TARJETAS DE MÉTRICAS RÁPIDAS */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">

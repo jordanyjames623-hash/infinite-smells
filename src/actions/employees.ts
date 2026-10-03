@@ -2,6 +2,7 @@
 
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
+import { checkCompanyPlanLimit } from './saas'
 
 export interface CreateEmployeeInput {
   companyId: string
@@ -351,6 +352,19 @@ export async function createEmployeeAction(input: CreateEmployeeInput) {
 
     if (!canManage) {
       return { success: false, error: 'Acceso denegado: Solo administradores pueden crear empleados' }
+    }
+
+    // Validar límite del Plan SaaS de la empresa para empleados/usuarios
+    if (!callerProf?.is_super_admin) {
+      const limitCheck = await checkCompanyPlanLimit(input.companyId, 'users', 1)
+      if (!limitCheck.allowed) {
+        return {
+          success: false,
+          error:
+            limitCheck.error ||
+            `Has alcanzado el límite de ${limitCheck.limit} empleados permitido en tu ${limitCheck.planName}. Actualiza tu plan para registrar más personal.`,
+        }
+      }
     }
 
     const fullName = input.fullName.trim()

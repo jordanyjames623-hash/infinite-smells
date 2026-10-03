@@ -3,6 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { slugify } from '@/lib/format'
+import { checkCompanyPlanLimit } from './saas'
 
 export interface MotherBottle {
   id: string
@@ -353,6 +354,10 @@ export async function saveMotherBottleAction(params: SaveMotherBottleParams) {
         })
         .eq('id', decant5Id)
     } else {
+      const limitCheck5 = await checkCompanyPlanLimit(companyId, 'products', 1)
+      if (!limitCheck5.allowed) {
+        return { success: false, error: limitCheck5.error }
+      }
       const { data: inserted5 } = await admin
         .from('products')
         .insert({
@@ -398,6 +403,10 @@ export async function saveMotherBottleAction(params: SaveMotherBottleParams) {
         })
         .eq('id', decant10Id)
     } else {
+      const limitCheck10 = await checkCompanyPlanLimit(companyId, 'products', 1)
+      if (!limitCheck10.allowed) {
+        return { success: false, error: limitCheck10.error }
+      }
       const { data: inserted10 } = await admin
         .from('products')
         .insert({
