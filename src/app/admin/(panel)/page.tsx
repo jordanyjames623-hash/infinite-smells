@@ -1,6 +1,7 @@
 'use client'
 
 import { FirstStepsCard } from '@/components/admin/FirstStepsCard'
+import { SubscriptionPromoCard } from '@/components/admin/SubscriptionPromoCard'
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
@@ -341,6 +342,9 @@ export default function DashboardHome() {
           companyId={company?.id}
         />
       )}
+
+      {/* PROMOCIÓN DE SUSCRIPCIÓN (Solo para planes Free y Pro - Business no) */}
+      <SubscriptionPromoCard company={company} userEmail={profile?.email} />
 
       {/* 2. TARJETA PRINCIPAL: "TU NEGOCIO HOY" */}
       <div className="relative isolate overflow-hidden rounded-[32px] border border-white/15 bg-gradient-to-b from-white/[0.09] via-white/[0.04] to-black/40 p-6 sm:p-8 backdrop-blur-2xl shadow-lift">
