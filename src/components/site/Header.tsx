@@ -1,27 +1,45 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Menu, Search, ShoppingBag, X } from 'lucide-react'
 import { Logo } from './Logo'
 import { useCart } from './CartProvider'
 
-const links = [
-  { href: '/', label: 'Inicio' },
-  { href: '/catalogo', label: 'Catálogo' },
-  { href: '/#nosotros', label: 'Nosotros' },
-  { href: '/#contacto', label: 'Contacto' },
-]
-
 export function Header() {
   const pathname = usePathname()
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { count } = useCart()
   const [open, setOpen] = useState(false)
   const [searching, setSearching] = useState(false)
   const [q, setQ] = useState('')
   const [dark, setDark] = useState(false)
+
+  // Identificar el tenant activo a partir de la ruta o query params
+  const tenantMatch = pathname.match(/^\/(?:catalogo|tienda)\/([^/?#]+)/)
+  const tenantFromPath = tenantMatch && tenantMatch[1] !== 'infinite-smells' ? tenantMatch[1] : null
+  const tenantFromQuery = searchParams ? searchParams.get('empresa') || searchParams.get('c') : null
+  const currentTenantSlug = tenantFromPath || (tenantFromQuery && tenantFromQuery !== 'infinite-smells' ? tenantFromQuery : null)
+
+  const [activeTenant, setActiveTenant] = useState<string | null>(currentTenantSlug)
+
+  useEffect(() => {
+    if (currentTenantSlug) {
+      setActiveTenant(currentTenantSlug)
+      try {
+        sessionStorage.setItem('infinite_active_store_slug', currentTenantSlug)
+      } catch {}
+    } else if (pathname === '/carrito') {
+      try {
+        const saved = sessionStorage.getItem('infinite_active_store_slug')
+        if (saved) setActiveTenant(saved)
+      } catch {}
+    } else {
+      setActiveTenant(null)
+    }
+  }, [currentTenantSlug, pathname])
 
   useEffect(() => {
     setOpen(false)
@@ -35,7 +53,7 @@ export function Header() {
       if (!ticking) {
         window.requestAnimationFrame(() => {
           const next = pathname === '/' && window.scrollY < window.innerHeight * 0.6
-          setDark(prev => (prev !== next ? next : prev))
+          setDark((prev) => (prev !== next ? next : prev))
           ticking = false
         })
         ticking = true
@@ -53,10 +71,27 @@ export function Header() {
     }
   }, [open])
 
+  const homeHref = activeTenant ? `/catalogo/${activeTenant}` : '/'
+  const cartHref = activeTenant ? `/carrito?empresa=${activeTenant}` : '/carrito'
+
+  const links = activeTenant
+    ? [
+        { href: `/catalogo/${activeTenant}`, label: 'Inicio' },
+        { href: `/catalogo/${activeTenant}`, label: 'Catálogo' },
+        { href: '#contacto', label: 'Contacto' },
+      ]
+    : [
+        { href: '/', label: 'Inicio' },
+        { href: '/catalogo', label: 'Catálogo' },
+        { href: '/#nosotros', label: 'Nosotros' },
+        { href: '/#contacto', label: 'Contacto' },
+      ]
+
   function submit(e: FormEvent) {
     e.preventDefault()
     const t = q.trim()
-    router.push(t ? `/catalogo?q=${encodeURIComponent(t)}` : '/catalogo')
+    const targetBase = activeTenant ? `/catalogo/${activeTenant}` : '/catalogo'
+    router.push(t ? `${targetBase}?q=${encodeURIComponent(t)}` : targetBase)
     setSearching(false)
     setOpen(false)
   }
@@ -69,8 +104,19 @@ export function Header() {
             dark ? 'glass-dark text-sand-50' : 'glass text-army-900'
           }`}
         >
-          <Link href="/" aria-label="Infinite Smells, inicio" className="transition hover:opacity-80">
-            <Logo light={dark} />
+          <Link href={homeHref} aria-label="Inicio" className="transition hover:opacity-80">
+            {activeTenant ? (
+              <div className="flex items-center gap-2.5">
+                <span className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-tr from-emerald-600 to-army-800 text-white font-extrabold text-xs shadow-sm ring-1 ring-emerald-400/40">
+                  {activeTenant.slice(0, 2).toUpperCase()}
+                </span>
+                <span className="font-display text-sm sm:text-base font-bold tracking-wider capitalize text-inherit">
+                  {activeTenant.replace(/-/g, ' ')}
+                </span>
+              </div>
+            ) : (
+              <Logo light={dark} />
+            )}
           </Link>
 
           <nav className="hidden items-center gap-1 md:flex" aria-label="Principal">
@@ -92,14 +138,18 @@ export function Header() {
               type="button"
               onClick={() => setSearching((s) => !s)}
               aria-label="Buscar"
-              className={`grid h-10 w-10 place-items-center rounded-full transition active:scale-95 ${dark ? 'hover:bg-white/10' : 'hover:bg-white/50'}`}
+              className={`grid h-10 w-10 place-items-center rounded-full transition active:scale-95 ${
+                dark ? 'hover:bg-white/10' : 'hover:bg-white/50'
+              }`}
             >
               <Search size={19} />
             </button>
             <Link
-              href="/carrito"
+              href={cartHref}
               aria-label={`Carrito, ${count} artículos`}
-              className={`relative grid h-10 w-10 place-items-center rounded-full transition active:scale-95 ${dark ? 'hover:bg-white/10' : 'hover:bg-white/50'}`}
+              className={`relative grid h-10 w-10 place-items-center rounded-full transition active:scale-95 ${
+                dark ? 'hover:bg-white/10' : 'hover:bg-white/50'
+              }`}
             >
               <ShoppingBag size={19} />
               {count > 0 && (
@@ -112,7 +162,9 @@ export function Header() {
               type="button"
               onClick={() => setOpen(true)}
               aria-label="Abrir menú"
-              className={`grid h-10 w-10 place-items-center rounded-full transition active:scale-95 md:hidden ${dark ? 'hover:bg-white/10' : 'hover:bg-white/50'}`}
+              className={`grid h-10 w-10 place-items-center rounded-full transition active:scale-95 md:hidden ${
+                dark ? 'hover:bg-white/10' : 'hover:bg-white/50'
+              }`}
             >
               <Menu size={20} />
             </button>
@@ -142,7 +194,20 @@ export function Header() {
       {open && (
         <div className="fixed inset-0 z-[60] animate-fade-in bg-army-950/85 backdrop-blur-2xl md:hidden">
           <div className="flex items-center justify-between px-6 pt-6">
-            <Logo light />
+            <Link href={homeHref} onClick={() => setOpen(false)}>
+              {activeTenant ? (
+                <div className="flex items-center gap-2.5">
+                  <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-tr from-emerald-600 to-army-800 text-white font-extrabold text-sm shadow-sm">
+                    {activeTenant.slice(0, 2).toUpperCase()}
+                  </span>
+                  <span className="font-display text-2xl font-bold text-sand-50 capitalize">
+                    {activeTenant.replace(/-/g, ' ')}
+                  </span>
+                </div>
+              ) : (
+                <Logo light />
+              )}
+            </Link>
             <button
               type="button"
               onClick={() => setOpen(false)}
@@ -165,7 +230,7 @@ export function Header() {
               </Link>
             ))}
             <Link
-              href="/carrito"
+              href={cartHref}
               onClick={() => setOpen(false)}
               style={{ animationDelay: '300ms' }}
               className="animate-fade-up py-5 font-display text-4xl font-medium text-sand-200"

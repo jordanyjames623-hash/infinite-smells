@@ -32,15 +32,26 @@ export async function getCompanyBySlugOrId(slugOrId?: string): Promise<Company |
   if (!slugOrId) return null
   try {
     const db = serverClient()
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId)
-    let query = db.from('companies').select('*')
+    const clean = slugOrId.toLowerCase().trim()
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clean)
     if (isUuid) {
-      query = query.eq('id', slugOrId)
-    } else {
-      query = query.eq('slug', slugOrId.toLowerCase().trim())
+      const { data } = await db.from('companies').select('*').eq('id', clean).maybeSingle()
+      if (data) return data as Company
     }
-    const { data } = await query.maybeSingle()
-    return (data as Company) || null
+
+    // 1. Coincidencia exacta por slug
+    const { data: exact } = await db.from('companies').select('*').eq('slug', clean).maybeSingle()
+    if (exact) return exact as Company
+
+    // 2. Coincidencia por prefijo (ej. si el slug tiene sufijo aleatorio fragacias-z-abcd)
+    const { data: prefix } = await db.from('companies').select('*').ilike('slug', `${clean}%`).order('created_at', { ascending: false }).limit(1).maybeSingle()
+    if (prefix) return prefix as Company
+
+    // 3. Coincidencia por nombre de la empresa
+    const { data: byName } = await db.from('companies').select('*').ilike('name', clean.replace(/-/g, ' ')).order('created_at', { ascending: false }).limit(1).maybeSingle()
+    if (byName) return byName as Company
+
+    return null
   } catch (err) {
     console.error('Error buscando empresa por slug/id:', err)
     return null

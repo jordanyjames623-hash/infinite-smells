@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { usePathname, useSearchParams } from 'next/navigation'
 import {
   Moon,
   Sun,
@@ -13,7 +14,7 @@ import {
   ShieldCheck,
   Truck,
   CheckCircle2,
-  Sparkles
+  Sparkles,
 } from 'lucide-react'
 
 interface CatalogSettingsModalProps {
@@ -21,6 +22,14 @@ interface CatalogSettingsModalProps {
 }
 
 export function CatalogSettingsModal({ onResetFilters }: CatalogSettingsModalProps) {
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+
+  const tenantMatch = pathname.match(/^\/(?:catalogo|tienda)\/([^/?#]+)/)
+  const tenantFromPath = tenantMatch && tenantMatch[1] !== 'infinite-smells' ? tenantMatch[1] : null
+  const tenantFromQuery = searchParams ? searchParams.get('empresa') || searchParams.get('c') : null
+  const activeTenant = tenantFromPath || (tenantFromQuery && tenantFromQuery !== 'infinite-smells' ? tenantFromQuery : null)
+
   const [open, setOpen] = useState(false)
   const [darkMode, setDarkMode] = useState(false)
 
@@ -53,7 +62,7 @@ export function CatalogSettingsModal({ onResetFilters }: CatalogSettingsModalPro
       localStorage.removeItem('cart')
       localStorage.removeItem('cart_items')
       localStorage.removeItem('infinite_smells_cart')
-      
+
       // 2. Restablecer tema
       toggleTheme(false)
 
@@ -154,62 +163,81 @@ export function CatalogSettingsModal({ onResetFilters }: CatalogSettingsModalPro
               {/* SECCIÓN 3: INFORMACIÓN DEL NEGOCIO */}
               <div className="mt-6 border-t border-black/10 pt-5 dark:border-white/10 space-y-4">
                 <label className="text-xs font-bold uppercase tracking-wider text-black/45 dark:text-white/45 block">
-                  Sobre el Negocio
+                  {activeTenant ? 'Sobre la Tienda' : 'Sobre el Negocio'}
                 </label>
 
-                {/* Perfil Jordany Castaños */}
-                <div className="flex items-center gap-3 rounded-2xl bg-black/[0.03] p-3 dark:bg-white/[0.04]">
-                  <div className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-amber-600 to-army-800 text-lg font-bold text-white shadow-md ring-2 ring-amber-400/40">
-                    JC
-                  </div>
-                  <div>
-                    <div className="text-xs text-black/45 dark:text-white/50 font-medium">Fundador & Gestión</div>
-                    <div className="font-display text-base font-bold text-army-950 dark:text-sand-100">
-                      Jordany Castaños
+                {activeTenant ? (
+                  <div className="flex items-center gap-3 rounded-2xl bg-black/[0.03] p-3.5 dark:bg-white/[0.04]">
+                    <div className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-emerald-600 to-army-800 text-lg font-bold text-white shadow-md">
+                      {activeTenant.slice(0, 2).toUpperCase()}
                     </div>
-                  </div>
-                </div>
-
-                {/* Datos de contacto y ubicación */}
-                <div className="space-y-2 text-xs">
-                  <div className="flex items-start gap-2.5 rounded-xl border border-black/5 bg-sand-50/60 p-2.5 dark:border-white/5 dark:bg-white/[0.02]">
-                    <MapPin size={16} className="shrink-0 text-amber-700 dark:text-amber-400 mt-0.5" />
                     <div>
-                      <div className="font-semibold">Ubicación principal:</div>
-                      <div className="text-black/60 dark:text-white/70">San Francisco de Macorís, Rep. Dom.</div>
+                      <div className="text-xs text-black/45 dark:text-white/50 font-medium">Tienda Oficial</div>
+                      <div className="font-display text-base font-bold text-army-950 dark:text-sand-100 capitalize">
+                        {activeTenant.replace(/-/g, ' ')}
+                      </div>
+                      <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
+                        Catálogo activo en línea
+                      </p>
                     </div>
                   </div>
-
-                  <a
-                    href="https://wa.me/18092498196"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-start gap-2.5 rounded-xl border border-black/5 bg-sand-50/60 p-2.5 transition hover:bg-amber-50/80 dark:border-white/5 dark:bg-white/[0.02]"
-                  >
-                    <Phone size={16} className="shrink-0 text-emerald-600 dark:text-emerald-400 mt-0.5" />
-                    <div>
-                      <div className="font-semibold">Teléfono / WhatsApp:</div>
-                      <div className="text-black/70 dark:text-white/80 font-mono">809-249-8196</div>
+                ) : (
+                  <>
+                    {/* Perfil Jordany Castaños */}
+                    <div className="flex items-center gap-3 rounded-2xl bg-black/[0.03] p-3 dark:bg-white/[0.04]">
+                      <div className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-amber-600 to-army-800 text-lg font-bold text-white shadow-md ring-2 ring-amber-400/40">
+                        JC
+                      </div>
+                      <div>
+                        <div className="text-xs text-black/45 dark:text-white/50 font-medium">Fundador & Gestión</div>
+                        <div className="font-display text-base font-bold text-army-950 dark:text-sand-100">
+                          Jordany Castaños
+                        </div>
+                      </div>
                     </div>
-                  </a>
-                </div>
 
-                {/* Frase institucional */}
-                <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-xs leading-relaxed text-black/80 dark:text-sand-200">
-                  <p className="font-medium italic">
-                    “Infinite Smells se dedica a la venta de productos 100% originales garantizando la máxima calidad en cada una de sus fragancias.”
-                  </p>
-                </div>
+                    {/* Datos de contacto y ubicación */}
+                    <div className="space-y-2 text-xs">
+                      <div className="flex items-start gap-2.5 rounded-xl border border-black/5 bg-sand-50/60 p-2.5 dark:border-white/5 dark:bg-white/[0.02]">
+                        <MapPin size={16} className="shrink-0 text-amber-700 dark:text-amber-400 mt-0.5" />
+                        <div>
+                          <div className="font-semibold">Ubicación principal:</div>
+                          <div className="text-black/60 dark:text-white/70">San Francisco de Macorís, Rep. Dom.</div>
+                        </div>
+                      </div>
+
+                      <a
+                        href="https://wa.me/18092498196"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-start gap-2.5 rounded-xl border border-black/5 bg-sand-50/60 p-2.5 transition hover:bg-amber-50/80 dark:border-white/5 dark:bg-white/[0.02]"
+                      >
+                        <Phone size={16} className="shrink-0 text-emerald-600 dark:text-emerald-400 mt-0.5" />
+                        <div>
+                          <div className="font-semibold">Teléfono / WhatsApp:</div>
+                          <div className="text-black/70 dark:text-white/80 font-mono">809-249-8196</div>
+                        </div>
+                      </a>
+                    </div>
+
+                    {/* Frase institucional */}
+                    <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-xs leading-relaxed text-black/80 dark:text-sand-200">
+                      <p className="font-medium italic">
+                        “Infinite Smells se dedica a la venta de productos 100% originales garantizando la máxima calidad en cada una de sus fragancias.”
+                      </p>
+                    </div>
+                  </>
+                )}
 
                 {/* Badges de confianza */}
                 <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
                   <div className="flex items-center gap-1.5 rounded-lg bg-black/[0.02] p-2 dark:bg-white/[0.03]">
                     <Truck size={14} className="text-army-800 dark:text-amber-400" />
-                    <span>Envíos a todo el país</span>
+                    <span>Envíos directos</span>
                   </div>
                   <div className="flex items-center gap-1.5 rounded-lg bg-black/[0.02] p-2 dark:bg-white/[0.03]">
                     <ShieldCheck size={14} className="text-emerald-600 dark:text-emerald-400" />
-                    <span>Productos originales</span>
+                    <span>Garantía de calidad</span>
                   </div>
                   <div className="flex items-center gap-1.5 rounded-lg bg-black/[0.02] p-2 dark:bg-white/[0.03]">
                     <CheckCircle2 size={14} className="text-blue-600 dark:text-blue-400" />
@@ -217,7 +245,7 @@ export function CatalogSettingsModal({ onResetFilters }: CatalogSettingsModalPro
                   </div>
                   <div className="flex items-center gap-1.5 rounded-lg bg-black/[0.02] p-2 dark:bg-white/[0.03]">
                     <Sparkles size={14} className="text-amber-600 dark:text-amber-400" />
-                    <span>Gran variedad</span>
+                    <span>Atención por WhatsApp</span>
                   </div>
                 </div>
               </div>
@@ -226,7 +254,7 @@ export function CatalogSettingsModal({ onResetFilters }: CatalogSettingsModalPro
             {/* Pie del modal */}
             <div className="pt-4 border-t border-black/5 dark:border-white/10 text-center">
               <span className="text-[10px] text-black/40 dark:text-white/40 uppercase tracking-widest font-mono">
-                Infinite Smells © 2026
+                {activeTenant ? activeTenant.replace(/-/g, ' ').toUpperCase() : 'Infinite Smells'} © {new Date().getFullYear()}
               </span>
             </div>
           </div>

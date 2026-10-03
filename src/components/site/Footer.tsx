@@ -1,4 +1,7 @@
+'use client'
+
 import Link from 'next/link'
+import { usePathname, useSearchParams } from 'next/navigation'
 import { Instagram, Facebook } from 'lucide-react'
 
 interface FooterProps {
@@ -40,6 +43,18 @@ function WhatsAppIcon({ size = 18, className = '' }: { size?: number; className?
 }
 
 export function Footer({ name = 'Infinite Smells', whatsapp, instagram, tiktok, facebook }: FooterProps) {
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+
+  const tenantMatch = pathname.match(/^\/(?:catalogo|tienda)\/([^/?#]+)/)
+  const tenantFromPath = tenantMatch && tenantMatch[1] !== 'infinite-smells' ? tenantMatch[1] : null
+  const tenantFromQuery = searchParams ? searchParams.get('empresa') || searchParams.get('c') : null
+  const activeTenant = tenantFromPath || (tenantFromQuery && tenantFromQuery !== 'infinite-smells' ? tenantFromQuery : null)
+
+  const displayName = activeTenant ? activeTenant.replace(/-/g, ' ') : name
+  const homeHref = activeTenant ? `/catalogo/${activeTenant}` : '/'
+  const catalogHref = activeTenant ? `/catalogo/${activeTenant}` : '/catalogo'
+
   const socialLinks = [
     {
       name: 'Instagram',
@@ -69,8 +84,8 @@ export function Footer({ name = 'Infinite Smells', whatsapp, instagram, tiktok, 
         <div className="grid grid-cols-1 gap-10 md:grid-cols-3">
           {/* Marca */}
           <div>
-            <span className="font-display text-2xl font-bold uppercase tracking-wider text-army-900">
-              {name}
+            <span className="font-display text-2xl font-bold uppercase tracking-wider text-army-900 capitalize">
+              {displayName}
             </span>
             <p className="mt-3 max-w-xs text-sm text-black/70">
               Fragancias y perfumes exclusivos que definen tu presencia en cada momento.
@@ -84,20 +99,22 @@ export function Footer({ name = 'Infinite Smells', whatsapp, instagram, tiktok, 
             </h4>
             <ul className="mt-4 space-y-2.5 text-sm">
               <li>
-                <Link href="/" className="text-black/75 transition hover:text-army-900">
+                <Link href={homeHref} className="text-black/75 transition hover:text-army-900">
                   Inicio
                 </Link>
               </li>
               <li>
-                <Link href="/catalogo" className="text-black/75 transition hover:text-army-900">
+                <Link href={catalogHref} className="text-black/75 transition hover:text-army-900">
                   Catálogo
                 </Link>
               </li>
-              <li>
-                <Link href="/#nosotros" className="text-black/75 transition hover:text-army-900">
-                  Nosotros
-                </Link>
-              </li>
+              {!activeTenant && (
+                <li>
+                  <Link href="/#nosotros" className="text-black/75 transition hover:text-army-900">
+                    Nosotros
+                  </Link>
+                </li>
+              )}
             </ul>
           </div>
 
@@ -131,7 +148,7 @@ export function Footer({ name = 'Infinite Smells', whatsapp, instagram, tiktok, 
 
         {/* Créditos finales */}
         <div className="mt-12 flex flex-col items-center justify-between border-t border-black/5 pt-6 text-xs text-black/50 sm:flex-row">
-          <p>© {new Date().getFullYear()} {name}. Todos los derechos reservados.</p>
+          <p className="capitalize">© {new Date().getFullYear()} {displayName}. Todos los derechos reservados.</p>
           <p className="mt-2 sm:mt-0">República Dominicana</p>
         </div>
       </div>
