@@ -34,14 +34,19 @@ const REASON: Record<string, string> = {
 }
 
 export default function InventarioPage() {
+  const { supabase, isManager, storeId, myStores, toast, companyId, company } = useAdmin()
   const [share, setShare] = useState(false)
   const [shareTab, setShareTab] = useState<'retail' | 'wholesale'>('retail')
   const [copied, setCopied] = useState(false)
   const [copiedWholesale, setCopiedWholesale] = useState(false)
-  const catalogUrl = typeof window !== "undefined" ? `${window.location.origin}/catalogo` : (SITE_URL ? `${SITE_URL}/catalogo` : "/catalogo")
+
+  const companySlug = company?.slug && company.slug !== 'infinite-smells' ? company.slug : ''
+  const catalogPath = companySlug ? `/catalogo/${companySlug}` : '/catalogo'
+  const catalogUrl = typeof window !== "undefined" ? `${window.location.origin}${catalogPath}` : (SITE_URL ? `${SITE_URL}${catalogPath}` : catalogPath)
   const wholesaleCatalogUrl = `${catalogUrl}?modo=mayorista`
-  const shareText = `¡Descubre nuestro catálogo de perfumes! ${typeof BRAND === "string" ? BRAND : "Infinite Smells"}: ${catalogUrl}`
-  const shareWholesaleText = `¡Accede a nuestro catálogo de perfumes al por mayor en ${typeof BRAND === "string" ? BRAND : "Infinite Smells"}! Usa tu código de mayorista para ver precios netos: ${wholesaleCatalogUrl}`
+  const activeBrandName = company?.name || (typeof BRAND === "string" ? BRAND : "Infinite Smells")
+  const shareText = `¡Descubre nuestro catálogo de perfumes! ${activeBrandName}: ${catalogUrl}`
+  const shareWholesaleText = `¡Accede a nuestro catálogo de perfumes al por mayor en ${activeBrandName}! Usa tu código de mayorista para ver precios netos: ${wholesaleCatalogUrl}`
 
   const copyLink = async () => {
     try {
@@ -69,7 +74,6 @@ export default function InventarioPage() {
     }
   }
 
-  const { supabase, isManager, storeId, myStores, toast, companyId } = useAdmin()
   const [q, setQ] = useState('')
   const [filterType, setFilterType] = useState<'all' | 'bottles' | 'decants'>('all')
   const [dlg, setDlg] = useState<{ product: Row; mode: 'restock' | 'adjustment' } | null>(null)

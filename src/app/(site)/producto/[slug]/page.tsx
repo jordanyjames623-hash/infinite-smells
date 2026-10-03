@@ -9,18 +9,33 @@ import { AvailabilityBadge } from '@/components/site/ProductCard'
 
 export const dynamic = 'force-dynamic'
 
-export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
-  const p = await getProductBySlug(params.slug)
+export async function generateMetadata({
+  params,
+  searchParams,
+}: {
+  params: { slug: string }
+  searchParams?: { empresa?: string; c?: string }
+}): Promise<Metadata> {
+  const p = await getProductBySlug(params.slug, searchParams?.empresa || searchParams?.c)
   return { title: p ? p.name : 'Producto' }
 }
 
-export default async function ProductPage({ params }: { params: { slug: string } }) {
-  const p = await getProductBySlug(params.slug)
+export default async function ProductPage({
+  params,
+  searchParams,
+}: {
+  params: { slug: string }
+  searchParams?: { empresa?: string; c?: string }
+}) {
+  const companySlug = searchParams?.empresa || searchParams?.c
+  const p = await getProductBySlug(params.slug, companySlug)
   if (!p) notFound()
+
+  const backLink = companySlug ? `/catalogo/${companySlug}` : '/catalogo'
 
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-32 sm:pt-36">
-      <Link href="/catalogo" className="text-sm text-army-700 underline-offset-4 hover:underline">
+      <Link href={backLink} className="text-sm text-army-700 underline-offset-4 hover:underline">
         ← Volver al catálogo
       </Link>
       <div className="mt-6 grid gap-10 lg:grid-cols-2 lg:gap-16">

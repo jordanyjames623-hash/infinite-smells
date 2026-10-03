@@ -1,19 +1,78 @@
 import { createClient } from '@supabase/supabase-js'
+import { getAdminClient } from '@/lib/supabase/admin'
 import { FALLBACK_WHATSAPP, BRAND } from './config'
-import type { CatalogProduct, Category, PublicSettings, DecantOption, Store } from './types'
+import type { CatalogProduct, Category, PublicSettings, DecantOption, Store, Company } from './types'
 import type { MotherBottle } from '@/actions/decants'
 
 // ID de la empresa Infinite Smells en la base de datos multiempresa SaaS
 export const INFINITE_SMELLS_COMPANY_ID =
   process.env.NEXT_PUBLIC_COMPANY_ID || 'c0000000-0000-0000-0000-000000000001'
 
-// Cliente anónimo y sin caché: el catálogo público solo puede leer la vista
-// "catalog_products", las categorías activas y los ajustes marcados como públicos.
+// Cliente anónimo y sin caché para consultas públicas
 function publicClient() {
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, { ...init, cache: 'no-store' }) },
   })
+}
+
+// Cliente seguro para resolver inquilinos (Tenants) en SSR
+function serverClient() {
+  try {
+    return getAdminClient()
+  } catch {
+    return publicClient()
+  }
+}
+
+/**
+ * Busca y retorna la empresa por su ID o por su slug alfanumérico único.
+ */
+export async function getCompanyBySlugOrId(slugOrId?: string): Promise<Company | null> {
+  if (!slugOrId) return null
+  try {
+    const db = serverClient()
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId)
+    let query = db.from('companies').select('*')
+    if (isUuid) {
+      query = query.eq('id', slugOrId)
+    } else {
+      query = query.eq('slug', slugOrId.toLowerCase().trim())
+    }
+    const { data } = await query.maybeSingle()
+    return (data as Company) || null
+  } catch (err) {
+    console.error('Error buscando empresa por slug/id:', err)
+    return null
+  }
+}
+
+/**
+ * Resuelve la empresa activa para el catálogo público.
+ * Si no se especifica o es la cuenta principal, retorna Infinite Smells.
+ */
+export async function resolveCompany(companyIdOrSlug?: string): Promise<{
+  company: Company | null
+  companyId: string
+  isMaster: boolean
+}> {
+  if (!companyIdOrSlug || companyIdOrSlug === 'infinite-smells' || companyIdOrSlug === INFINITE_SMELLS_COMPANY_ID) {
+    const master = await getCompanyBySlugOrId(INFINITE_SMELLS_COMPANY_ID)
+    return {
+      company: master,
+      companyId: INFINITE_SMELLS_COMPANY_ID,
+      isMaster: true,
+    }
+  }
+
+  const found = await getCompanyBySlugOrId(companyIdOrSlug)
+  if (found) {
+    const isMaster = found.id === INFINITE_SMELLS_COMPANY_ID
+    return { company: found, companyId: found.id, isMaster }
+  }
+
+  const master = await getCompanyBySlugOrId(INFINITE_SMELLS_COMPANY_ID)
+  return { company: master, companyId: INFINITE_SMELLS_COMPANY_ID, isMaster: true }
 }
 
 export async function getPublicMotherBottles(): Promise<MotherBottle[]> {
@@ -62,20 +121,28 @@ export async function getPublicWholesalePrices(): Promise<Record<string, number>
     }
     return {}
   } catch {
-    return {}
+    return [] as any
   }
 }
 
-export async function getCatalog(): Promise<CatalogProduct[]> {
+/**
+ * Obtiene el catálogo de productos específico de la empresa indicada.
+ */
+export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProduct[]> {
+  const { companyId, isMaster } = await resolveCompany(companyIdOrSlug)
+  const db = serverClient()
+
+  let prodsQuery = db.from('catalog_products').select('*')
+  if (isMaster) {
+    prodsQuery = prodsQuery.or(`company_id.eq.${companyId},company_id.is.null`)
+  } else {
+    prodsQuery = prodsQuery.eq('company_id', companyId)
+  }
+
   const [prodsRes, bottles, wholesaleMap] = await Promise.all([
-    publicClient()
-      .from('catalog_products')
-      .select('*')
-      .eq('company_id', INFINITE_SMELLS_COMPANY_ID)
-      .order('featured', { ascending: false })
-      .order('name'),
-    getPublicMotherBottles(),
-    getPublicWholesalePrices(),
+    prodsQuery.order('featured', { ascending: false }).order('name'),
+    isMaster ? getPublicMotherBottles() : Promise.resolve([]),
+    isMaster ? getPublicWholesalePrices() : Promise.resolve<Record<string, number>>({}),
   ])
 
   const bottlesByProduct = new Map<string, MotherBottle>()
@@ -83,8 +150,6 @@ export async function getCatalog(): Promise<CatalogProduct[]> {
     if (b.productId) bottlesByProduct.set(b.productId, b)
   }
 
-  // Filtrar productos directos tipo "-decant-5ml" para que no se dupliquen las tarjetas en el catálogo,
-  // y en su lugar el perfume matriz tenga el selector interactivo de decants en su misma tarjeta.
   const rawList = ((prodsRes.data ?? []) as CatalogProduct[]).map((p) => {
     const bottle = bottlesByProduct.get(p.id)
     const hasDecants = Boolean(bottle && Number(bottle.remainingMl) >= 5)
@@ -107,7 +172,7 @@ export async function getCatalog(): Promise<CatalogProduct[]> {
       }
     }
 
-    const wPrice = wholesaleMap[p.id] ? Number(wholesaleMap[p.id]) : null
+    const wPrice = wholesaleMap[p.id] ? Number(wholesaleMap[p.id]) : p.wholesale_price ? Number(p.wholesale_price) : null
 
     return {
       ...p,
@@ -124,18 +189,26 @@ export async function getCatalog(): Promise<CatalogProduct[]> {
   return rawList.filter((p) => !p.slug.endsWith('-decant-5ml') && !p.slug.endsWith('-decant-10ml'))
 }
 
-export async function getProductBySlug(slug: string): Promise<CatalogProduct | null> {
-  const { data } = await publicClient()
-    .from('catalog_products')
-    .select('*')
-    .eq('company_id', INFINITE_SMELLS_COMPANY_ID)
-    .eq('slug', slug)
-    .maybeSingle()
+/**
+ * Obtiene el detalle de un producto por su slug, validando la empresa correspondiente.
+ */
+export async function getProductBySlug(slug: string, companyIdOrSlug?: string): Promise<CatalogProduct | null> {
+  const { companyId, isMaster } = await resolveCompany(companyIdOrSlug)
+  const db = serverClient()
+
+  let query = db.from('catalog_products').select('*').eq('slug', slug)
+  if (isMaster) {
+    query = query.or(`company_id.eq.${companyId},company_id.is.null`)
+  } else {
+    query = query.eq('company_id', companyId)
+  }
+
+  const { data } = await query.maybeSingle()
   if (!data) return null
 
   const [bottles, wholesaleMap] = await Promise.all([
-    getPublicMotherBottles(),
-    getPublicWholesalePrices(),
+    isMaster ? getPublicMotherBottles() : Promise.resolve([]),
+    isMaster ? getPublicWholesalePrices() : Promise.resolve<Record<string, number>>({}),
   ])
   const bottle = bottles.find((b) => b.productId === data.id)
   const hasDecants = Boolean(bottle && Number(bottle.remainingMl) >= 5)
@@ -158,7 +231,7 @@ export async function getProductBySlug(slug: string): Promise<CatalogProduct | n
     }
   }
 
-  const wPrice = wholesaleMap[data.id] ? Number(wholesaleMap[data.id]) : null
+  const wPrice = wholesaleMap[data.id] ? Number(wholesaleMap[data.id]) : data.wholesale_price ? Number(data.wholesale_price) : null
 
   return {
     ...data,
@@ -172,18 +245,26 @@ export async function getProductBySlug(slug: string): Promise<CatalogProduct | n
   } as CatalogProduct
 }
 
-export async function getCategories(): Promise<Category[]> {
-  const { data } = await publicClient()
-    .from('categories')
-    .select('*')
-    .eq('company_id', INFINITE_SMELLS_COMPANY_ID)
-    .eq('active', true)
-    .order('sort_order')
+/**
+ * Obtiene las categorías de la empresa activa.
+ */
+export async function getCategories(companyIdOrSlug?: string): Promise<Category[]> {
+  const { companyId, isMaster } = await resolveCompany(companyIdOrSlug)
+  const db = serverClient()
+
+  let query = db.from('categories').select('*').eq('active', true)
+  if (isMaster) {
+    query = query.or(`company_id.eq.${companyId},company_id.is.null`)
+  } else {
+    query = query.eq('company_id', companyId)
+  }
+
+  const { data } = await query.order('sort_order')
   const cats = ((data ?? []) as Category[])
 
   // Asegurar que exista la categoría 'Decants' para filtrar en el catálogo
   const hasDecants = cats.some((c) => c.slug === 'decants' || c.slug === 'decant')
-  if (!hasDecants) {
+  if (!hasDecants && isMaster) {
     cats.push({
       id: 'cat_decants_filter',
       name: 'Decants',
@@ -195,17 +276,70 @@ export async function getCategories(): Promise<Category[]> {
   return cats
 }
 
-export async function getPublicStores(): Promise<Store[]> {
-  const { data } = await publicClient()
-    .from('stores')
-    .select('*')
-    .eq('company_id', INFINITE_SMELLS_COMPANY_ID)
-    .eq('active', true)
-    .order('name')
+export async function getPublicStores(companyIdOrSlug?: string): Promise<Store[]> {
+  const { companyId, isMaster } = await resolveCompany(companyIdOrSlug)
+  const db = serverClient()
+
+  let query = db.from('stores').select('*').eq('active', true)
+  if (isMaster) {
+    query = query.or(`company_id.eq.${companyId},company_id.is.null`)
+  } else {
+    query = query.eq('company_id', companyId)
+  }
+
+  const { data } = await query.order('name')
   return ((data ?? []) as Store[])
 }
 
-export async function getPublicSettings(): Promise<PublicSettings> {
+/**
+ * Obtiene los ajustes públicos (identidad, WhatsApp, envío, redes) según la empresa activa.
+ */
+export async function getPublicSettings(companyIdOrSlug?: string): Promise<PublicSettings> {
+  const { company, isMaster } = await resolveCompany(companyIdOrSlug)
+
+  if (!isMaster && company) {
+    const map = (company.settings as Record<string, unknown>) || {}
+    const wa = String(map.whatsapp_number ?? company.phone ?? '').trim()
+    const baseFee = Number(map.shipping_fee ?? 150)
+    const feeDelivery = map.shipping_fee_delivery !== undefined ? Number(map.shipping_fee_delivery) : baseFee
+    const feeSfm = map.shipping_fee_sfm !== undefined ? Number(map.shipping_fee_sfm) : baseFee
+    const feeOtherCity = map.shipping_fee_other_city !== undefined
+      ? Number(map.shipping_fee_other_city)
+      : map.shipping_fee_otra_ciudad !== undefined
+      ? Number(map.shipping_fee_otra_ciudad)
+      : 300
+
+    const logoUrl = company.logo_url || (map.logo_url ? String(map.logo_url) : undefined)
+    const slogan = map.catalog_slogan ? String(map.catalog_slogan) : undefined
+    const instagramUrl = map.instagram_url ? String(map.instagram_url) : undefined
+    const tiktokUrl = map.tiktok_url ? String(map.tiktok_url) : undefined
+    const facebookUrl = map.facebook_url ? String(map.facebook_url) : undefined
+
+    const wholesaleMinUnits = map.wholesale_min_units !== undefined ? Number(map.wholesale_min_units) : 3
+    const wholesaleMinAmount = map.wholesale_min_amount !== undefined ? Number(map.wholesale_min_amount) : 0
+    const wholesaleEnabled = map.wholesale_enabled !== false
+
+    return {
+      name: company.name || String(map.business_name ?? BRAND),
+      whatsapp: wa || FALLBACK_WHATSAPP,
+      logoUrl,
+      slogan,
+      instagramUrl,
+      tiktokUrl,
+      facebookUrl,
+      shippingFee: feeDelivery,
+      shippingRates: {
+        delivery: feeDelivery,
+        sfm: feeSfm,
+        otherCity: feeOtherCity,
+      },
+      wholesaleMinUnits,
+      wholesaleMinAmount,
+      wholesaleEnabled,
+    }
+  }
+
+  // Ajustes de Infinite Smells (matriz)
   const { data } = await publicClient().from('settings').select('key,value')
   const map = new Map<string, unknown>(((data ?? []) as { key: string; value: unknown }[]).map((r) => [r.key, r.value]))
   const wa = String(map.get('whatsapp_number') ?? '').trim()

@@ -484,14 +484,20 @@ export default function ConfiguracionPage() {
           </p>
         </div>
 
-        <Link
-          href="/catalogo"
-          target="_blank"
-          className="flex items-center gap-2 rounded-2xl bg-white/[0.05] hover:bg-white/10 border border-white/10 px-4 py-2.5 text-xs font-bold text-sand-100 transition shadow-sm active:scale-95 shrink-0"
-        >
-          <Globe size={15} className="text-emerald-400" />
-          <span>Ver Catálogo Online</span>
-        </Link>
+        {(() => {
+          const companySlug = company?.slug && company.slug !== 'infinite-smells' ? company.slug : ''
+          const catalogPath = companySlug ? `/catalogo/${companySlug}` : '/catalogo'
+          return (
+            <Link
+              href={catalogPath}
+              target="_blank"
+              className="flex items-center gap-2 rounded-2xl bg-white/[0.05] hover:bg-white/10 border border-white/10 px-4 py-2.5 text-xs font-bold text-sand-100 transition shadow-sm active:scale-95 shrink-0"
+            >
+              <Globe size={15} className="text-emerald-400" />
+              <span>Ver Catálogo Online</span>
+            </Link>
+          )
+        })()}
       </div>
 
       {/* BARRA DE NAVEGACIÓN POR PESTAÑAS */}

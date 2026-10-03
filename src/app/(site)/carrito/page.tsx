@@ -3,10 +3,15 @@ import { getPublicSettings } from '@/lib/data'
 import { CartView } from '@/components/site/CartView'
 
 export const dynamic = 'force-dynamic'
-export const metadata: Metadata = { title: 'Carrito' }
+export const metadata: Metadata = { title: 'Carrito de Compras' }
 
-export default async function CartPage() {
-  const settings = await getPublicSettings()
+export default async function CartPage({
+  searchParams,
+}: {
+  searchParams: { empresa?: string; c?: string }
+}) {
+  const companySlug = searchParams?.empresa || searchParams?.c
+  const settings = await getPublicSettings(companySlug)
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-32 sm:pt-36">
       <p className="eyebrow">Tu pedido</p>

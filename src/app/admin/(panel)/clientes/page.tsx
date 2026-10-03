@@ -52,7 +52,7 @@ interface HistOrder {
 const CODE_RE = /^[A-Za-z0-9-]{3,24}$/
 
 export default function ClientesPage() {
-  const { supabase, isManager, toast, companyId } = useAdmin()
+  const { supabase, isManager, toast, companyId, company } = useAdmin()
   const [q, setQ] = useState('')
   const [edit, setEdit] = useState<Editing | null>(null)
   const [busy, setBusy] = useState(false)
@@ -151,7 +151,9 @@ export default function ClientesPage() {
 
   function copyWholesaleLink(wCode: string) {
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://infinitesmells.com'
-    const link = `${origin}/catalogo?mayorista=${wCode}`
+    const companySlug = company?.slug && company.slug !== 'infinite-smells' ? company.slug : ''
+    const catalogPath = companySlug ? `/catalogo/${companySlug}` : '/catalogo'
+    const link = `${origin}${catalogPath}?mayorista=${wCode}`
     navigator.clipboard.writeText(link)
     toast('Enlace copiado al portapapeles')
   }
@@ -434,20 +436,34 @@ export default function ClientesPage() {
                         >
                           <Copy size={13} /> Copiar link de catálogo
                         </button>
-                        {edit.phone && (
-                          <a
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            href={`https://wa.me/${edit.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hola ${edit.name}, aquí tienes tu acceso exclusivo al catálogo al por mayor de Infinite Smells con tu código único ${edit.wholesale_code}: ${typeof window !== 'undefined' ? window.location.origin : 'https://infinitesmells.com'}/catalogo?mayorista=${edit.wholesale_code}`)}`}
-                            className="rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-1.5 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm"
-                          >
-                            <MessageCircle size={13} /> Enviar por WhatsApp
-                          </a>
-                        )}
+                        {edit.phone && (() => {
+                          const origin = typeof window !== 'undefined' ? window.location.origin : 'https://infinitesmells.com'
+                          const companySlug = company?.slug && company.slug !== 'infinite-smells' ? company.slug : ''
+                          const catalogPath = companySlug ? `/catalogo/${companySlug}` : '/catalogo'
+                          const businessName = company?.name || 'Infinite Smells'
+                          const link = `${origin}${catalogPath}?mayorista=${edit.wholesale_code}`
+                          return (
+                            <a
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              href={`https://wa.me/${edit.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hola ${edit.name}, aquí tienes tu acceso exclusivo al catálogo al por mayor de ${businessName} con tu código único ${edit.wholesale_code}: ${link}`)}`}
+                              className="rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-1.5 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm"
+                            >
+                              <MessageCircle size={13} /> Enviar por WhatsApp
+                            </a>
+                          )
+                        })()}
                       </div>
-                      <p className="text-[11px] font-mono text-purple-900/80 dark:text-purple-300/80 truncate font-semibold">
-                        Link directo: {typeof window !== 'undefined' ? window.location.origin : 'https://infinitesmells.com'}/catalogo?mayorista={edit.wholesale_code}
-                      </p>
+                      {(() => {
+                        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://infinitesmells.com'
+                        const companySlug = company?.slug && company.slug !== 'infinite-smells' ? company.slug : ''
+                        const catalogPath = companySlug ? `/catalogo/${companySlug}` : '/catalogo'
+                        return (
+                          <p className="text-[11px] font-mono text-purple-900/80 dark:text-purple-300/80 truncate font-semibold">
+                            Link directo: {origin}{catalogPath}?mayorista={edit.wholesale_code}
+                          </p>
+                        )
+                      })()}
                     </div>
                   ) : (
                     <div className="rounded-xl border border-dashed border-purple-300 dark:border-purple-500/30 bg-white/70 dark:bg-transparent p-3 text-center text-xs text-purple-900 dark:text-purple-200/70 font-medium">
