@@ -6,7 +6,7 @@ export function PlanUpgradeModal({
   isOpen,
   onClose,
   companyName = 'Mi Tienda',
-  currentLimitMsg = 'Has alcanzado el límite de 25 productos del Plan Free.',
+  currentLimitMsg = 'Has alcanzado el límite de 50 productos del Plan Free.',
 }: {
   isOpen: boolean
   onClose: () => void
@@ -17,7 +17,7 @@ export function PlanUpgradeModal({
 
   const handleWhatsAppUpgrade = () => {
     const msg = encodeURIComponent(
-      `Hola Jordany, deseo mejorar el plan en Infinite Platform para mi negocio "${companyName}". Me interesa subir a Plan Pro o Enterprise para ampliar catálogo y módulos.`
+      `Hola Jordany, deseo mejorar el plan en Infinite Platform para mi negocio "${companyName}". Me interesa subir a Plan Pro (RD$ 500/mes) o Enterprise (RD$ 1,000/mes) para ampliar catálogo y módulos.`
     )
     window.open(`https://wa.me/18092498196?text=${msg}`, '_blank')
   }
@@ -37,7 +37,7 @@ export function PlanUpgradeModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full p-1 text-sand-200/50 hover:bg-white/10 hover:text-white transition"
+            className="rounded-full p-1 text-sand-200/50 hover:bg-white/10 hover:text-white transition cursor-pointer"
           >
             <X size={16} />
           </button>
@@ -48,7 +48,7 @@ export function PlanUpgradeModal({
             ¡Haz crecer tu negocio sin límites!
           </h3>
           <p className="text-xs text-sand-200/70 leading-relaxed">
-            {currentLimitMsg} Actualiza a <strong>Plan Pro</strong> para desbloquear inventario ampliado, decants y herramientas financieras avanzadas.
+            {currentLimitMsg} Actualiza a <strong>Plan Pro (RD$ 500/mes)</strong> o <strong>Plan Enterprise (RD$ 1,000/mes)</strong> para desbloquear inventario ampliado, decants y herramientas financieras avanzadas.
           </p>
         </div>
 
@@ -57,13 +57,13 @@ export function PlanUpgradeModal({
           <div className="flex items-center justify-between">
             <span className="font-bold text-emerald-300 block">¿Qué obtienes con el Plan Pro?</span>
             <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-mono font-bold text-emerald-300">
-              RD$ 1,950 / mes
+              RD$ 500 / mes
             </span>
           </div>
           <div className="space-y-1.5 text-sand-200/80 pt-1">
             <div className="flex items-center gap-2">
               <Check size={14} className="text-emerald-400 shrink-0" />
-              <span>Hasta 400 productos en catálogo y ventas ilimitadas</span>
+              <span>Hasta 100 productos en catálogo y 2 sucursales</span>
             </div>
             <div className="flex items-center gap-2">
               <Check size={14} className="text-emerald-400 shrink-0" />
@@ -71,11 +71,11 @@ export function PlanUpgradeModal({
             </div>
             <div className="flex items-center gap-2">
               <Check size={14} className="text-emerald-400 shrink-0" />
-              <span>Cierre de Día (Arqueo Z) y Salud de Precios con reglas de margen</span>
+              <span>Caja & Turnos (Apertura y Arqueo Z) y Salud de Precios</span>
             </div>
             <div className="flex items-center gap-2">
               <Check size={14} className="text-emerald-400 shrink-0" />
-              <span>Hasta 2 sucursales activas y cuentas para empleados</span>
+              <span>Hasta 3 usuarios/empleados y roles de permisos</span>
             </div>
           </div>
         </div>
@@ -84,7 +84,7 @@ export function PlanUpgradeModal({
           <button
             type="button"
             onClick={handleWhatsAppUpgrade}
-            className="w-full flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 !text-black font-extrabold py-3.5 text-xs shadow-lift transition active:scale-95 border border-emerald-400"
+            className="w-full flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 !text-black font-extrabold py-3.5 text-xs shadow-lift transition active:scale-95 border border-emerald-400 cursor-pointer"
           >
             <PhoneCall size={15} className="!text-black stroke-[2.5]" />
             <span className="!text-black font-extrabold">Mejorar mi Plan por WhatsApp</span>
@@ -92,7 +92,7 @@ export function PlanUpgradeModal({
           <button
             type="button"
             onClick={onClose}
-            className="w-full sm:w-auto rounded-2xl border border-white/10 px-4 py-3 text-xs font-semibold text-sand-200 hover:bg-white/5 transition"
+            className="w-full sm:w-auto rounded-2xl border border-white/10 px-4 py-3 text-xs font-semibold text-sand-200 hover:bg-white/5 transition cursor-pointer"
           >
             Continuar en Free
           </button>
