@@ -11,6 +11,8 @@ import {
   Eye,
   MessageCircle,
   Loader2,
+  Copy,
+  Check,
 } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Loading, Modal, PageTitle, statusTone, th, td } from '@/components/admin/ui'
@@ -18,6 +20,7 @@ import { errMsg, rows, useLoad } from '@/components/admin/hooks'
 import { fmtDate, money, waLink } from '@/lib/format'
 import { STATUS_LABEL, STATUS_ORDER, type Order, type OrderStatus } from '@/lib/types'
 import { updateOrderStatusAction } from '@/actions/orders'
+import { buildOrderStatusUpdateMessage } from '@/lib/whatsapp'
 
 interface Hist {
   id: number
@@ -75,7 +78,7 @@ const FIVE_STATUS_CONFIG = [
 ]
 
 export default function PedidosPage() {
-  const { supabase, stores, myStores, toast, companyId } = useAdmin()
+  const { supabase, stores, myStores, toast, companyId, company } = useAdmin()
   const [status, setStatus] = useState('')
   const [source, setSource] = useState('')
   const [store, setStore] = useState('')
@@ -84,6 +87,13 @@ export default function PedidosPage() {
   const [fulfill, setFulfill] = useState('')
   const [busy, setBusy] = useState(false)
   const [targetLoadingStatus, setTargetLoadingStatus] = useState<OrderStatus | null>(null)
+  const [notifyModal, setNotifyModal] = useState<{
+    order: Order
+    nextStatus: OrderStatus
+    message: string
+    waUrl: string
+  } | null>(null)
+  const [copied, setCopied] = useState(false)
 
   const data = useLoad(
     () => {
@@ -189,7 +199,41 @@ export default function PedidosPage() {
     toast(`Pedido #${o.order_number} cambiado a: ${STATUS_LABEL[next]}`)
     data.reload()
     hist.reload()
-    setOpen({ ...o, status: next })
+    const updatedOrder: Order = { ...o, status: next }
+    setOpen(updatedOrder)
+
+    // Si el pedido tiene teléfono del cliente, generar y desplegar notificación de WhatsApp
+    const phone = o.customer_phone || o.whatsapp_number
+    if (phone) {
+      const msg = buildOrderStatusUpdateMessage({
+        business: company?.name || 'Infinite Smells',
+        orderNumber: o.order_number,
+        customerName: o.customer_name,
+        status: next,
+        deliveryMethod: o.delivery_method,
+        deliveryAddress: o.address,
+        total: Number(o.total),
+        items: (o.order_items || []).map((i) => ({
+          product_name: i.product_name,
+          quantity: i.quantity,
+        })),
+      })
+      const url = waLink(phone, msg)
+
+      // Intentar abrir WhatsApp automáticamente
+      try {
+        window.open(url, '_blank')
+      } catch (e) {
+        console.warn('Aviso al abrir WhatsApp:', e)
+      }
+
+      setNotifyModal({
+        order: updatedOrder,
+        nextStatus: next,
+        message: msg,
+        waUrl: url,
+      })
+    }
   }
 
   return (
@@ -286,14 +330,36 @@ export default function PedidosPage() {
           footer={
             <div className="flex flex-wrap items-center justify-between w-full gap-2.5">
               {open.customer_phone ? (
-                <a
-                  className="rounded-full border border-white/15 bg-white/5 hover:bg-white/10 text-sand-100 px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 transition"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  href={waLink(open.customer_phone, `Hola ${open.customer_name}, te escribimos de Infinite Smells sobre tu pedido #${open.order_number}.`)}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const msg = buildOrderStatusUpdateMessage({
+                      business: company?.name || 'Infinite Smells',
+                      orderNumber: open.order_number,
+                      customerName: open.customer_name,
+                      status: open.status,
+                      deliveryMethod: open.delivery_method,
+                      deliveryAddress: open.address,
+                      total: Number(open.total),
+                      items: (open.order_items || []).map((i) => ({
+                        product_name: i.product_name,
+                        quantity: i.quantity,
+                      })),
+                    })
+                    const url = waLink(open.customer_phone!, msg)
+                    window.open(url, '_blank')
+                    setNotifyModal({
+                      order: open,
+                      nextStatus: open.status,
+                      message: msg,
+                      waUrl: url,
+                    })
+                  }}
+                  className="rounded-full border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shadow-sm"
                 >
-                  <MessageCircle size={14} className="text-emerald-400" /> <span>WhatsApp al cliente</span>
-                </a>
+                  <MessageCircle size={14} className="text-emerald-400" />
+                  <span>Notificar estado por WhatsApp</span>
+                </button>
               ) : <div />}
 
               <div className="flex flex-wrap items-center gap-2">
@@ -581,6 +647,73 @@ export default function PedidosPage() {
               </ul>
             </div>
           )}
+        </Modal>
+      )}
+
+      {notifyModal && (
+        <Modal
+          title={`Notificar Cliente · Pedido #${notifyModal.order.order_number}`}
+          onClose={() => setNotifyModal(null)}
+          footer={
+            <div className="flex flex-wrap items-center justify-between w-full gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(notifyModal.message)
+                  setCopied(true)
+                  setTimeout(() => setCopied(false), 2000)
+                }}
+                className="rounded-full border border-white/15 bg-white/5 hover:bg-white/10 px-4 py-2 text-xs font-medium text-sand-200 transition inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+                <span>{copied ? '¡Copiado al portapapeles!' : 'Copiar mensaje'}</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setNotifyModal(null)}
+                  className="rounded-full border border-white/10 px-4 py-2 text-xs font-medium text-sand-200/60 hover:text-white transition cursor-pointer"
+                >
+                  Cerrar
+                </button>
+                <a
+                  href={notifyModal.waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-primary btn-sm inline-flex items-center gap-1.5 shadow-lift cursor-pointer"
+                >
+                  <MessageCircle size={15} />
+                  <span>Abrir WhatsApp Web</span>
+                </a>
+              </div>
+            </div>
+          }
+        >
+          <div className="space-y-4">
+            <div className="flex items-center gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-950/30 p-3.5 text-xs text-emerald-200">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-500/20 text-emerald-400">
+                <CheckCircle2 size={20} />
+              </div>
+              <div>
+                <p className="font-semibold text-emerald-300">
+                  Pedido #{notifyModal.order.order_number} actualizado a: {STATUS_LABEL[notifyModal.nextStatus]}
+                </p>
+                <p className="text-sand-200/70 mt-0.5">
+                  Notificación lista para <strong>{notifyModal.order.customer_name}</strong> ({notifyModal.order.customer_phone}).
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[11px] font-bold uppercase tracking-wider text-sand-200/60 block mb-2">
+                Mensaje de WhatsApp para el cliente:
+              </label>
+              <div className="rounded-2xl border border-white/10 bg-black/50 p-4 text-xs font-mono text-sand-100 whitespace-pre-wrap leading-relaxed shadow-inner max-h-60 overflow-y-auto">
+                {notifyModal.message}
+              </div>
+            </div>
+          </div>
         </Modal>
       )}
     </>
