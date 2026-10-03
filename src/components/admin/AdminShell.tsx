@@ -282,6 +282,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const isSuperAdmin = Boolean(profile?.is_super_admin || email === 'admin@infinitesmells.com')
   const isOwner = Boolean(isAdmin || isSuperAdmin)
 
+  // Logo dinámico y aislado de la empresa activa
+  const activeCompanyLogo =
+    company?.logo_url || ((company?.settings as Record<string, any>)?.logo_url as string | undefined) || ''
+
   const myStores = useMemo(
     () => stores.filter((s) => s.active && (isManager || myIds.includes(s.id))),
     [stores, myIds, isManager],
@@ -583,15 +587,26 @@ export function AdminShell({ children }: { children: ReactNode }) {
           } p-5 backdrop-blur-2xl lg:flex`}
         >
           <div className="flex flex-col overflow-hidden">
-            {/* Branding Infinite Platform */}
+            {/* Branding Negocio Activo / Infinite Platform */}
             <div className="mb-6 flex items-center gap-3 px-2 text-sand-50">
-              <LogoMark className="h-7 w-7 text-sand-200" />
-              <div>
-                <span className="font-display text-lg font-semibold tracking-wider block text-sand-50">
-                  Infinite Platform
+              {activeCompanyLogo ? (
+                <img
+                  src={activeCompanyLogo}
+                  alt={company?.name || 'Logo'}
+                  className="h-9 w-9 rounded-2xl object-contain border border-emerald-400/40 bg-white shadow-md shrink-0 p-0.5"
+                  onError={(e) => {
+                    ;(e.target as HTMLElement).style.display = 'none'
+                  }}
+                />
+              ) : (
+                <LogoMark className="h-7 w-7 text-sand-200" />
+              )}
+              <div className="min-w-0 flex-1">
+                <span className="font-display text-base font-semibold tracking-wider block text-sand-50 truncate" title={company?.name || 'Infinite Platform'}>
+                  {company?.name || 'Infinite Platform'}
                 </span>
-                <span className="text-[10px] uppercase tracking-[0.25em] text-sand-200/40 block">
-                  Enterprise Suite
+                <span className="text-[10px] uppercase tracking-[0.2em] text-sand-200/50 block truncate">
+                  {company ? 'Panel de Control' : 'Enterprise Suite'}
                 </span>
               </div>
             </div>
@@ -609,8 +624,16 @@ export function AdminShell({ children }: { children: ReactNode }) {
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-2 px-1 text-xs font-semibold text-sand-100">
-                  <Building2 size={14} className="text-emerald-400 shrink-0" />
+                <div className="flex items-center gap-2.5 px-1 text-xs font-semibold text-sand-100">
+                  {activeCompanyLogo ? (
+                    <img
+                      src={activeCompanyLogo}
+                      alt={company?.name || 'Logo'}
+                      className="h-5 w-5 rounded-md object-contain border border-emerald-400/40 bg-white shadow-sm shrink-0 p-0.5"
+                    />
+                  ) : (
+                    <Building2 size={14} className="text-emerald-400 shrink-0" />
+                  )}
                   <span className="truncate flex-1">{company?.name || 'Infinite Smells'}</span>
                 </div>
                 {companies.length > 1 && (
@@ -679,6 +702,24 @@ export function AdminShell({ children }: { children: ReactNode }) {
               <Menu size={18} />
             </button>
 
+            {/* Empresa Activa con Logo en Header */}
+            {company && (
+              <div className="hidden sm:flex items-center gap-2.5 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1.5 backdrop-blur-xl text-xs">
+                {activeCompanyLogo ? (
+                  <img
+                    src={activeCompanyLogo}
+                    alt={company.name}
+                    className="h-5 w-5 rounded-md object-contain border border-emerald-400/40 bg-white shadow-sm shrink-0 p-0.5"
+                  />
+                ) : (
+                  <Building2 size={13} className="text-emerald-400" />
+                )}
+                <span className="font-semibold text-sand-100 max-w-[200px] truncate">
+                  {company.name}
+                </span>
+              </div>
+            )}
+
             {/* Selector de Sucursal y Empresa */}
             <div className="ml-auto flex items-center gap-3">
               <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1.5 backdrop-blur-xl text-xs">
@@ -720,15 +761,25 @@ export function AdminShell({ children }: { children: ReactNode }) {
           <div className="absolute inset-y-0 left-0 flex w-72 animate-fade-in flex-col justify-between border-r border-white/10 bg-[#07130b]/95 p-5 backdrop-blur-2xl">
             <div className="flex flex-col overflow-hidden">
               <div className="mb-6 flex items-center justify-between text-sand-50">
-                <div className="flex items-center gap-2.5">
-                  <LogoMark className="h-6 w-6 text-sand-200" />
-                  <span className="font-display text-base font-semibold tracking-wider">Infinite Platform</span>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {activeCompanyLogo ? (
+                    <img
+                      src={activeCompanyLogo}
+                      alt={company?.name || 'Logo'}
+                      className="h-7 w-7 rounded-xl object-contain border border-emerald-400/40 bg-white shadow-sm shrink-0 p-0.5"
+                    />
+                  ) : (
+                    <LogoMark className="h-6 w-6 text-sand-200" />
+                  )}
+                  <span className="font-display text-base font-semibold tracking-wider truncate max-w-[150px]">
+                    {company?.name || 'Infinite Platform'}
+                  </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setNavOpen(false)}
                   aria-label="Cerrar"
-                  className="grid h-8 w-8 place-items-center rounded-full text-sand-200/60 hover:bg-white/10"
+                  className="grid h-8 w-8 place-items-center rounded-full text-sand-200/60 hover:bg-white/10 shrink-0"
                 >
                   <X size={16} />
                 </button>
@@ -748,7 +799,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
                     )}
                   </div>
                   <div className="flex items-center gap-2 px-1 text-xs font-semibold text-sand-100">
-                    <Building2 size={13} className="text-emerald-400 shrink-0" />
+                    {activeCompanyLogo ? (
+                      <img
+                        src={activeCompanyLogo}
+                        alt={company?.name || 'Logo'}
+                        className="h-5 w-5 rounded-md object-contain border border-emerald-400/40 bg-white shadow-sm shrink-0 p-0.5"
+                      />
+                    ) : (
+                      <Building2 size={13} className="text-emerald-400 shrink-0" />
+                    )}
                     <span className="truncate flex-1">{company?.name || 'Infinite Smells'}</span>
                   </div>
                   {companies.length > 1 && (

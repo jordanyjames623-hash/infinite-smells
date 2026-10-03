@@ -6,6 +6,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Menu, Search, ShoppingBag, X } from 'lucide-react'
 import { Logo } from './Logo'
 import { useCart } from './CartProvider'
+import { getTenantBrandingAction, type TenantBranding } from '@/actions/settings'
 
 export function Header() {
   const pathname = usePathname()
@@ -24,6 +25,7 @@ export function Header() {
   const currentTenantSlug = tenantFromPath || (tenantFromQuery && tenantFromQuery !== 'infinite-smells' ? tenantFromQuery : null)
 
   const [activeTenant, setActiveTenant] = useState<string | null>(currentTenantSlug)
+  const [branding, setBranding] = useState<TenantBranding | null>(null)
 
   useEffect(() => {
     if (currentTenantSlug) {
@@ -40,6 +42,20 @@ export function Header() {
       setActiveTenant(null)
     }
   }, [currentTenantSlug, pathname])
+
+  // Cargar el branding (logo y nombre) específico del negocio activo (o matriz)
+  useEffect(() => {
+    let cancel = false
+    ;(async () => {
+      const res = await getTenantBrandingAction(activeTenant || undefined)
+      if (!cancel && res.success && res.data) {
+        setBranding(res.data)
+      }
+    })()
+    return () => {
+      cancel = true
+    }
+  }, [activeTenant])
 
   useEffect(() => {
     setOpen(false)
@@ -106,15 +122,26 @@ export function Header() {
           <Link href={homeHref} aria-label="Inicio" className="transition hover:opacity-80">
             {activeTenant ? (
               <div className="flex items-center gap-2.5">
-                <span className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-tr from-emerald-600 to-army-800 text-white font-extrabold text-xs shadow-sm ring-1 ring-emerald-400/40">
-                  {activeTenant.slice(0, 2).toUpperCase()}
-                </span>
-                <span className="font-display text-sm sm:text-base font-bold tracking-wider capitalize text-inherit">
-                  {activeTenant.replace(/-/g, ' ')}
+                {branding?.logoUrl ? (
+                  <img
+                    src={branding.logoUrl}
+                    alt={branding.name || activeTenant}
+                    className="h-8 w-8 sm:h-9 sm:w-9 rounded-full object-contain border border-emerald-400/40 shadow-sm bg-white shrink-0 p-0.5"
+                    onError={(e) => {
+                      ;(e.target as HTMLElement).style.display = 'none'
+                    }}
+                  />
+                ) : (
+                  <span className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-tr from-emerald-600 to-army-800 text-white font-extrabold text-xs shadow-sm ring-1 ring-emerald-400/40">
+                    {activeTenant.slice(0, 2).toUpperCase()}
+                  </span>
+                )}
+                <span className="font-display text-sm sm:text-base font-bold tracking-wider capitalize text-inherit truncate max-w-[160px] sm:max-w-xs">
+                  {branding?.name || activeTenant.replace(/-/g, ' ')}
                 </span>
               </div>
             ) : (
-              <Logo light={dark} />
+              <Logo light={dark} logoUrl={branding?.logoUrl} name={branding?.name} />
             )}
           </Link>
 
@@ -195,16 +222,24 @@ export function Header() {
           <div className="flex items-center justify-between px-6 pt-6">
             <Link href={homeHref} onClick={() => setOpen(false)}>
               {activeTenant ? (
-                <div className="flex items-center gap-2.5">
-                  <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-tr from-emerald-600 to-army-800 text-white font-extrabold text-sm shadow-sm">
-                    {activeTenant.slice(0, 2).toUpperCase()}
-                  </span>
-                  <span className="font-display text-2xl font-bold text-sand-50 capitalize">
-                    {activeTenant.replace(/-/g, ' ')}
+                <div className="flex items-center gap-3">
+                  {branding?.logoUrl ? (
+                    <img
+                      src={branding.logoUrl}
+                      alt={branding.name || activeTenant}
+                      className="h-10 w-10 rounded-2xl object-contain border border-white/20 shadow-sm bg-white shrink-0 p-0.5"
+                    />
+                  ) : (
+                    <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-tr from-emerald-600 to-army-800 text-white font-extrabold text-sm shadow-sm">
+                      {activeTenant.slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="font-display text-2xl font-bold text-sand-50 capitalize truncate max-w-[200px]">
+                    {branding?.name || activeTenant.replace(/-/g, ' ')}
                   </span>
                 </div>
               ) : (
-                <Logo light />
+                <Logo light logoUrl={branding?.logoUrl} name={branding?.name} />
               )}
             </Link>
             <button

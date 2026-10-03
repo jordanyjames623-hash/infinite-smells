@@ -24,17 +24,28 @@ export default async function CatalogPage({
 
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-32 sm:pt-36">
-      <div className="mb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-black/5 pb-6">
-        <div>
-          <p className="eyebrow">{settings.slogan || (company ? company.name : 'Colección Exclusiva')}</p>
-          <h1 className="mt-2 font-display text-4xl font-semibold text-army-950 sm:text-5xl">
-            {company ? company.name : 'Catálogo'}
-          </h1>
-          <p className="mt-1 text-sm text-black/60">
-            {company
-              ? `Catálogo oficial de ${company.name}. Pide directamente por WhatsApp.`
-              : 'Explora nuestra colección exclusiva de fragancias 100% originales.'}
-          </p>
+      <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-6 border-b border-black/5 pb-6">
+        <div className="flex items-center gap-4 sm:gap-6">
+          {settings.logoUrl ? (
+            <div className="relative h-20 w-20 sm:h-24 sm:w-24 shrink-0 overflow-hidden rounded-3xl border-2 border-army-800/15 bg-white shadow-md p-1">
+              <img
+                src={settings.logoUrl}
+                alt={company ? company.name : settings.name}
+                className="h-full w-full object-contain rounded-2xl"
+              />
+            </div>
+          ) : null}
+          <div>
+            <p className="eyebrow">{settings.slogan || (company ? company.name : 'Colección Exclusiva')}</p>
+            <h1 className="mt-1 font-display text-4xl font-semibold text-army-950 sm:text-5xl">
+              {company ? company.name : 'Catálogo'}
+            </h1>
+            <p className="mt-1 text-sm text-black/60">
+              {company
+                ? `Catálogo oficial de ${company.name}. Pide directamente por WhatsApp.`
+                : 'Explora nuestra colección exclusiva de fragancias 100% originales.'}
+            </p>
+          </div>
         </div>
       </div>
 

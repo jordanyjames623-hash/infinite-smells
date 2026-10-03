@@ -528,3 +528,32 @@ export async function resetSalesAndHistoryAction(adminKey: string) {
     return { success: false, error: err?.message || 'Error al eliminar historial' }
   }
 }
+
+export interface TenantBranding {
+  name: string
+  logoUrl?: string | null
+  slogan?: string | null
+}
+
+/**
+ * Obtiene el branding (nombre, logo y eslogan) de una empresa específica o de la empresa principal.
+ * Se utiliza para renderizar de forma aislada y dinámica el logo de cada tienda en el catálogo y navbar.
+ */
+export async function getTenantBrandingAction(
+  slugOrId?: string
+): Promise<{ success: boolean; data?: TenantBranding; error?: string }> {
+  try {
+    const { getPublicSettings } = await import('@/lib/data')
+    const settings = await getPublicSettings(slugOrId)
+    return {
+      success: true,
+      data: {
+        name: settings.name,
+        logoUrl: settings.logoUrl || null,
+        slogan: settings.slogan || null,
+      },
+    }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Error al obtener branding' }
+  }
+}

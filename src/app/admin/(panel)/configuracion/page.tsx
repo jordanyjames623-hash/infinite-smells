@@ -188,18 +188,16 @@ export default function ConfiguracionPage() {
       setCompCurrency(company.currency || 'DOP')
 
       const compSett = (company.settings as Record<string, any>) || {}
-      if (compSett.business_name) setStoreName(compSett.business_name)
-      if (compSett.logo_url || company.logo_url) setStoreLogoUrl(compSett.logo_url || company.logo_url || '')
-      if (compSett.catalog_slogan) setStoreSlogan(compSett.catalog_slogan)
-      if (compSett.whatsapp_number) setStoreWa(compSett.whatsapp_number)
-      if (compSett.instagram_url) setStoreInstagram(compSett.instagram_url)
-      if (compSett.tiktok_url) setStoreTiktok(compSett.tiktok_url)
-      if (compSett.facebook_url) setStoreFacebook(compSett.facebook_url)
-      if (compSett.shipping_fee_delivery !== undefined) setFeeDelivery(String(compSett.shipping_fee_delivery))
-      if (compSett.shipping_fee_other_city !== undefined) setFeeOtherCity(String(compSett.shipping_fee_other_city))
-      if (Array.isArray(compSett.bank_accounts)) {
-        setBankAccounts(compSett.bank_accounts)
-      }
+      setStoreName(compSett.business_name || company.name || '')
+      setStoreLogoUrl(compSett.logo_url || company.logo_url || '')
+      setStoreSlogan(compSett.catalog_slogan || '')
+      setStoreWa(compSett.whatsapp_number || company.phone || '')
+      setStoreInstagram(compSett.instagram_url || '')
+      setStoreTiktok(compSett.tiktok_url || '')
+      setStoreFacebook(compSett.facebook_url || '')
+      setFeeDelivery(compSett.shipping_fee_delivery !== undefined ? String(compSett.shipping_fee_delivery) : '150')
+      setFeeOtherCity(compSett.shipping_fee_other_city !== undefined ? String(compSett.shipping_fee_other_city) : '300')
+      setBankAccounts(Array.isArray(compSett.bank_accounts) ? compSett.bank_accounts : [])
     }
   }, [profile, company])
 
@@ -354,7 +352,8 @@ export default function ConfiguracionPage() {
         // Intentar guardar en Supabase Storage
         try {
           const ext = file.name.split('.').pop() || 'png'
-          const fileName = `logo-${Date.now()}.${ext}`
+          const targetCompId = company?.id || companyId || 'default'
+          const fileName = `logo-${targetCompId}-${Date.now()}.${ext}`
           const { data: upData, error: upErr } = await supabase.storage
             .from('product-images')
             .upload(`branding/${fileName}`, file, { upsert: true, contentType: file.type })
@@ -443,6 +442,7 @@ export default function ConfiguracionPage() {
     setSavingShipping(true)
     try {
       const res = await saveSettingsAction({
+        companyId: company?.id || companyId,
         businessName: storeName.trim() || 'Infinite Smells',
         logoUrl: storeLogoUrl.trim() || undefined,
         slogan: storeSlogan.trim() || undefined,
@@ -1006,8 +1006,8 @@ export default function ConfiguracionPage() {
                       <div className="relative flex h-24 w-24 shrink-0 items-center justify-center rounded-full border-2 border-emerald-500/40 bg-white dark:bg-black/60 shadow-md overflow-hidden group">
                         <img
                           src={storeLogoUrl.trim() || '/logo.png'}
-                          alt="Logo Infinite Smells"
-                          className="h-full w-full object-cover"
+                          alt={storeName || company?.name || 'Logo'}
+                          className="h-full w-full object-contain p-1"
                           onError={(e) => {
                             ;(e.target as HTMLImageElement).src = '/logo.png'
                           }}
