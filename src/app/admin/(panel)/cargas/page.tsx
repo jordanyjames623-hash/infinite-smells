@@ -19,9 +19,19 @@ import {
   Trash2,
   AlertTriangle,
   RotateCcw,
+  Loader2,
 } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
+import { useLoad } from '@/components/admin/hooks'
 import { money } from '@/lib/format'
+import {
+  listShipmentsAction,
+  createShipmentAction,
+  updateShipmentStatusAction,
+  deleteShipmentAction,
+  migrateLegacyLocalStorageShipmentsAction,
+  type ServerShipment,
+} from '@/actions/shipments'
 
 interface Shipment {
   id: string
@@ -37,86 +47,61 @@ interface Shipment {
   estimatedArrival: string
 }
 
-const INITIAL_SHIPMENTS: Shipment[] = [
-  {
-    id: 'shp-1',
-    tracking: 'EPS-9923841',
-    courier: 'EPS Courier / Aéreo',
-    origin: 'Miami, USA',
-    supplier: 'FragranceX International',
-    weightLbs: 32,
-    freightCostUsd: 145,
-    customsTaxDop: 6500,
-    unitsCount: 28,
-    status: 'in_transit',
-    estimatedArrival: '2026-10-02',
-  },
-  {
-    id: 'shp-2',
-    tracking: 'BM-8831024',
-    courier: 'BM Cargo / Marítimo',
-    origin: 'Panamá (Zona Libre)',
-    supplier: 'Al Haramain & Lattafa Direct',
-    weightLbs: 110,
-    freightCostUsd: 310,
-    customsTaxDop: 18400,
-    unitsCount: 95,
-    status: 'received',
-    estimatedArrival: '2026-09-24',
-  },
-]
-
 export default function CargasPage() {
   const { toast, companyId, isOwner, isAdmin, isManager, can } = useAdmin()
   const canDelete = isOwner || isAdmin || isManager || can('shipments', 'delete')
 
-  const storageKey = `infinite_smells_shipments_${companyId || 'default'}`
-
-  // Carga inicial persistente desde localStorage
-  const [shipments, setShipments] = useState<Shipment[]>(() => {
-    if (typeof window === 'undefined') return INITIAL_SHIPMENTS
-    try {
-      const saved = localStorage.getItem(`infinite_smells_shipments_${companyId || 'default'}`)
-      if (saved) {
-        const parsed = JSON.parse(saved)
-        if (Array.isArray(parsed)) return parsed
-      }
-    } catch (e) {
-      console.error('Error al cargar cargas desde localStorage:', e)
-    }
-    return INITIAL_SHIPMENTS
-  })
-
-  // Sincronizar si cambia de empresa activa
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    try {
-      const saved = localStorage.getItem(storageKey)
-      if (saved) {
-        const parsed = JSON.parse(saved)
-        if (Array.isArray(parsed)) {
-          setShipments(parsed)
-          return
+  // Carga de datos directamente desde Supabase vía Server Action (Aislamiento de Tenant en DB)
+  const data = useLoad(async () => {
+    // 1. Verificar si existen datos legados en localStorage para migrarlos a Supabase
+    if (typeof window !== 'undefined') {
+      try {
+        const legacyKey = `infinite_smells_shipments_${companyId || 'default'}`
+        const legacyRaw = localStorage.getItem(legacyKey)
+        if (legacyRaw) {
+          const parsed = JSON.parse(legacyRaw)
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            await migrateLegacyLocalStorageShipmentsAction(parsed, companyId)
+          }
+          // Limpiar residuo empresarial de localStorage una vez migrado
+          localStorage.removeItem(legacyKey)
+          localStorage.removeItem('infinite_smells_shipments_default')
         }
+      } catch (e) {
+        console.warn('Aviso al revisar cargas legadas:', e)
       }
-      setShipments(INITIAL_SHIPMENTS)
-    } catch (e) {
-      console.error(e)
     }
-  }, [storageKey])
 
-  const persistShipments = (newShipments: Shipment[]) => {
-    setShipments(newShipments)
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(newShipments))
-    } catch (e) {
-      console.error('Error al guardar cargas en localStorage:', e)
+    // 2. Consultar fuente de verdad en Supabase
+    const res = await listShipmentsAction(companyId)
+    if (!res.success) {
+      toast(res.error || 'Error al cargar cargas desde Supabase', 'err')
+      return []
     }
-  }
+
+    const list: Shipment[] = (res.shipments || []).map((s) => ({
+      id: s.id,
+      tracking: s.tracking,
+      courier: s.courier,
+      origin: s.origin,
+      supplier: s.supplier,
+      weightLbs: s.weight_lbs,
+      freightCostUsd: s.freight_cost_usd,
+      customsTaxDop: s.customs_tax_dop,
+      unitsCount: s.units_count,
+      status: s.status,
+      estimatedArrival: s.estimated_arrival,
+    }))
+
+    return list
+  }, [companyId])
+
+  const shipments = data.data ?? []
 
   // Modales
   const [showModal, setShowModal] = useState(false)
   const [shipmentToDelete, setShipmentToDelete] = useState<Shipment | null>(null)
+  const [busyAction, setBusyAction] = useState(false)
 
   // Formulario nueva carga
   const [tracking, setTracking] = useState('')
@@ -139,7 +124,7 @@ export default function CargasPage() {
   const totalImportExpenseDop = freightDop + customsTaxDop
   const costPerUnitDop = unitsCount > 0 ? totalImportExpenseDop / unitsCount : 0
 
-  // Métricas dinámicas calculadas de todas las cargas registradas
+  // Métricas dinámicas calculadas de todas las cargas registradas en Supabase
   const inTransitCount = shipments.filter((s) => s.status === 'in_transit').length
   const inTransitUnits = shipments.reduce(
     (acc, s) => acc + (s.status === 'in_transit' ? s.unitsCount : 0),
@@ -156,61 +141,85 @@ export default function CargasPage() {
     return Math.round(totalExpense / totalUnits)
   }, [shipments])
 
-  const handleCreateShipment = (e: React.FormEvent) => {
+  // Crear carga en Supabase
+  const handleCreateShipment = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!tracking.trim() || !supplier.trim()) {
       return toast('Ingresa el número de guía y el suplidor', 'err')
     }
 
-    const newShipment: Shipment = {
-      id: `shp-${Date.now()}`,
-      tracking: tracking.trim(),
-      courier,
-      origin: courier.includes('Miami') || courier.includes('Aéreo') ? 'Miami, USA' : 'Panamá',
-      supplier: supplier.trim(),
-      weightLbs: Number(weightLbs) || 1,
-      freightCostUsd: Number(freightCostUsd) || 0,
-      customsTaxDop: Number(customsTaxDop) || 0,
-      unitsCount: Number(unitsCount) || 1,
-      status,
-      estimatedArrival: estimatedArrival || new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0],
-    }
+    setBusyAction(true)
+    try {
+      const res = await createShipmentAction({
+        companyId,
+        tracking: tracking.trim(),
+        courier,
+        origin: courier.includes('Miami') || courier.includes('Aéreo') ? 'Miami, USA' : 'Panamá',
+        supplier: supplier.trim(),
+        weightLbs: Number(weightLbs) || 1,
+        freightCostUsd: Number(freightCostUsd) || 0,
+        customsTaxDop: Number(customsTaxDop) || 0,
+        unitsCount: Number(unitsCount) || 1,
+        status,
+        estimatedArrival: estimatedArrival || new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0],
+      })
 
-    persistShipments([newShipment, ...shipments])
-    toast(`Carga ${newShipment.tracking} registrada con éxito.`)
-    setShowModal(false)
-    setTracking('')
-    setSupplier('')
-    setWeightLbs(20)
-    setFreightCostUsd(90)
-    setCustomsTaxDop(3500)
-    setUnitsCount(20)
-    setStatus('in_transit')
-  }
-
-  const handleDeleteShipment = (id: string) => {
-    const target = shipments.find((s) => s.id === id)
-    const updated = shipments.filter((s) => s.id !== id)
-    persistShipments(updated)
-    setShipmentToDelete(null)
-    toast(`Carga ${target?.tracking || ''} eliminada correctamente.`)
-  }
-
-  const handleToggleStatus = (id: string) => {
-    const updated = shipments.map((s) => {
-      if (s.id === id) {
-        const nextStatus = s.status === 'in_transit' ? 'received' : 'in_transit'
-        return { ...s, status: nextStatus as 'in_transit' | 'received' }
+      if (!res.success) {
+        toast(res.error || 'No se pudo guardar la carga', 'err')
+        return
       }
-      return s
-    })
-    persistShipments(updated)
-    toast('Estado de carga actualizado')
+
+      toast(`Carga ${tracking.trim()} registrada exitosamente en Supabase.`)
+      setShowModal(false)
+      setTracking('')
+      setSupplier('')
+      setWeightLbs(20)
+      setFreightCostUsd(90)
+      setCustomsTaxDop(3500)
+      setUnitsCount(20)
+      setStatus('in_transit')
+      data.reload()
+    } catch (err: any) {
+      toast(err.message || 'Error al registrar carga', 'err')
+    } finally {
+      setBusyAction(false)
+    }
   }
 
-  const handleRestoreDefaults = () => {
-    persistShipments(INITIAL_SHIPMENTS)
-    toast('Cargas de ejemplo restauradas')
+  // Eliminar carga en Supabase
+  const handleDeleteShipment = async (id: string) => {
+    const target = shipments.find((s) => s.id === id)
+    setBusyAction(true)
+    try {
+      const res = await deleteShipmentAction(id, companyId)
+      if (!res.success) {
+        toast(res.error || 'Error al eliminar carga', 'err')
+        return
+      }
+      toast(`Carga ${target?.tracking || ''} eliminada correctamente.`)
+      setShipmentToDelete(null)
+      data.reload()
+    } catch (err: any) {
+      toast(err.message || 'Error al eliminar', 'err')
+    } finally {
+      setBusyAction(false)
+    }
+  }
+
+  // Cambiar estado en Supabase
+  const handleToggleStatus = async (s: Shipment) => {
+    const nextStatus = s.status === 'in_transit' ? 'received' : 'in_transit'
+    try {
+      const res = await updateShipmentStatusAction(s.id, nextStatus as any, companyId)
+      if (!res.success) {
+        toast(res.error || 'Error al cambiar estado', 'err')
+        return
+      }
+      toast(`Estado de carga actualizado a ${nextStatus === 'received' ? 'Recibido' : 'En tránsito'}`)
+      data.reload()
+    } catch (err: any) {
+      toast(err.message || 'Error al cambiar estado', 'err')
+    }
   }
 
   return (
@@ -225,7 +234,7 @@ export default function CargasPage() {
             Cargas & Contenedores
           </h1>
           <p className="text-xs sm:text-sm text-sand-200/60 mt-1">
-            Seguimiento de compras internacionales, fletes por libra y prorrateo de costo de importación por frasco.
+            Seguimiento de compras internacionales y costos de importación guardados de forma segura en Supabase.
           </p>
         </div>
 
@@ -286,7 +295,12 @@ export default function CargasPage() {
           )}
         </div>
 
-        {shipments.length === 0 ? (
+        {data.loading && !data.data ? (
+          <div className="flex items-center justify-center py-16 text-sand-200/50 gap-2 text-xs">
+            <Loader2 size={16} className="animate-spin text-emerald-400" />
+            <span>Cargando datos de importación desde Supabase…</span>
+          </div>
+        ) : shipments.length === 0 ? (
           <div className="rounded-3xl border border-white/10 bg-white/[0.02] p-12 text-center text-sand-200/60 backdrop-blur-xl space-y-4">
             <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-white/[0.04] border border-white/10 text-sand-200/40">
               <Package size={32} />
@@ -294,7 +308,7 @@ export default function CargasPage() {
             <div>
               <p className="font-display text-lg font-bold text-sand-50">No hay cargas ni envíos registrados</p>
               <p className="mt-1 text-xs text-sand-200/60 max-w-sm mx-auto">
-                Has eliminado todas las cargas o aún no has registrado importaciones activas.
+                No tienes importaciones activas registradas en esta empresa.
               </p>
             </div>
             <div className="flex items-center justify-center gap-3 pt-2">
@@ -304,13 +318,6 @@ export default function CargasPage() {
                 className="rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-2 text-xs shadow-lift transition active:scale-95 cursor-pointer flex items-center gap-1.5"
               >
                 <Plus size={14} /> Registrar Nueva Carga
-              </button>
-              <button
-                type="button"
-                onClick={handleRestoreDefaults}
-                className="rounded-2xl border border-white/10 bg-white/[0.04] hover:bg-white/10 text-sand-200 px-4 py-2 text-xs font-semibold transition cursor-pointer flex items-center gap-1.5"
-              >
-                <RotateCcw size={13} /> Restaurar Ejemplos
               </button>
             </div>
           </div>
@@ -337,7 +344,7 @@ export default function CargasPage() {
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => handleToggleStatus(s.id)}
+                        onClick={() => handleToggleStatus(s)}
                         title="Clic para alternar estado (En tránsito / Recibido)"
                         className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold cursor-pointer transition hover:opacity-85 active:scale-95 ${
                           s.status === 'received'
@@ -542,15 +549,18 @@ export default function CargasPage() {
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}
-                  className="w-1/2 rounded-xl py-2.5 text-xs font-semibold text-sand-200 hover:bg-white/10 cursor-pointer"
+                  disabled={busyAction}
+                  className="w-1/2 rounded-xl py-2.5 text-xs font-semibold text-sand-200 hover:bg-white/10 cursor-pointer disabled:opacity-50"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="w-1/2 rounded-xl bg-emerald-600 hover:bg-emerald-500 py-2.5 text-xs font-bold text-white shadow active:scale-95 cursor-pointer"
+                  disabled={busyAction}
+                  className="w-1/2 rounded-xl bg-emerald-600 hover:bg-emerald-500 py-2.5 text-xs font-bold text-white shadow active:scale-95 cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
                 >
-                  Guardar Carga
+                  {busyAction ? <Loader2 size={14} className="animate-spin" /> : null}
+                  <span>{busyAction ? 'Guardando en Supabase…' : 'Guardar Carga'}</span>
                 </button>
               </div>
             </form>
@@ -575,7 +585,7 @@ export default function CargasPage() {
             <p className="text-xs text-sand-200/80 leading-relaxed">
               ¿Estás seguro de que deseas eliminar la carga{' '}
               <strong className="text-sand-50 font-mono font-bold">#{shipmentToDelete.tracking}</strong>{' '}
-              ({shipmentToDelete.courier})? Esta acción removerá el registro de forma permanente y actualizará los costos prorrateados.
+              ({shipmentToDelete.courier})? Esta acción removerá el registro de forma permanente en Supabase.
             </p>
 
             <div className="rounded-2xl bg-black/30 border border-white/5 p-3.5 text-xs space-y-1.5">
@@ -601,17 +611,19 @@ export default function CargasPage() {
               <button
                 type="button"
                 onClick={() => setShipmentToDelete(null)}
-                className="w-1/2 rounded-xl py-2.5 text-xs font-semibold text-sand-200 hover:bg-white/10 transition cursor-pointer"
+                disabled={busyAction}
+                className="w-1/2 rounded-xl py-2.5 text-xs font-semibold text-sand-200 hover:bg-white/10 transition cursor-pointer disabled:opacity-50"
               >
                 Cancelar
               </button>
               <button
                 type="button"
+                disabled={busyAction}
                 onClick={() => handleDeleteShipment(shipmentToDelete.id)}
-                className="w-1/2 rounded-xl bg-rose-600 hover:bg-rose-500 py-2.5 text-xs font-bold text-white shadow-lift transition active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-1/2 rounded-xl bg-rose-600 hover:bg-rose-500 py-2.5 text-xs font-bold text-white shadow-lift transition active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
-                <Trash2 size={14} />
-                <span>Sí, eliminar</span>
+                {busyAction ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                <span>{busyAction ? 'Eliminando…' : 'Sí, eliminar'}</span>
               </button>
             </div>
           </div>

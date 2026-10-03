@@ -1,11 +1,11 @@
 'use server'
 
 import { getAdminClient } from '@/lib/supabase/admin'
-import { createSupabaseServer } from '@/lib/supabase/server'
+import { verifyServerTenantAccess } from '@/lib/serverAuth'
 import { checkCompanyPlanLimit } from './saas'
 
 export interface CreateProductInput {
-  companyId: string
+  companyId?: string | null
   name: string
   brand?: string | null
   sku: string
@@ -20,41 +20,27 @@ export interface CreateProductInput {
 
 export async function createProductAction(input: CreateProductInput) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado: Debes iniciar sesión' }
+    // 1. Validación estricta de autenticación y autorización de tenant (prevención BOLA/IDOR)
+    const auth = await verifyServerTenantAccess(input.companyId)
+    if (!auth.authorized || !auth.effectiveCompanyId) {
+      return { success: false, error: auth.error || 'No autorizado para operar en esta empresa' }
     }
 
     const admin = getAdminClient()
 
-    // 1. Verificar perfil
-    const { data: profile } = await admin
-      .from('profiles')
-      .select('id, role, active, is_super_admin')
-      .eq('id', user.id)
-      .maybeSingle()
-
-    if (!profile || !profile.active) {
-      return { success: false, error: 'Acceso denegado' }
-    }
-
-    // 2. Validar límite de productos según plan
-    if (!profile.is_super_admin) {
-      const limitCheck = await checkCompanyPlanLimit(input.companyId, 'products', 1)
+    // 2. Validar límite de productos según plan del tenant
+    if (!auth.isSuperAdmin) {
+      const limitCheck = await checkCompanyPlanLimit(auth.effectiveCompanyId, 'products', 1)
       if (!limitCheck.allowed) {
         return { success: false, error: limitCheck.error }
       }
     }
 
-    // 3. Insertar producto
+    // 3. Insertar producto vinculado al tenant verificado por el servidor
     const { data: prod, error: insErr } = await admin
       .from('products')
       .insert({
-        company_id: input.companyId,
+        company_id: auth.effectiveCompanyId,
         name: input.name.trim(),
         brand: input.brand?.trim() || null,
         sku: input.sku.trim(),

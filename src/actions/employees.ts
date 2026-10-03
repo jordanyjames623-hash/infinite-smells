@@ -3,6 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { checkCompanyPlanLimit } from './saas'
+import { verifyServerTenantAccess } from '@/lib/serverAuth'
 
 export interface CreateEmployeeInput {
   companyId: string
@@ -731,5 +732,72 @@ export async function initializeAllCompanyCodesAction() {
     return { success: true, assignedCodes }
   } catch (err: any) {
     return { success: false, error: err.message }
+  }
+}
+
+/**
+ * Obtener tasas de comisión guardadas en Supabase DB
+ */
+export async function getCompanyCommissionRatesAction(requestedCompanyId?: string | null) {
+  try {
+    const auth = await verifyServerTenantAccess(requestedCompanyId)
+    if (!auth.authorized || !auth.effectiveCompanyId) {
+      return { success: false, rates: {} }
+    }
+
+    const admin = getAdminClient()
+    const { data: comp } = await admin
+      .from('companies')
+      .select('settings')
+      .eq('id', auth.effectiveCompanyId)
+      .maybeSingle()
+
+    const settings = (comp?.settings as any) || {}
+    const rates: Record<string, number> = settings.commission_rates || {}
+
+    return { success: true, rates }
+  } catch (err: any) {
+    return { success: false, rates: {} }
+  }
+}
+
+/**
+ * Guardar tasas de comisión personalizadas en Supabase DB (nunca en localStorage)
+ */
+export async function saveCompanyCommissionRatesAction(
+  rates: Record<string, number>,
+  requestedCompanyId?: string | null
+) {
+  try {
+    const auth = await verifyServerTenantAccess(requestedCompanyId)
+    if (!auth.authorized || !auth.effectiveCompanyId) {
+      return { success: false, error: auth.error || 'No autorizado' }
+    }
+
+    const admin = getAdminClient()
+    const { data: comp } = await admin
+      .from('companies')
+      .select('settings')
+      .eq('id', auth.effectiveCompanyId)
+      .maybeSingle()
+
+    const prevSettings = (comp?.settings as any) || {}
+    const { error: updErr } = await admin
+      .from('companies')
+      .update({
+        settings: {
+          ...prevSettings,
+          commission_rates: rates,
+        },
+      })
+      .eq('id', auth.effectiveCompanyId)
+
+    if (updErr) {
+      return { success: false, error: updErr.message }
+    }
+
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Error al guardar comisiones' }
   }
 }

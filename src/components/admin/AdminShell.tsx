@@ -47,6 +47,7 @@ import { LogoMark } from '@/components/site/Logo'
 import { AdminContext, type AdminCtx } from './AdminContext'
 import type { Company, Profile, Role, RolePermission, Store } from '@/lib/types'
 import { loadAdminShellDataAction, confirmTenantEmailAction } from '@/actions/saas'
+import { signOutServerAction } from '@/actions/auth'
 
 const RANK: Record<Role, number> = { employee: 0, manager: 1, admin: 2 }
 
@@ -433,7 +434,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
   )
 
   async function signOut() {
-    await supabase.auth.signOut()
+    try {
+      await supabase.auth.signOut()
+    } catch {}
+    try {
+      await signOutServerAction()
+    } catch {}
     router.replace('/admin/login')
   }
 

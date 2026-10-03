@@ -1,0 +1,377 @@
+-- ==============================================================================
+-- INFINITE PLATFORM — MIGRACIÓN DE BLINDAJE RLS ESTRICTO (TENANT ISOLATION)
+-- Fecha: 2026-10-03
+-- Objetivo: Eliminar políticas USING (true) y restringir acceso multiempresa
+-- ==============================================================================
+
+-- 1. TURNOS DE CAJA (cash_shifts)
+ALTER TABLE public.cash_shifts ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Authenticated users can select cash_shifts" ON public.cash_shifts;
+DROP POLICY IF EXISTS "Tenant users can select cash_shifts" ON public.cash_shifts;
+CREATE POLICY "Tenant users can select cash_shifts" ON public.cash_shifts
+    FOR SELECT TO authenticated
+    USING (
+        company_id IN (
+            SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+            UNION
+            SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+        )
+    );
+
+DROP POLICY IF EXISTS "Authenticated users can insert cash_shifts" ON public.cash_shifts;
+DROP POLICY IF EXISTS "Tenant users can insert cash_shifts" ON public.cash_shifts;
+CREATE POLICY "Tenant users can insert cash_shifts" ON public.cash_shifts
+    FOR INSERT TO authenticated
+    WITH CHECK (
+        company_id IN (
+            SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+            UNION
+            SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+        )
+    );
+
+DROP POLICY IF EXISTS "Authenticated users can update cash_shifts" ON public.cash_shifts;
+DROP POLICY IF EXISTS "Tenant users can update cash_shifts" ON public.cash_shifts;
+CREATE POLICY "Tenant users can update cash_shifts" ON public.cash_shifts
+    FOR UPDATE TO authenticated
+    USING (
+        company_id IN (
+            SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+            UNION
+            SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+        )
+    );
+
+-- 2. MOVIMIENTOS DE CAJA (cash_movements)
+ALTER TABLE public.cash_movements ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Authenticated users can select cash_movements" ON public.cash_movements;
+DROP POLICY IF EXISTS "Tenant users can select cash_movements" ON public.cash_movements;
+CREATE POLICY "Tenant users can select cash_movements" ON public.cash_movements
+    FOR SELECT TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cash_shifts s
+            WHERE s.id = cash_movements.shift_id
+              AND (
+                s.company_id IN (
+                    SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+                    UNION
+                    SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+                )
+                OR EXISTS (
+                    SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+                )
+              )
+        )
+    );
+
+DROP POLICY IF EXISTS "Authenticated users can insert cash_movements" ON public.cash_movements;
+DROP POLICY IF EXISTS "Tenant users can insert cash_movements" ON public.cash_movements;
+CREATE POLICY "Tenant users can insert cash_movements" ON public.cash_movements
+    FOR INSERT TO authenticated
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM public.cash_shifts s
+            WHERE s.id = cash_movements.shift_id
+              AND (
+                s.company_id IN (
+                    SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+                    UNION
+                    SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+                )
+                OR EXISTS (
+                    SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+                )
+              )
+        )
+    );
+
+DROP POLICY IF EXISTS "Authenticated users can update cash_movements" ON public.cash_movements;
+DROP POLICY IF EXISTS "Tenant users can update cash_movements" ON public.cash_movements;
+CREATE POLICY "Tenant users can update cash_movements" ON public.cash_movements
+    FOR UPDATE TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cash_shifts s
+            WHERE s.id = cash_movements.shift_id
+              AND (
+                s.company_id IN (
+                    SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+                    UNION
+                    SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+                )
+                OR EXISTS (
+                    SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+                )
+              )
+        )
+    );
+
+-- 3. PROVEEDORES (suppliers)
+ALTER TABLE public.suppliers ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Authenticated users can select suppliers" ON public.suppliers;
+DROP POLICY IF EXISTS "Tenant users can select suppliers" ON public.suppliers;
+CREATE POLICY "Tenant users can select suppliers" ON public.suppliers
+    FOR SELECT TO authenticated
+    USING (
+        company_id IN (
+            SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+            UNION
+            SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+        )
+    );
+
+DROP POLICY IF EXISTS "Authenticated users can insert suppliers" ON public.suppliers;
+DROP POLICY IF EXISTS "Tenant users can insert suppliers" ON public.suppliers;
+CREATE POLICY "Tenant users can insert suppliers" ON public.suppliers
+    FOR INSERT TO authenticated
+    WITH CHECK (
+        company_id IN (
+            SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+            UNION
+            SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+        )
+    );
+
+DROP POLICY IF EXISTS "Authenticated users can update suppliers" ON public.suppliers;
+DROP POLICY IF EXISTS "Tenant users can update suppliers" ON public.suppliers;
+CREATE POLICY "Tenant users can update suppliers" ON public.suppliers
+    FOR UPDATE TO authenticated
+    USING (
+        company_id IN (
+            SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+            UNION
+            SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+        )
+    );
+
+DROP POLICY IF EXISTS "Authenticated users can delete suppliers" ON public.suppliers;
+DROP POLICY IF EXISTS "Tenant users can delete suppliers" ON public.suppliers;
+CREATE POLICY "Tenant users can delete suppliers" ON public.suppliers
+    FOR DELETE TO authenticated
+    USING (
+        company_id IN (
+            SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+            UNION
+            SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+        )
+    );
+
+-- 4. ÓRDENES DE COMPRA (purchase_orders y purchase_order_items)
+ALTER TABLE public.purchase_orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.purchase_order_items ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Authenticated users can select purchase_orders" ON public.purchase_orders;
+DROP POLICY IF EXISTS "Tenant users can select purchase_orders" ON public.purchase_orders;
+CREATE POLICY "Tenant users can select purchase_orders" ON public.purchase_orders
+    FOR SELECT TO authenticated
+    USING (
+        company_id IN (
+            SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+            UNION
+            SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+        )
+    );
+
+DROP POLICY IF EXISTS "Authenticated users can insert purchase_orders" ON public.purchase_orders;
+DROP POLICY IF EXISTS "Tenant users can insert purchase_orders" ON public.purchase_orders;
+CREATE POLICY "Tenant users can insert purchase_orders" ON public.purchase_orders
+    FOR INSERT TO authenticated
+    WITH CHECK (
+        company_id IN (
+            SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+            UNION
+            SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+        )
+    );
+
+DROP POLICY IF EXISTS "Authenticated users can update purchase_orders" ON public.purchase_orders;
+DROP POLICY IF EXISTS "Tenant users can update purchase_orders" ON public.purchase_orders;
+CREATE POLICY "Tenant users can update purchase_orders" ON public.purchase_orders
+    FOR UPDATE TO authenticated
+    USING (
+        company_id IN (
+            SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+            UNION
+            SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+        )
+    );
+
+DROP POLICY IF EXISTS "Authenticated users can select purchase_order_items" ON public.purchase_order_items;
+DROP POLICY IF EXISTS "Tenant users can select purchase_order_items" ON public.purchase_order_items;
+CREATE POLICY "Tenant users can select purchase_order_items" ON public.purchase_order_items
+    FOR SELECT TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.purchase_orders p
+            WHERE p.id = purchase_order_items.purchase_id
+              AND (
+                p.company_id IN (
+                    SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+                    UNION
+                    SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+                )
+                OR EXISTS (
+                    SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+                )
+              )
+        )
+    );
+
+DROP POLICY IF EXISTS "Authenticated users can insert purchase_order_items" ON public.purchase_order_items;
+DROP POLICY IF EXISTS "Tenant users can insert purchase_order_items" ON public.purchase_order_items;
+CREATE POLICY "Tenant users can insert purchase_order_items" ON public.purchase_order_items
+    FOR INSERT TO authenticated
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM public.purchase_orders p
+            WHERE p.id = purchase_order_items.purchase_id
+              AND (
+                p.company_id IN (
+                    SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+                    UNION
+                    SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+                )
+                OR EXISTS (
+                    SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+                )
+              )
+        )
+    );
+
+-- 5. CUENTAS POR PAGAR (accounts_payable y payable_payments)
+ALTER TABLE public.accounts_payable ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payable_payments ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Authenticated users can select accounts_payable" ON public.accounts_payable;
+DROP POLICY IF EXISTS "Tenant users can select accounts_payable" ON public.accounts_payable;
+CREATE POLICY "Tenant users can select accounts_payable" ON public.accounts_payable
+    FOR SELECT TO authenticated
+    USING (
+        company_id IN (
+            SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+            UNION
+            SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+        )
+    );
+
+DROP POLICY IF EXISTS "Authenticated users can insert accounts_payable" ON public.accounts_payable;
+DROP POLICY IF EXISTS "Tenant users can insert accounts_payable" ON public.accounts_payable;
+CREATE POLICY "Tenant users can insert accounts_payable" ON public.accounts_payable
+    FOR INSERT TO authenticated
+    WITH CHECK (
+        company_id IN (
+            SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+            UNION
+            SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+        )
+    );
+
+DROP POLICY IF EXISTS "Authenticated users can update accounts_payable" ON public.accounts_payable;
+DROP POLICY IF EXISTS "Tenant users can update accounts_payable" ON public.accounts_payable;
+CREATE POLICY "Tenant users can update accounts_payable" ON public.accounts_payable
+    FOR UPDATE TO authenticated
+    USING (
+        company_id IN (
+            SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+            UNION
+            SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+        )
+    );
+
+DROP POLICY IF EXISTS "Authenticated users can delete accounts_payable" ON public.accounts_payable;
+DROP POLICY IF EXISTS "Tenant users can delete accounts_payable" ON public.accounts_payable;
+CREATE POLICY "Tenant users can delete accounts_payable" ON public.accounts_payable
+    FOR DELETE TO authenticated
+    USING (
+        company_id IN (
+            SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+            UNION
+            SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+        )
+    );
+
+-- 6. ROLES Y PERMISOS (roles y role_permissions)
+ALTER TABLE public.roles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.role_permissions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Authenticated users can select roles" ON public.roles;
+DROP POLICY IF EXISTS "Tenant users can select roles" ON public.roles;
+CREATE POLICY "Tenant users can select roles" ON public.roles
+    FOR SELECT TO authenticated
+    USING (
+        company_id IN (
+            SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+            UNION
+            SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+        )
+    );
+
+DROP POLICY IF EXISTS "Authenticated users can select role_permissions" ON public.role_permissions;
+DROP POLICY IF EXISTS "Tenant users can select role_permissions" ON public.role_permissions;
+CREATE POLICY "Tenant users can select role_permissions" ON public.role_permissions
+    FOR SELECT TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.roles r
+            WHERE r.id = role_permissions.role_id
+              AND (
+                r.company_id IN (
+                    SELECT default_company_id FROM public.profiles WHERE id = auth.uid()
+                    UNION
+                    SELECT company_id FROM public.user_company_access WHERE user_id = auth.uid() AND active = true
+                )
+                OR EXISTS (
+                    SELECT 1 FROM public.profiles WHERE id = auth.uid() AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
+                )
+              )
+        )
+    );

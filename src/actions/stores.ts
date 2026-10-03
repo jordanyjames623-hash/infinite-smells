@@ -3,9 +3,10 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { checkCompanyPlanLimit } from './saas'
+import { verifyServerTenantAccess } from '@/lib/serverAuth'
 
 export interface CreateStoreInput {
-  companyId: string
+  companyId?: string | null
   name: string
   slug: string
   is_online?: boolean
@@ -14,35 +15,20 @@ export interface CreateStoreInput {
 
 export async function createStoreAction(input: CreateStoreInput) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado: Debes iniciar sesión' }
+    const auth = await verifyServerTenantAccess(input.companyId)
+    if (!auth.authorized || !auth.effectiveCompanyId) {
+      return { success: false, error: auth.error || 'No autorizado para operar en esta empresa' }
     }
 
     const admin = getAdminClient()
 
-    // 1. Verificar perfil
-    const { data: profile } = await admin
-      .from('profiles')
-      .select('id, role, active, is_super_admin')
-      .eq('id', user.id)
-      .maybeSingle()
-
-    if (!profile || !profile.active) {
-      return { success: false, error: 'Acceso denegado' }
-    }
-
-    if (profile.role !== 'admin' && !profile.is_super_admin) {
+    if (auth.role !== 'admin' && !auth.isSuperAdmin) {
       return { success: false, error: 'Solo los administradores pueden crear puntos de venta' }
     }
 
     // 2. Validar límite de sucursales según plan
-    if (!profile.is_super_admin) {
-      const limitCheck = await checkCompanyPlanLimit(input.companyId, 'stores', 1)
+    if (!auth.isSuperAdmin) {
+      const limitCheck = await checkCompanyPlanLimit(auth.effectiveCompanyId, 'stores', 1)
       if (!limitCheck.allowed) {
         return { success: false, error: limitCheck.error }
       }
@@ -52,7 +38,7 @@ export async function createStoreAction(input: CreateStoreInput) {
     const { data: store, error: insErr } = await admin
       .from('stores')
       .insert({
-        company_id: input.companyId,
+        company_id: auth.effectiveCompanyId,
         name: input.name.trim(),
         slug: input.slug.trim(),
         is_online: Boolean(input.is_online),
@@ -112,6 +98,11 @@ export async function deleteStoreAction(storeId: string, options?: DeleteStoreOp
 
     if (storeErr || !store) {
       return { success: false, error: 'Punto de venta no encontrado' }
+    }
+
+    const auth = await verifyServerTenantAccess(store.company_id)
+    if (!auth.authorized) {
+      return { success: false, error: auth.error || 'Acceso denegado: no puedes eliminar sucursales de otra empresa' }
     }
 
     const companyId = store.company_id || profile.default_company_id

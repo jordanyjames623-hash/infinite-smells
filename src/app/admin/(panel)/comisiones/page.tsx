@@ -18,6 +18,7 @@ import { useAdmin } from '@/components/admin/AdminContext'
 import { useLoad, rows } from '@/components/admin/hooks'
 import { money, todayStr } from '@/lib/format'
 import { createExpenseRecord, deleteExpenseRecord } from '@/actions/sales'
+import { getCompanyCommissionRatesAction, saveCompanyCommissionRatesAction } from '@/actions/employees'
 
 interface EmployeeCommission {
   userId: string
@@ -37,26 +38,45 @@ export default function ComisionesPage() {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
   })
 
-  // Tasas de comisión personalizadas por vendedor (persisten en localStorage)
+  // Tasas de comisión personalizadas por vendedor (persisten de forma segura en Supabase DB)
   const [commissionRates, setCommissionRates] = useState<Record<string, number>>({})
   const [submittingId, setSubmittingId] = useState<string | null>(null)
 
-  // Cargar porcentajes guardados en almacenamiento local
+  // Cargar porcentajes guardados en Supabase
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem('ip_employee_commission_rates')
-      if (saved) {
-        setCommissionRates(JSON.parse(saved))
+    let cancel = false
+    async function loadRates() {
+      // 1. Migrar residuo local si existía
+      if (typeof window !== 'undefined') {
+        try {
+          const legacy = localStorage.getItem('ip_employee_commission_rates')
+          if (legacy) {
+            const parsed = JSON.parse(legacy)
+            if (parsed && typeof parsed === 'object') {
+              await saveCompanyCommissionRatesAction(parsed, companyId)
+            }
+            localStorage.removeItem('ip_employee_commission_rates')
+          }
+        } catch {}
       }
-    } catch {}
-  }, [])
+
+      // 2. Obtener desde Supabase
+      const res = await getCompanyCommissionRatesAction(companyId)
+      if (!cancel && res.success && res.rates) {
+        setCommissionRates(res.rates)
+      }
+    }
+    loadRates()
+    return () => {
+      cancel = true
+    }
+  }, [companyId])
 
   const handleRateChange = (userId: string, val: number) => {
     setCommissionRates((prev) => {
       const updated = { ...prev, [userId]: val }
-      try {
-        localStorage.setItem('ip_employee_commission_rates', JSON.stringify(updated))
-      } catch {}
+      // Guardar en Supabase en segundo plano
+      saveCompanyCommissionRatesAction(updated, companyId).catch(() => {})
       return updated
     })
   }

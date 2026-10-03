@@ -2,6 +2,7 @@
 
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
+import { verifyServerTenantAccess } from '@/lib/serverAuth'
 
 export interface FlashSaleInput {
   storeId: string
@@ -73,12 +74,11 @@ export async function createFlashSaleOrder(params: FlashSaleInput) {
       return { success: false, error: 'El monto de venta debe ser mayor a 0' }
     }
 
-    let companyId = params.companyId
-    if (!companyId && params.storeId) {
-      const { data: st } = await admin.from('stores').select('company_id').eq('id', params.storeId).maybeSingle()
-      companyId = st?.company_id
+    const auth = await verifyServerTenantAccess(params.companyId)
+    if (!auth.authorized || !auth.effectiveCompanyId) {
+      return { success: false, error: auth.error || 'No autorizado para operar en esta empresa' }
     }
-    if (!companyId) companyId = profile.default_company_id || 'c0000000-0000-0000-0000-000000000001'
+    const companyId = auth.effectiveCompanyId
 
     const machineTag = `[VENTA_FLASH:inv=${investment}:sale=${total}:profit=${profit}]`
     const humanTag = `[VENTA_FLASH] Inversión: RD$${investment.toLocaleString('es-DO')} | Venta: RD$${total.toLocaleString('es-DO')} | Ganancia: RD$${profit.toLocaleString('es-DO')}`
@@ -259,12 +259,11 @@ export async function createExpenseRecord(params: ExpenseInput) {
     const reference = (params.reference || '').trim()
     const extraNotes = (params.notes || '').trim()
 
-    let companyId = params.companyId
-    if (!companyId && params.storeId) {
-      const { data: st } = await admin.from('stores').select('company_id').eq('id', params.storeId).maybeSingle()
-      companyId = st?.company_id
+    const auth = await verifyServerTenantAccess(params.companyId)
+    if (!auth.authorized || !auth.effectiveCompanyId) {
+      return { success: false, error: auth.error || 'No autorizado para operar en esta empresa' }
     }
-    if (!companyId) companyId = profile.default_company_id || 'c0000000-0000-0000-0000-000000000001'
+    const companyId = auth.effectiveCompanyId
 
     // 1. Inserción formal en tabla expenses
     const { data: expRow, error: expErr } = await admin
@@ -718,12 +717,11 @@ export async function createQuotationOrder(params: QuotationInput) {
       return { success: false, error: 'El monto total de la cotización debe ser mayor a 0' }
     }
 
-    let companyId = params.companyId
-    if (!companyId && params.storeId) {
-      const { data: st } = await admin.from('stores').select('company_id').eq('id', params.storeId).maybeSingle()
-      companyId = st?.company_id
+    const auth = await verifyServerTenantAccess(params.companyId)
+    if (!auth.authorized || !auth.effectiveCompanyId) {
+      return { success: false, error: auth.error || 'No autorizado para operar en esta empresa' }
     }
-    if (!companyId) companyId = profile.default_company_id || 'c0000000-0000-0000-0000-000000000001'
+    const companyId = auth.effectiveCompanyId
 
     const machineTag = `[COTIZACION:valid_days=7:total=${total}:subtotal=${subtotal}:discount=${discount}]`
     const humanTag = `[COTIZACIÓN] Válido por 7 días · Los precios pueden variar · No reserva inventario`
@@ -808,6 +806,12 @@ export interface FinancialOverviewParams {
  */
 export async function fetchFinancialOverviewAction(params?: FinancialOverviewParams) {
   try {
+    const auth = await verifyServerTenantAccess(params?.companyId)
+    if (!auth.authorized || !auth.effectiveCompanyId) {
+      return { success: false, error: auth.error || 'No autorizado', sales: [], expenses: [], summary: {} as any }
+    }
+    const validatedCompId = auth.effectiveCompanyId
+
     const admin = getAdminClient()
 
     // 1. Órdenes con líneas de productos para cálculo real de costo
@@ -820,12 +824,10 @@ export async function fetchFinancialOverviewAction(params?: FinancialOverviewPar
     if (params?.startDate) qOrders = qOrders.gte('created_at', params.startDate)
     if (params?.endDate) qOrders = qOrders.lte('created_at', params.endDate)
     if (params?.storeId) qOrders = qOrders.eq('store_id', params.storeId)
-    if (params?.companyId) {
-      if (params.companyId === 'c0000000-0000-0000-0000-000000000001') {
-        qOrders = qOrders.or(`company_id.eq.${params.companyId},company_id.is.null`)
-      } else {
-        qOrders = qOrders.eq('company_id', params.companyId)
-      }
+    if (validatedCompId === 'c0000000-0000-0000-0000-000000000001') {
+      qOrders = qOrders.or(`company_id.eq.${validatedCompId},company_id.is.null`)
+    } else {
+      qOrders = qOrders.eq('company_id', validatedCompId)
     }
 
     // 2. Gastos
@@ -837,24 +839,20 @@ export async function fetchFinancialOverviewAction(params?: FinancialOverviewPar
     if (params?.startDate) qExpenses = qExpenses.gte('created_at', params.startDate)
     if (params?.endDate) qExpenses = qExpenses.lte('created_at', params.endDate)
     if (params?.storeId) qExpenses = qExpenses.eq('store_id', params.storeId)
-    if (params?.companyId) {
-      if (params.companyId === 'c0000000-0000-0000-0000-000000000001') {
-        qExpenses = qExpenses.or(`company_id.eq.${params.companyId},company_id.is.null`)
-      } else {
-        qExpenses = qExpenses.eq('company_id', params.companyId)
-      }
+    if (validatedCompId === 'c0000000-0000-0000-0000-000000000001') {
+      qExpenses = qExpenses.or(`company_id.eq.${validatedCompId},company_id.is.null`)
+    } else {
+      qExpenses = qExpenses.eq('company_id', validatedCompId)
     }
 
     // 3. Colaboradores
     let qCollabs = admin.from('collaborator_sales').select('id, total_amount, total_commission, created_at')
     if (params?.startDate) qCollabs = qCollabs.gte('created_at', params.startDate)
     if (params?.endDate) qCollabs = qCollabs.lte('created_at', params.endDate)
-    if (params?.companyId) {
-      if (params.companyId === 'c0000000-0000-0000-0000-000000000001') {
-        qCollabs = qCollabs.or(`company_id.eq.${params.companyId},company_id.is.null`)
-      } else {
-        qCollabs = qCollabs.eq('company_id', params.companyId)
-      }
+    if (validatedCompId === 'c0000000-0000-0000-0000-000000000001') {
+      qCollabs = qCollabs.or(`company_id.eq.${validatedCompId},company_id.is.null`)
+    } else {
+      qCollabs = qCollabs.eq('company_id', validatedCompId)
     }
 
     // 4. Costos unitarios de catálogo
@@ -1348,8 +1346,13 @@ export interface CarteraSummaryParams {
 
 export async function getCarteraSummaryAction(params: CarteraSummaryParams) {
   try {
+    const auth = await verifyServerTenantAccess(params.companyId)
+    if (!auth.authorized || !auth.effectiveCompanyId) {
+      return { success: false, error: auth.error || 'No autorizado' }
+    }
+    const compId = auth.effectiveCompanyId
+
     const admin = getAdminClient()
-    const compId = params.companyId || 'c0000000-0000-0000-0000-000000000001'
 
     // 1. Órdenes filtradas estrictamente por empresa
     let qOrders = admin

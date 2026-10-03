@@ -1,4 +1,5 @@
 import { RefreshHandler } from '@/components/common/RefreshHandler'
+import { PwaRegister } from '@/components/common/PwaRegister'
 import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'
 import { Cormorant_Garamond, Inter } from 'next/font/google'
@@ -16,10 +17,20 @@ export const metadata: Metadata = {
   title: { default: 'Infinite Smells', template: '%s · Infinite Smells' },
   description: 'Fragancias que dejan huella. Más que un aroma, es una esencia.',
   metadataBase: new URL('https://infinite-smells.vercel.app'),
+  manifest: '/manifest.json',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'Infinite Smells',
+  },
+  icons: {
+    icon: '/logo.png',
+    apple: '/logo.png',
+  },
 }
 
 export const viewport: Viewport = {
-  themeColor: '#161a0f',
+  themeColor: '#07130b',
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
@@ -29,7 +40,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="es" className={`${display.variable} ${sans.variable}`}>
       <body className="font-sans antialiased">
-        <RefreshHandler />{children}</body>
+        <PwaRegister />
+        <RefreshHandler />
+        {children}
+      </body>
     </html>
   )
 }

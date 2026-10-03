@@ -1,0 +1,29 @@
+{
+  "name": "Infinite Platform - E-Commerce & ERP",
+  "short_name": "Infinite",
+  "description": "Plataforma empresarial multiempresa y catálogo de alta perfumería",
+  "start_url": "/",
+  "id": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#07130b",
+  "theme_color": "#07130b",
+  "orientation": "portrait-primary",
+  "lang": "es-DO",
+  "dir": "ltr",
+  "categories": ["shopping", "business", "productivity"],
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

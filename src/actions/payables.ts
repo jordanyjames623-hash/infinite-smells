@@ -3,6 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { createExpenseRecord } from '@/actions/sales'
+import { verifyServerTenantAccess } from '@/lib/serverAuth'
 
 export type PayableCategory = 'supplier' | 'loan' | 'credit_card' | 'service' | 'other'
 export type PayableStatus = 'pending' | 'partial' | 'paid' | 'cancelled'
@@ -43,25 +44,12 @@ export interface CreatePayableInput {
 
 export async function createPayableAction(params: CreatePayableInput) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado: Inicia sesión' }
+    const auth = await verifyServerTenantAccess(params.companyId)
+    if (!auth.authorized || !auth.effectiveCompanyId) {
+      return { success: false, error: auth.error || 'No autorizado para operar en esta empresa' }
     }
-
+    const companyId = auth.effectiveCompanyId
     const admin = getAdminClient()
-    const { data: profile } = await admin
-      .from('profiles')
-      .select('id, role, active, default_company_id')
-      .eq('id', user.id)
-      .maybeSingle()
-
-    if (!profile || !profile.active) {
-      return { success: false, error: 'Acceso denegado' }
-    }
 
     const total = Number(params.totalAmount) || 0
     if (total <= 0) {
@@ -79,7 +67,6 @@ export async function createPayableAction(params: CreatePayableInput) {
     }
 
     const pending = params.pendingAmount !== undefined ? Math.max(0, Number(params.pendingAmount)) : total
-    const companyId = params.companyId || profile.default_company_id || 'c0000000-0000-0000-0000-000000000001'
 
     // 1. Intento de inserción en tabla formal accounts_payable
     try {
@@ -99,7 +86,7 @@ export async function createPayableAction(params: CreatePayableInput) {
           status: pending === 0 ? 'paid' : pending < total ? 'partial' : 'pending',
           payment_method: params.paymentMethod || 'transferencia',
           notes: params.notes?.trim() || null,
-          created_by: user.id,
+          created_by: auth.user.id,
         })
         .select()
         .single()
@@ -125,7 +112,7 @@ export async function createPayableAction(params: CreatePayableInput) {
         beneficiary: creditor,
         reference: params.referenceNumber || null,
         notes: [params.notes, tag].filter(Boolean).join(' · '),
-        created_by: user.id,
+        created_by: auth.user.id,
       })
       .select()
       .single()
@@ -158,8 +145,12 @@ export async function createPayableAction(params: CreatePayableInput) {
 
 export async function fetchPayablesAction(companyId?: string) {
   try {
+    const auth = await verifyServerTenantAccess(companyId)
+    if (!auth.authorized || !auth.effectiveCompanyId) {
+      return { success: false, error: auth.error || 'No autorizado', payables: [] }
+    }
+    const targetComp = auth.effectiveCompanyId
     const admin = getAdminClient()
-    const targetComp = companyId || 'c0000000-0000-0000-0000-000000000001'
 
     // 1. Intentar leer de accounts_payable
     try {
@@ -234,13 +225,9 @@ export interface ApplyPayablePaymentInput {
 
 export async function applyPayablePaymentAction(params: ApplyPayablePaymentInput) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado: Inicia sesión' }
+    const auth = await verifyServerTenantAccess(params.companyId)
+    if (!auth.authorized || !auth.effectiveCompanyId) {
+      return { success: false, error: auth.error || 'No autorizado' }
     }
 
     const admin = getAdminClient()
@@ -251,11 +238,16 @@ export async function applyPayablePaymentAction(params: ApplyPayablePaymentInput
 
     // 1. Intentar actualizar en accounts_payable
     try {
-      const { data: payable, error: fetchErr } = await admin
+      let q = admin
         .from('accounts_payable')
         .select('*')
         .eq('id', params.payableId)
-        .maybeSingle()
+
+      if (!auth.isSuperAdmin) {
+        q = q.eq('company_id', auth.effectiveCompanyId)
+      }
+
+      const { data: payable, error: fetchErr } = await q.maybeSingle()
 
       if (!fetchErr && payable) {
         const saldoActual = Number(payable.pending_amount)
@@ -281,7 +273,7 @@ export async function applyPayablePaymentAction(params: ApplyPayablePaymentInput
             payment_method: params.paymentMethod || 'efectivo',
             reference: params.reference?.trim() || null,
             notes: params.notes?.trim() || 'Abono a cuenta por pagar',
-            created_by: user.id,
+            created_by: auth.user.id,
           })
         } catch {
           // Ignorar si la tabla no está creada
@@ -293,7 +285,7 @@ export async function applyPayablePaymentAction(params: ApplyPayablePaymentInput
           if (storeId) {
             await createExpenseRecord({
               storeId,
-              companyId: params.companyId || payable.company_id,
+              companyId: auth.effectiveCompanyId,
               concept: `Pago a deuda [${payable.category}]: ${payable.creditor_name} (${payable.concept})`,
               category: payable.category === 'supplier' ? 'Mercancía / Inventario' : 'Otro Gasto General',
               amount: monto,
@@ -316,7 +308,11 @@ export async function applyPayablePaymentAction(params: ApplyPayablePaymentInput
     }
 
     // 2. Fallback con expenses
-    const { data: expRow } = await admin.from('expenses').select('*').eq('id', params.payableId).maybeSingle()
+    let qExp = admin.from('expenses').select('*').eq('id', params.payableId)
+    if (!auth.isSuperAdmin) {
+      qExp = qExp.eq('company_id', auth.effectiveCompanyId)
+    }
+    const { data: expRow } = await qExp.maybeSingle()
     if (expRow) {
       const match = expRow.notes?.match(
         /\[CUENTA_POR_PAGAR:cat=([^:]+):cred=([^:]+):tot=([\d.]+):pend=([\d.]+):due=([^:]*):ref=([^\]]*)\]/,

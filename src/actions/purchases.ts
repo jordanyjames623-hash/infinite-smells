@@ -3,6 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { createPayableAction } from '@/actions/payables'
+import { verifyServerTenantAccess } from '@/lib/serverAuth'
 
 export interface CreateSupplierInput {
   companyId?: string | null
@@ -17,43 +18,13 @@ export interface CreateSupplierInput {
 
 export async function createSupplierAction(params: CreateSupplierInput) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado: Debes iniciar sesión como personal' }
+    const auth = await verifyServerTenantAccess(params.companyId)
+    if (!auth.authorized || !auth.effectiveCompanyId) {
+      return { success: false, error: auth.error || 'No autorizado para operar en esta empresa' }
     }
 
     const admin = getAdminClient()
-
-    const { data: profile } = await admin
-      .from('profiles')
-      .select('id, role, default_company_id, active')
-      .eq('id', user.id)
-      .maybeSingle()
-
-    if (!profile || !profile.active) {
-      return { success: false, error: 'Acceso denegado: Tu cuenta no tiene permisos activos' }
-    }
-
-    let effectiveCompanyId =
-      params.companyId ||
-      profile.default_company_id ||
-      'c0000000-0000-0000-0000-000000000001'
-
-    // Verificar si la empresa existe en DB para evitar error de FK
-    const { data: compExists } = await admin
-      .from('companies')
-      .select('id')
-      .eq('id', effectiveCompanyId)
-      .maybeSingle()
-
-    if (!compExists) {
-      const { data: firstComp } = await admin.from('companies').select('id').limit(1).maybeSingle()
-      if (firstComp?.id) effectiveCompanyId = firstComp.id
-    }
+    const effectiveCompanyId = auth.effectiveCompanyId
 
     const cleanName = params.name.trim()
     if (!cleanName) {
@@ -82,6 +53,7 @@ export async function createSupplierAction(params: CreateSupplierInput) {
     // Si admin falla (por ejemplo por políticas RLS cuando SUPABASE_SERVICE_ROLE_KEY no está presente),
     // intentar con userClient autenticado
     if (error) {
+      const userClient = createSupabaseServer()
       const userRes = await userClient
         .from('suppliers')
         .insert(supplierPayload)
@@ -132,42 +104,13 @@ export interface CreatePurchaseOrderInput {
 
 export async function createPurchaseOrderAction(params: CreatePurchaseOrderInput) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado: Debes iniciar sesión como personal' }
+    const auth = await verifyServerTenantAccess(params.companyId)
+    if (!auth.authorized || !auth.effectiveCompanyId) {
+      return { success: false, error: auth.error || 'No autorizado para operar en esta empresa' }
     }
 
     const admin = getAdminClient()
-
-    const { data: profile } = await admin
-      .from('profiles')
-      .select('id, role, default_company_id, active')
-      .eq('id', user.id)
-      .maybeSingle()
-
-    if (!profile || !profile.active) {
-      return { success: false, error: 'Acceso denegado: Tu cuenta no tiene permisos activos' }
-    }
-
-    let effectiveCompanyId =
-      params.companyId ||
-      profile.default_company_id ||
-      'c0000000-0000-0000-0000-000000000001'
-
-    const { data: compExists } = await admin
-      .from('companies')
-      .select('id')
-      .eq('id', effectiveCompanyId)
-      .maybeSingle()
-
-    if (!compExists) {
-      const { data: firstComp } = await admin.from('companies').select('id').limit(1).maybeSingle()
-      if (firstComp?.id) effectiveCompanyId = firstComp.id
-    }
+    const effectiveCompanyId = auth.effectiveCompanyId
 
     // Validar sucursal existente
     let targetStoreId = params.storeId
@@ -235,7 +178,7 @@ export async function createPurchaseOrderAction(params: CreatePurchaseOrderInput
       subtotal: itemsSubtotal,
       status: params.status || 'draft', // Por Confirmar / En Espera
       notes: fullNotes,
-      created_by: user.id,
+      created_by: auth.user.id,
     }
 
     let { data: order, error } = await admin
@@ -245,6 +188,7 @@ export async function createPurchaseOrderAction(params: CreatePurchaseOrderInput
       .single()
 
     if (error) {
+      const userClient = createSupabaseServer()
       const userRes = await userClient
         .from('purchase_orders')
         .insert(orderPayload)
