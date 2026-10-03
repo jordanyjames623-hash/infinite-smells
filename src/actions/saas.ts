@@ -1,6 +1,8 @@
 'use server'
 
 import { getAdminClient } from '@/lib/supabase/admin'
+import { createSupabaseServer } from '@/lib/supabase/server'
+import type { Company, SaaSPlan, Store, Profile } from '@/lib/types'
 
 export interface CreateCompanyInput {
   name: string
@@ -466,3 +468,205 @@ export async function updateCompanyDetailsAction(input: UpdateCompanyDetailsInpu
   }
 }
 
+// 8. Cargar datos consolidados para el Centro de Control SaaS (Super Admin) sin bloqueo de RLS
+export async function loadSuperAdminDataAction() {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado' }
+    }
+
+    const admin = getAdminClient()
+
+    // Verificar si es super admin o admin principal
+    const { data: profile } = await admin
+      .from('profiles')
+      .select('role, active, is_super_admin')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    const isPlatformAdmin = Boolean(
+      profile && profile.active && (profile.is_super_admin || user.email === 'admin@infinitesmells.com'),
+    )
+
+    if (!isPlatformAdmin) {
+      return { success: false, error: 'Permisos insuficientes para acceder al Centro de Control SaaS' }
+    }
+
+    const [compRes, planRes, profRes] = await Promise.all([
+      admin.from('companies').select('*').order('created_at', { ascending: false }),
+      admin.from('saas_plans').select('*'),
+      admin.from('profiles').select('id, full_name, email, role, default_company_id'),
+    ])
+
+    return {
+      success: true,
+      companies: (compRes.data ?? []) as Company[],
+      plans: (planRes.data ?? []) as SaaSPlan[],
+      profiles: (profRes.data ?? []) as any[],
+    }
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Error al cargar datos SaaS' }
+  }
+}
+
+// 9. Cargar datos del entorno y empresa activa para el shell administrativo (AdminShell)
+export async function loadAdminShellDataAction(preferredCompanyId?: string) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autenticado' }
+    }
+
+    const admin = getAdminClient()
+
+    // 1. Obtener perfil del usuario
+    const { data: profile } = await admin
+      .from('profiles')
+      .select('*')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    if (!profile || !profile.active) {
+      return { success: true, profile: (profile as Profile) || null, pending: true }
+    }
+
+    const isSuperAdmin = Boolean(profile.is_super_admin || user.email === 'admin@infinitesmells.com')
+
+    // 2. Acceso a empresas del usuario
+    const { data: userAccess } = await admin
+      .from('user_company_access')
+      .select('*, role:roles(*)')
+      .eq('user_id', user.id)
+
+    let allowedCompanies: Company[] = []
+
+    if (isSuperAdmin) {
+      const { data: allComps } = await admin.from('companies').select('*').order('name')
+      allowedCompanies = (allComps ?? []) as Company[]
+    } else {
+      const accessibleCompanyIds = new Set<string>()
+      if (profile.default_company_id) accessibleCompanyIds.add(profile.default_company_id)
+      ;(userAccess ?? []).forEach((a) => {
+        if (a.company_id) accessibleCompanyIds.add(a.company_id)
+      })
+
+      if (accessibleCompanyIds.size > 0) {
+        const { data: comps } = await admin
+          .from('companies')
+          .select('*')
+          .in('id', Array.from(accessibleCompanyIds))
+          .order('name')
+        allowedCompanies = (comps ?? []) as Company[]
+      }
+    }
+
+    // Fallback: si por alguna razón no tiene empresa asignada pero tiene default_company_id
+    if (allowedCompanies.length === 0 && profile.default_company_id) {
+      const { data: defComp } = await admin
+        .from('companies')
+        .select('*')
+        .eq('id', profile.default_company_id)
+        .maybeSingle()
+      if (defComp) allowedCompanies = [defComp as Company]
+    }
+
+    // Si aún está vacío (usuario huérfano sin empresa), fallback a Infinite Smells solo para admin principal
+    if (allowedCompanies.length === 0) {
+      const { data: infComp } = await admin
+        .from('companies')
+        .select('*')
+        .eq('id', 'c0000000-0000-0000-0000-000000000001')
+        .maybeSingle()
+      if (infComp) allowedCompanies = [infComp as Company]
+    }
+
+    // Determinar la empresa activa:
+    let activeCompany: Company | null = null
+    // 1. Si el usuario pidió una empresa y TIENE PERMISO sobre ella
+    if (preferredCompanyId) {
+      activeCompany = allowedCompanies.find((c) => c.id === preferredCompanyId) || null
+    }
+    // 2. Si no, su default_company_id si está entre las permitidas
+    if (!activeCompany && profile.default_company_id) {
+      activeCompany = allowedCompanies.find((c) => c.id === profile.default_company_id) || null
+    }
+    // 3. Si no, la primera empresa permitida
+    if (!activeCompany && allowedCompanies.length > 0) {
+      activeCompany = allowedCompanies[0]
+    }
+
+    const activeCompanyId = activeCompany?.id || profile.default_company_id || 'c0000000-0000-0000-0000-000000000001'
+
+    // 3. Tiendas de la empresa activa
+    const { data: companyStores } = await admin
+      .from('stores')
+      .select('*')
+      .eq('company_id', activeCompanyId)
+      .order('name')
+
+    // 4. Asignaciones de tiendas para este usuario
+    const { data: storeUsers } = await admin
+      .from('store_users')
+      .select('store_id')
+      .eq('user_id', user.id)
+
+    // 5. Permisos de rol para la empresa activa
+    const currentAccess = (userAccess ?? []).find((a) => a.company_id === activeCompanyId)
+    const assignedRoleId = currentAccess?.role_id || profile.custom_role_id
+
+    let targetRoleId = assignedRoleId
+    if (!targetRoleId) {
+      const defaultRoleName =
+        profile.role === 'admin'
+          ? 'Administrador General'
+          : profile.role === 'manager'
+            ? 'Gerente de Sucursal'
+            : 'Cajero / Vendedor'
+
+      const { data: sysRole } = await admin
+        .from('roles')
+        .select('id')
+        .eq('name', defaultRoleName)
+        .maybeSingle()
+
+      targetRoleId = sysRole?.id
+    }
+
+    let permissions: Record<string, any> = {}
+    if (targetRoleId) {
+      const { data: perms } = await admin
+        .from('role_permissions')
+        .select('*')
+        .eq('role_id', targetRoleId)
+
+      if (perms && perms.length > 0) {
+        perms.forEach((pm) => {
+          permissions[pm.module] = pm
+        })
+      }
+    }
+
+    return {
+      success: true,
+      profile: profile as Profile,
+      isSuperAdmin,
+      companies: allowedCompanies,
+      activeCompany,
+      activeCompanyId,
+      stores: (companyStores ?? []) as Store[],
+      myStoreIds: ((storeUsers ?? []) as { store_id: string }[]).map((r) => r.store_id),
+      permissions,
+    }
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Error al cargar shell admin' }
+  }
+}

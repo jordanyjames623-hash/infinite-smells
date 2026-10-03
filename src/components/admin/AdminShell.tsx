@@ -45,6 +45,7 @@ import { getSupabase } from '@/lib/supabase/client'
 import { LogoMark } from '@/components/site/Logo'
 import { AdminContext, type AdminCtx } from './AdminContext'
 import type { Company, Profile, Role, RolePermission, Store } from '@/lib/types'
+import { loadAdminShellDataAction } from '@/actions/saas'
 
 const RANK: Record<Role, number> = { employee: 0, manager: 1, admin: 2 }
 
@@ -208,96 +209,40 @@ export function AdminShell({ children }: { children: ReactNode }) {
       if (cancel) return
       setEmail(user.email ?? '')
 
-      const { data: p } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle()
-      if (!p || !p.active) {
-        setProfile((p as Profile) ?? null)
+      const preferred =
+        typeof window !== 'undefined'
+          ? localStorage.getItem('infinite_active_company_id') || localStorage.getItem('ip_company')
+          : undefined
+
+      const res = await loadAdminShellDataAction(preferred || undefined)
+      if (cancel) return
+
+      if (!res.success) {
+        toast(res.error || 'Error al conectar con la empresa', 'err')
+      }
+
+      if (res.pending || !res.profile) {
+        setProfile((res.profile as Profile) ?? null)
         setState('pending')
         return
       }
 
-      // Carga paralela de tiendas, asignaciones y empresas
-      const [st, su, compData, myCompAccess] = await Promise.all([
-        supabase.from('stores').select('*').order('name'),
-        supabase.from('store_users').select('store_id').eq('user_id', user.id),
-        supabase.from('companies').select('*').order('name'),
-        supabase.from('user_company_access').select('*, role:roles(*)').eq('user_id', user.id),
-      ])
-
-      if (cancel) return
-
-      const availableCompanies = (compData.data ?? []) as Company[]
-      const myAccess = (myCompAccess.data ?? []) as any[]
-
-      // Si no hay empresas en DB (previo a migración), crear fallback local
-      const fallbackCompany: Company = {
-        id: 'c0000000-0000-0000-0000-000000000001',
-        slug: 'infinite-smells',
-        name: 'Infinite Smells',
-        legal_name: 'Infinite Smells SRL',
-        currency: 'DOP',
-        tax_percentage: 18,
-        status: 'active',
-        created_at: new Date().toISOString(),
-      }
-
-      const activeComps = availableCompanies.length > 0 ? availableCompanies : [fallbackCompany]
-      setCompanies(activeComps)
-
-      // Determinar empresa activa
-      const savedComp =
-        typeof window !== 'undefined'
-          ? localStorage.getItem('ip_company') || localStorage.getItem('infinite_active_company_id')
-          : null
-      const selectedComp = activeComps.find((c) => c.id === savedComp) ?? activeComps[0]
-      setCompany(selectedComp)
-      setCompanyIdState(selectedComp.id)
-
-      // 5. Cargar matriz de permisos del rol asignado para la empresa activa
-      const activeAccess = myAccess.find((a) => a.company_id === selectedComp.id) || myAccess[0]
-      const assignedRoleId = activeAccess?.role_id || (p as any)?.custom_role_id
-
-      let targetRoleId = assignedRoleId
-      if (!targetRoleId) {
-        // Fallback a rol del sistema por defecto
-        const defaultRoleName =
-          p.role === 'admin'
-            ? 'Administrador General'
-            : p.role === 'manager'
-              ? 'Gerente de Sucursal'
-              : 'Cajero / Vendedor'
-
-        const { data: sysRole } = await supabase
-          .from('roles')
-          .select('id')
-          .eq('name', defaultRoleName)
-          .maybeSingle()
-
-        targetRoleId = sysRole?.id
-      }
-
-      if (targetRoleId) {
-        const { data: perms } = await supabase
-          .from('role_permissions')
-          .select('*')
-          .eq('role_id', targetRoleId)
-
-        if (perms && perms.length > 0) {
-          const permMap: Record<string, RolePermission> = {}
-          perms.forEach((pm) => {
-            permMap[pm.module] = pm
-          })
-          setPermissions(permMap)
-        } else {
-          setPermissions({})
-        }
-      } else {
-        setPermissions({})
-      }
-
-      setProfile(p as Profile)
-      setStores((st.data ?? []) as Store[])
-      setMyIds(((su.data ?? []) as { store_id: string }[]).map((r) => r.store_id))
+      setProfile(res.profile as Profile)
+      setCompanies(res.companies || [])
+      setCompany(res.activeCompany || null)
+      setCompanyIdState(res.activeCompanyId)
+      setStores(res.stores || [])
+      setMyIds(res.myStoreIds || [])
+      setPermissions(res.permissions || {})
       setState('ready')
+
+      // Sincronizar localStorage con la empresa verdaderamente activa del usuario
+      if (res.activeCompanyId && typeof window !== 'undefined') {
+        try {
+          localStorage.setItem('ip_company', res.activeCompanyId)
+          localStorage.setItem('infinite_active_company_id', res.activeCompanyId)
+        } catch {}
+      }
     })()
 
     return () => {
@@ -365,6 +310,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       } catch {
         // sin almacenamiento
       }
+      setTick((t) => t + 1)
     },
     [companies],
   )

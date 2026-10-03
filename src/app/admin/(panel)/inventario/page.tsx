@@ -69,7 +69,7 @@ export default function InventarioPage() {
     }
   }
 
-  const { supabase, isManager, storeId, myStores, toast } = useAdmin()
+  const { supabase, isManager, storeId, myStores, toast, companyId } = useAdmin()
   const [q, setQ] = useState('')
   const [filterType, setFilterType] = useState<'all' | 'bottles' | 'decants'>('all')
   const [dlg, setDlg] = useState<{ product: Row; mode: 'restock' | 'adjustment' } | null>(null)
@@ -79,8 +79,11 @@ export default function InventarioPage() {
 
   const data = useLoad(async () => {
     if (!storeId) return { products: [], inv: [], costs: [], moves: [] }
+    let prodsQ = supabase.from('products').select('id,name,sku,price,active').order('name')
+    if (companyId) prodsQ = prodsQ.eq('company_id', companyId)
+
     const [products, inv, costs, moves, wholesaleSettings] = await Promise.all([
-      rows<Row>(supabase.from('products').select('id,name,sku,price,active').order('name')),
+      rows<Row>(prodsQ),
       rows<{ product_id: string; quantity: number }>(supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId)),
       isManager ? rows<{ product_id: string; unit_cost: number }>(supabase.from('product_costs').select('*')) : Promise.resolve([]),
       isManager
@@ -89,7 +92,7 @@ export default function InventarioPage() {
       getWholesaleSettingsAction(),
     ])
     return { products, inv, costs, moves, wholesaleSettings }
-  }, [storeId, isManager])
+  }, [storeId, isManager, companyId])
 
   const stock = useMemo(() => new Map((data.data?.inv ?? []).map((i) => [i.product_id, i.quantity])), [data.data])
   const cost = useMemo(() => new Map((data.data?.costs ?? []).map((c) => [c.product_id, Number(c.unit_cost)])), [data.data])

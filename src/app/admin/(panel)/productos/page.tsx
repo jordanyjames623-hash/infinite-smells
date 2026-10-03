@@ -66,7 +66,7 @@ const blank = (): Editing => ({
 })
 
 export default function ProductosPage() {
-  const { supabase, isManager, isAdmin, storeId, toast } = useAdmin()
+  const { supabase, isManager, isAdmin, storeId, toast, companyId } = useAdmin()
   const [q, setQ] = useState('')
   const [edit, setEdit] = useState<Editing | null>(null)
   const [busy, setBusy] = useState(false)
@@ -78,9 +78,15 @@ export default function ProductosPage() {
   const [sortBy, setSortBy] = useState<string>('name_asc')
 
   const data = useLoad(async () => {
+    let prodsQ = supabase.from('products').select('*').order('name')
+    if (companyId) prodsQ = prodsQ.eq('company_id', companyId)
+
+    let catsQ = supabase.from('categories').select('*').order('sort_order')
+    if (companyId) catsQ = catsQ.eq('company_id', companyId)
+
     const [products, categories, costs, inv, wholesaleRes] = await Promise.all([
-      rows<Product>(supabase.from('products').select('*').order('name')),
-      rows<Category>(supabase.from('categories').select('*').order('sort_order')),
+      rows<Product>(prodsQ),
+      rows<Category>(catsQ),
       isManager ? rows<{ product_id: string; unit_cost: number }>(supabase.from('product_costs').select('*')) : Promise.resolve([]),
       storeId
         ? rows<{ product_id: string; quantity: number }>(supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId))
@@ -96,7 +102,7 @@ export default function ProductosPage() {
       }
     }
     return { products, categories, costs, inv, wholesalePrices }
-  }, [storeId, isManager])
+  }, [storeId, isManager, companyId])
 
   const costOf = useMemo(() => new Map((data.data?.costs ?? []).map((c) => [c.product_id, Number(c.unit_cost)])), [data.data])
   const stockOf = useMemo(() => new Map((data.data?.inv ?? []).map((i) => [i.product_id, i.quantity])), [data.data])
@@ -261,6 +267,7 @@ export default function ProductosPage() {
     setBusy(true)
     try {
       const payload = {
+        company_id: companyId,
         name: edit.name.trim(),
         brand: edit.brand.trim() || null,
         sku: edit.sku.trim() || slugify(edit.name).toUpperCase(),

@@ -158,21 +158,26 @@ export default function VentaPage() {
 
   const items = useLoad(async () => {
     if (!storeId) return [] as Item[]
+    let prodsQ = supabase.from('products').select('id,name,sku,brand,price').eq('active', true).order('name')
+    if (companyId) prodsQ = prodsQ.eq('company_id', companyId)
+
     const [products, inv] = await Promise.all([
-      rows<{ id: string; name: string; sku: string; brand: string | null; price: number }>(
-        supabase.from('products').select('id,name,sku,brand,price').eq('active', true).order('name'),
-      ),
+      rows<{ id: string; name: string; sku: string; brand: string | null; price: number }>(prodsQ),
       rows<{ product_id: string; quantity: number }>(
         supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId),
       ),
     ])
     const m = new Map(inv.map((i) => [i.product_id, i.quantity]))
     return products.map((p) => ({ ...p, price: Number(p.price), stock: m.get(p.id) ?? 0 })) as Item[]
-  }, [storeId])
+  }, [storeId, companyId])
 
   const customers = useLoad(
-    () => rows<{ id: string; name: string }>(supabase.from('customers').select('id,name').eq('active', true).order('name')),
-    [],
+    () => {
+      let custQ = supabase.from('customers').select('id,name').eq('active', true).order('name')
+      if (companyId) custQ = custQ.eq('company_id', companyId)
+      return rows<{ id: string; name: string }>(custQ)
+    },
+    [companyId],
   )
 
   const byId = useMemo(() => new Map((items.data ?? []).map((i) => [i.id, i])), [items.data])

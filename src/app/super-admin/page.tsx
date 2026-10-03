@@ -12,6 +12,7 @@ import {
   toggleCompanyStatusServerAction,
   updateCompanyPlanServerAction,
   updateCompanyDetailsAction,
+  loadSuperAdminDataAction,
 } from '@/actions/saas'
 import { Badge, Field, LiquidCard, Loading, Modal } from '@/components/admin/ui'
 import { rows, useLoad } from '@/components/admin/hooks'
@@ -269,18 +270,29 @@ export default function SuperAdminPage() {
     setTimeout(() => setToastMsg(null), 3500)
   }
 
-  // Carga de datos
+  // Carga de datos vía Server Action (Super Admin) para evitar bloqueo de RLS en companies y saas_plans
   const data = useLoad(async () => {
-    const companies = await rows<Company>(supabase.from('companies').select('*').order('created_at', { ascending: false }))
-    const dbPlans = await rows<SaaSPlan>(supabase.from('saas_plans').select('*'))
-    const profs = await rows<any>(supabase.from('profiles').select('id, full_name, email, role, default_company_id'))
+    const res = await loadSuperAdminDataAction()
+    if (!res.success) {
+      toast(res.error || 'Error al cargar datos del Centro de Control', 'err')
+      return { companies: [], plans: Object.values(DEFAULT_PLANS), profiles: [] }
+    }
+
+    const companies = res.companies || []
+    const dbPlans = res.plans || []
+    const profs = res.profiles || []
 
     // Mezclar planes de la base de datos con los default
     const mergedPlans: Record<string, SaaSPlan> = { ...DEFAULT_PLANS }
     if (dbPlans && dbPlans.length > 0) {
       dbPlans.forEach((p) => {
         mergedPlans[p.id] = {
+          ...DEFAULT_PLANS[p.id],
           ...p,
+          price_monthly: p.price_monthly !== undefined && p.price_monthly !== null ? Number(p.price_monthly) : DEFAULT_PLANS[p.id]?.price_monthly ?? 0,
+          max_products: p.max_products !== undefined && p.max_products !== null ? Number(p.max_products) : DEFAULT_PLANS[p.id]?.max_products ?? 25,
+          max_stores: p.max_stores !== undefined && p.max_stores !== null ? Number(p.max_stores) : DEFAULT_PLANS[p.id]?.max_stores ?? 1,
+          max_users: p.max_users !== undefined && p.max_users !== null ? Number(p.max_users) : DEFAULT_PLANS[p.id]?.max_users ?? 1,
           features: { ...(DEFAULT_PLANS[p.id]?.features || {}), ...(p.features || {}) },
         }
       })

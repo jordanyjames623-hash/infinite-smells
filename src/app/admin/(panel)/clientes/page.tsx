@@ -52,16 +52,18 @@ interface HistOrder {
 const CODE_RE = /^[A-Za-z0-9-]{3,24}$/
 
 export default function ClientesPage() {
-  const { supabase, isManager, toast } = useAdmin()
+  const { supabase, isManager, toast, companyId } = useAdmin()
   const [q, setQ] = useState('')
   const [edit, setEdit] = useState<Editing | null>(null)
   const [busy, setBusy] = useState(false)
 
   const data = useLoad(async () => {
-    const customers = await rows<CustomerWithCodes>(supabase.from('customers').select('*, customer_codes(*)').order('name'))
+    let q = supabase.from('customers').select('*, customer_codes(*)').order('name')
+    if (companyId) q = q.eq('company_id', companyId)
+    const customers = await rows<CustomerWithCodes>(q)
     const stats = await rows<Stats>(supabase.from('customer_stats').select('*'))
     return { customers, stats }
-  }, [])
+  }, [companyId])
 
   const hist = useLoad(
     async () =>
@@ -181,6 +183,7 @@ export default function ClientesPage() {
       }
 
       const payload = {
+        company_id: companyId,
         name: edit.name.trim(),
         phone: edit.phone.trim() || null,
         notes: cleanNotes || null,
@@ -200,6 +203,7 @@ export default function ClientesPage() {
         if (wCode) {
           await supabase.from('customer_codes').delete().eq('customer_id', id).ilike('code', 'MAY-%')
           await supabase.from('customer_codes').insert({
+            company_id: companyId,
             customer_id: id,
             code: wCode.toUpperCase(),
             discount_percent: 0,
@@ -213,6 +217,7 @@ export default function ClientesPage() {
 
       for (const c of edit.codes) {
         const row = {
+          company_id: companyId,
           customer_id: id,
           code: c.code.trim().toUpperCase(),
           discount_percent: Number(c.percent) || 0,

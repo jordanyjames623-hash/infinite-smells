@@ -1,4 +1,3 @@
-
 'use client'
 
 import { useState } from 'react'
@@ -18,11 +17,15 @@ interface Editing {
 }
 
 export default function CategoriasPage() {
-  const { supabase, isAdmin, toast } = useAdmin()
+  const { supabase, isAdmin, toast, companyId } = useAdmin()
   const [edit, setEdit] = useState<Editing | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const data = useLoad(() => rows<Category>(supabase.from('categories').select('*').order('sort_order')), [])
+  const data = useLoad(() => {
+    let q = supabase.from('categories').select('*').order('sort_order')
+    if (companyId) q = q.eq('company_id', companyId)
+    return rows<Category>(q)
+  }, [companyId])
 
   function open(c?: Category) {
     setEdit(c ? { id: c.id, name: c.name, slug: c.slug, sort_order: String(c.sort_order), active: c.active } : { name: '', slug: '', sort_order: String((data.data?.length ?? 0) + 1), active: true })
@@ -33,7 +36,7 @@ export default function CategoriasPage() {
     if (!edit.name.trim()) return toast('Escribe el nombre', 'err')
     setBusy(true)
     try {
-      const payload = { name: edit.name.trim(), slug: edit.slug.trim() || slugify(edit.name), sort_order: Number(edit.sort_order) || 0, active: edit.active }
+      const payload = { company_id: companyId, name: edit.name.trim(), slug: edit.slug.trim() || slugify(edit.name), sort_order: Number(edit.sort_order) || 0, active: edit.active }
       if (edit.id) await run(supabase.from('categories').update(payload).eq('id', edit.id))
       else await run(supabase.from('categories').insert(payload))
       toast('Categoría guardada')
@@ -56,6 +59,8 @@ export default function CategoriasPage() {
       data.reload()
     } catch (e) {
       toast(errMsg(e), 'err')
+    } finally {
+      setBusy(false)
     }
   }
 

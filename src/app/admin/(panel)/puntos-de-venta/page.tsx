@@ -18,7 +18,7 @@ interface Editing {
 }
 
 export default function PuntosDeVentaPage() {
-  const { supabase, stores, reloadStores, toast } = useAdmin()
+  const { supabase, stores, reloadStores, toast, companyId } = useAdmin()
   const [edit, setEdit] = useState<Editing | null>(null)
   const [busy, setBusy] = useState(false)
   const [deletingStore, setDeletingStore] = useState<Store | null>(null)
@@ -40,6 +40,7 @@ export default function PuntosDeVentaPage() {
     setBusy(true)
     try {
       const payload = {
+        company_id: companyId,
         name: edit.name.trim(),
         slug: edit.slug.trim() || slugify(edit.name),
         is_online: edit.is_online,
