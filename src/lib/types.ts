@@ -364,6 +364,15 @@ export interface ShippingRates {
   sfm?: number
 }
 
+export interface BankAccount {
+  id: string
+  bank: string
+  type: string
+  account: string
+  holder: string
+  cedula: string
+}
+
 export interface PublicSettings {
   name: string
   whatsapp: string
@@ -377,6 +386,7 @@ export interface PublicSettings {
   wholesaleMinUnits?: number
   wholesaleMinAmount?: number
   wholesaleEnabled?: boolean
+  bankAccounts?: BankAccount[]
 }
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {

@@ -33,7 +33,11 @@ import {
   User,
   X,
   Sparkles,
+  CreditCard,
+  Plus,
+  Landmark,
 } from 'lucide-react'
+import type { BankAccount } from '@/lib/types'
 import { PlanUpgradeModal } from '@/components/admin/PlanUpgradeModal'
 import { saveWholesaleSettingsAction, getWholesaleSettingsAction } from '@/actions/wholesale'
 import {
@@ -56,9 +60,9 @@ export default function ConfiguracionPage() {
   const [activeTab, setActiveTab] = useState<'perfil' | 'empresa' | 'apariencia' | 'tienda' | 'envios' | 'mayoristas' | 'seguridad'>('perfil')
   const [showUpgradeModal, setShowUpgradeModal] = useState(false)
 
-  // En cuenta Free, solo se permite 'perfil', 'apariencia' y 'seguridad'
+  // En cuenta Free, solo se bloquea 'mayoristas' B2B (tienda, perfil, empresa, envíos, apariencia y seguridad están disponibles)
   useEffect(() => {
-    if (isFreePlan && !['perfil', 'apariencia', 'seguridad'].includes(activeTab)) {
+    if (isFreePlan && activeTab === 'mayoristas') {
       setActiveTab('perfil')
     }
   }, [isFreePlan, activeTab])
@@ -95,6 +99,35 @@ export default function ConfiguracionPage() {
   const [storeFacebook, setStoreFacebook] = useState('')
   const [savingStore, setSavingStore] = useState(false)
   const [uploadingLogo, setUploadingLogo] = useState(false)
+
+  // Estado Cuentas Bancarias
+  const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([])
+
+  function handleAddBankAccount() {
+    setBankAccounts((prev) => [
+      ...prev,
+      {
+        id: `bank-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        bank: '',
+        type: 'Cta. Ahorros',
+        account: '',
+        holder: fullName || compName || '',
+        cedula: compRnc || '',
+      },
+    ])
+  }
+
+  function handleUpdateBankAccount(idx: number, field: keyof BankAccount, value: string) {
+    setBankAccounts((prev) => {
+      const next = [...prev]
+      next[idx] = { ...next[idx], [field]: value }
+      return next
+    })
+  }
+
+  function handleRemoveBankAccount(idx: number) {
+    setBankAccounts((prev) => prev.filter((_, i) => i !== idx))
+  }
 
   // Estado 5: Envíos (Solo Delivery y Otra Ciudad)
   const [feeDelivery, setFeeDelivery] = useState('150')
@@ -153,6 +186,20 @@ export default function ConfiguracionPage() {
       setCompAddress(company.address || '')
       setCompTax(String(company.tax_percentage ?? 18))
       setCompCurrency(company.currency || 'DOP')
+
+      const compSett = (company.settings as Record<string, any>) || {}
+      if (compSett.business_name) setStoreName(compSett.business_name)
+      if (compSett.logo_url || company.logo_url) setStoreLogoUrl(compSett.logo_url || company.logo_url || '')
+      if (compSett.catalog_slogan) setStoreSlogan(compSett.catalog_slogan)
+      if (compSett.whatsapp_number) setStoreWa(compSett.whatsapp_number)
+      if (compSett.instagram_url) setStoreInstagram(compSett.instagram_url)
+      if (compSett.tiktok_url) setStoreTiktok(compSett.tiktok_url)
+      if (compSett.facebook_url) setStoreFacebook(compSett.facebook_url)
+      if (compSett.shipping_fee_delivery !== undefined) setFeeDelivery(String(compSett.shipping_fee_delivery))
+      if (compSett.shipping_fee_other_city !== undefined) setFeeOtherCity(String(compSett.shipping_fee_other_city))
+      if (Array.isArray(compSett.bank_accounts)) {
+        setBankAccounts(compSett.bank_accounts)
+      }
     }
   }, [profile, company])
 
@@ -160,18 +207,26 @@ export default function ConfiguracionPage() {
   useEffect(() => {
     if (!settingsData.data?.settings) return
     const map = new Map(settingsData.data.settings.map((r) => [r.key, r.value]))
+    const isMaster = !company || company.id === 'c0000000-0000-0000-0000-000000000001'
 
-    setStoreName(String(map.get('business_name') ?? 'Infinite Smells'))
-    setStoreLogoUrl(String(map.get('logo_url') ?? ''))
-    setStoreSlogan(String(map.get('catalog_slogan') ?? 'Fragancias exclusivas 100% originales'))
-    setStoreWa(String(map.get('whatsapp_number') ?? '18092498196'))
-    setStoreInstagram(String(map.get('instagram_url') ?? 'https://www.instagram.com/infinitesmells_jc'))
-    setStoreTiktok(String(map.get('tiktok_url') ?? 'https://www.tiktok.com/@infinite.smells'))
-    setStoreFacebook(String(map.get('facebook_url') ?? 'https://www.facebook.com/share/1d2icEcQhn/'))
+    if (isMaster) {
+      setStoreName(String(map.get('business_name') ?? 'Infinite Smells'))
+      setStoreLogoUrl(String(map.get('logo_url') ?? ''))
+      setStoreSlogan(String(map.get('catalog_slogan') ?? 'Fragancias exclusivas 100% originales'))
+      setStoreWa(String(map.get('whatsapp_number') ?? '18092498196'))
+      setStoreInstagram(String(map.get('instagram_url') ?? 'https://www.instagram.com/infinitesmells_jc'))
+      setStoreTiktok(String(map.get('tiktok_url') ?? 'https://www.tiktok.com/@infinite.smells'))
+      setStoreFacebook(String(map.get('facebook_url') ?? 'https://www.facebook.com/share/1d2icEcQhn/'))
 
-    const baseFee = String(map.get('shipping_fee') ?? '150')
-    setFeeDelivery(String(map.get('shipping_fee_delivery') ?? baseFee))
-    setFeeOtherCity(String(map.get('shipping_fee_other_city') ?? map.get('shipping_fee_otra_ciudad') ?? '300'))
+      const baseFee = String(map.get('shipping_fee') ?? '150')
+      setFeeDelivery(String(map.get('shipping_fee_delivery') ?? baseFee))
+      setFeeOtherCity(String(map.get('shipping_fee_other_city') ?? map.get('shipping_fee_otra_ciudad') ?? '300'))
+
+      const rawBanks = map.get('bank_accounts')
+      if (Array.isArray(rawBanks) && rawBanks.length > 0) {
+        setBankAccounts(rawBanks)
+      }
+    }
 
     setWholesaleMinUnits(String(map.get('wholesale_min_units') ?? '3'))
     setWholesaleMinAmount(String(map.get('wholesale_min_amount') ?? '0'))
@@ -180,7 +235,7 @@ export default function ConfiguracionPage() {
     if (settingsData.data.pinStatus) {
       setHasCustomDangerPin(Boolean(settingsData.data.pinStatus.hasCustomPin))
     }
-  }, [settingsData.data])
+  }, [settingsData.data, company])
 
   // Acción 1: Guardar Perfil de Usuario
   async function handleSaveProfile(e: React.FormEvent) {
@@ -324,13 +379,14 @@ export default function ConfiguracionPage() {
     }
   }
 
-  // Acción 4: Guardar Ajustes de Tienda Online & Redes Sociales
+  // Acción 4: Guardar Ajustes de Tienda Online, Redes y Cuentas Bancarias
   async function handleSaveStoreSettings(e: React.FormEvent) {
     e.preventDefault()
     setSavingStore(true)
     try {
       const formattedWa = storeWa.trim() ? waNumber(storeWa) : ''
       const res = await saveSettingsAction({
+        companyId: company?.id || companyId,
         businessName: storeName.trim() || 'Infinite Smells',
         logoUrl: storeLogoUrl.trim() || undefined,
         slogan: storeSlogan.trim() || undefined,
@@ -340,13 +396,15 @@ export default function ConfiguracionPage() {
         facebookUrl: storeFacebook.trim() || undefined,
         shippingFeeDelivery: Number(feeDelivery) || 0,
         shippingFeeOtherCity: Number(feeOtherCity) || 0,
+        bankAccounts: bankAccounts,
       })
 
       if (!res.success) {
         return toast(res.error || 'Error al guardar tienda', 'err')
       }
 
-      toast('Identidad de la tienda online y redes guardadas con éxito')
+      toast('Identidad de la tienda, redes y cuentas bancarias guardadas con éxito')
+      reloadCompany()
       settingsData.reload()
     } catch (e: any) {
       toast(e?.message || 'Error al guardar tienda', 'err')
@@ -515,20 +573,18 @@ export default function ConfiguracionPage() {
           <span>Mi Perfil</span>
         </button>
 
-        {!isFreePlan && (
-          <button
-            type="button"
-            onClick={() => setActiveTab('empresa')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
-              activeTab === 'empresa'
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
-                : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
-            }`}
-          >
-            <Building2 size={14} />
-            <span>Empresa & Fiscal</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => setActiveTab('empresa')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+            activeTab === 'empresa'
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+              : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
+          }`}
+        >
+          <Building2 size={14} />
+          <span>Empresa & Fiscal</span>
+        </button>
 
         <button
           type="button"
@@ -543,47 +599,45 @@ export default function ConfiguracionPage() {
           <span>Apariencia (Claro / Oscuro)</span>
         </button>
 
+        <button
+          type="button"
+          onClick={() => setActiveTab('tienda')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+            activeTab === 'tienda'
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+              : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
+          }`}
+        >
+          <Globe size={14} />
+          <span>Editar Página & Redes</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('envios')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+            activeTab === 'envios'
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+              : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
+          }`}
+        >
+          <Truck size={14} />
+          <span>Tarifas de Envíos</span>
+        </button>
+
         {!isFreePlan && (
-          <>
-            <button
-              type="button"
-              onClick={() => setActiveTab('tienda')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
-                activeTab === 'tienda'
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
-                  : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
-              }`}
-            >
-              <Globe size={14} />
-              <span>Editar Página & Redes</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('envios')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
-                activeTab === 'envios'
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
-                  : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
-              }`}
-            >
-              <Truck size={14} />
-              <span>Tarifas de Envíos</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('mayoristas')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
-                activeTab === 'mayoristas'
-                  ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-sm'
-                  : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
-              }`}
-            >
-              <Crown size={14} />
-              <span>Ventas al por Mayor (B2B)</span>
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={() => setActiveTab('mayoristas')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+              activeTab === 'mayoristas'
+                ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-sm'
+                : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
+            }`}
+          >
+            <Crown size={14} />
+            <span>Ventas al por Mayor (B2B)</span>
+          </button>
         )}
 
         <button
@@ -714,7 +768,7 @@ export default function ConfiguracionPage() {
           )}
 
           {/* ================= PESTAÑA 2: EMPRESA & FISCAL ================= */}
-          {activeTab === 'empresa' && !isFreePlan && (
+          {activeTab === 'empresa' && (
             <div className="max-w-2xl space-y-6 animate-fade-in">
               <LiquidCard>
                 <form onSubmit={handleSaveCompany} className="space-y-5">
@@ -918,7 +972,7 @@ export default function ConfiguracionPage() {
           )}
 
           {/* ================= PESTAÑA 4: EDITAR PÁGINA & REDES SOCIALES ================= */}
-          {activeTab === 'tienda' && !isFreePlan && (
+          {activeTab === 'tienda' && (
             <div className="max-w-2xl space-y-6 animate-fade-in">
               <LiquidCard>
                 <form onSubmit={handleSaveStoreSettings} className="space-y-6">
@@ -1067,6 +1121,152 @@ export default function ConfiguracionPage() {
                     </div>
                   </div>
 
+                  {/* SECCIÓN CUENTAS BANCARIAS PARA TRANSFERENCIAS */}
+                  <div className="space-y-4 pt-5 border-t border-white/10">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-semibold text-sm text-sand-50 flex items-center gap-1.5">
+                            <CreditCard size={16} className="text-emerald-400" /> Cuentas Bancarias para Transferencias
+                          </h4>
+                          <span className="rounded-full bg-emerald-500/20 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-mono font-bold text-emerald-300">
+                            {bankAccounts.length} {bankAccounts.length === 1 ? 'cuenta' : 'cuentas'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-sand-200/60 mt-0.5">
+                          Estas cuentas se mostrarán a tus clientes cuando seleccionen pago por transferencia en el carrito.
+                          Si no agregas ninguna cuenta, a tus clientes les aparecerá un aviso de que no hay datos disponibles.
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleAddBankAccount}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-2 text-xs shadow-sm transition active:scale-95 shrink-0 self-start sm:self-auto cursor-pointer"
+                      >
+                        <Plus size={14} />
+                        <span>Agregar Cuenta Bancaria</span>
+                      </button>
+                    </div>
+
+                    {bankAccounts.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-white/15 bg-white/[0.02] p-6 text-center space-y-2">
+                        <div className="mx-auto grid h-10 w-10 place-items-center rounded-xl bg-white/[0.04] text-sand-200/50">
+                          <Landmark size={20} />
+                        </div>
+                        <p className="text-xs font-medium text-sand-100">
+                          No tienes cuentas bancarias configuradas
+                        </p>
+                        <p className="text-[11px] text-sand-200/50 max-w-md mx-auto">
+                          Al estar vacío, en la página del carrito aparecerá un mensaje indicando que la tienda no tiene datos bancarios y se les sugerirá pagar en efectivo o por WhatsApp.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleAddBankAccount}
+                          className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400 hover:text-emerald-300 underline underline-offset-4 cursor-pointer"
+                        >
+                          <Plus size={13} /> Agregar una cuenta bancaria ahora
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-4">
+                        {bankAccounts.map((acc, idx) => (
+                          <div
+                            key={acc.id || idx}
+                            className="config-subcard rounded-2xl border border-black/10 bg-black/[0.03] dark:border-white/10 dark:bg-black/30 p-4 space-y-4 shadow-sm dark:shadow-none animate-fade-in"
+                          >
+                            <div className="flex items-center justify-between border-b border-white/5 pb-2">
+                              <span className="text-xs font-bold text-sand-100 flex items-center gap-2">
+                                <span className="grid h-5 w-5 place-items-center rounded-md bg-emerald-500/20 text-[10px] font-mono text-emerald-300 font-bold">
+                                  {idx + 1}
+                                </span>
+                                <span>{acc.bank.trim() ? acc.bank : `Cuenta Bancaria #${idx + 1}`}</span>
+                                {acc.type && (
+                                  <span className="text-[10px] text-sand-200/50 font-normal">
+                                    ({acc.type})
+                                  </span>
+                                )}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveBankAccount(idx)}
+                                className="flex items-center gap-1 text-[11px] text-rose-400/80 hover:text-rose-300 transition cursor-pointer"
+                                title="Eliminar cuenta"
+                              >
+                                <Trash2 size={13} />
+                                <span>Eliminar</span>
+                              </button>
+                            </div>
+
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <Field label="Nombre del Banco" hint="Ej: Banreservas, BHD, Popular, Qik...">
+                                <input
+                                  className="field"
+                                  value={acc.bank}
+                                  onChange={(e) => handleUpdateBankAccount(idx, 'bank', e.target.value)}
+                                  placeholder="Ej: Banreservas"
+                                  required
+                                />
+                              </Field>
+
+                              <Field label="Tipo de Cuenta">
+                                <select
+                                  className="field"
+                                  value={acc.type || 'Cta. Ahorros'}
+                                  onChange={(e) => handleUpdateBankAccount(idx, 'type', e.target.value)}
+                                >
+                                  <option value="Cta. Ahorros">Cta. Ahorros</option>
+                                  <option value="Cta. Corriente">Cta. Corriente</option>
+                                  <option value="Cta. Nómina">Cta. Nómina</option>
+                                  <option value="Cta. Dólares">Cta. Dólares</option>
+                                </select>
+                              </Field>
+                            </div>
+
+                            <div className="grid gap-3 sm:grid-cols-3">
+                              <Field label="Número de Cuenta">
+                                <input
+                                  className="field font-mono font-bold"
+                                  value={acc.account}
+                                  onChange={(e) => handleUpdateBankAccount(idx, 'account', e.target.value)}
+                                  placeholder="Ej: 9607214953"
+                                  required
+                                />
+                              </Field>
+
+                              <Field label="Titular de la Cuenta">
+                                <input
+                                  className="field"
+                                  value={acc.holder}
+                                  onChange={(e) => handleUpdateBankAccount(idx, 'holder', e.target.value)}
+                                  placeholder="Nombre completo del titular"
+                                  required
+                                />
+                              </Field>
+
+                              <Field label="Cédula / RNC (Opcional)">
+                                <input
+                                  className="field font-mono"
+                                  value={acc.cedula}
+                                  onChange={(e) => handleUpdateBankAccount(idx, 'cedula', e.target.value)}
+                                  placeholder="402-XXXXXXX-X"
+                                />
+                              </Field>
+                            </div>
+
+                            {acc.bank && acc.account && (
+                              <div className="rounded-xl bg-emerald-500/[0.07] border border-emerald-500/20 px-3 py-2 text-[11px] text-emerald-300 flex items-center justify-between">
+                                <span className="truncate">
+                                  <strong>Vista previa:</strong> {acc.bank} · {acc.type || 'Cta. Ahorros'} · {acc.account} ({acc.holder})
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   <button
                     type="submit"
                     disabled={savingStore}
@@ -1081,7 +1281,7 @@ export default function ConfiguracionPage() {
           )}
 
           {/* ================= PESTAÑA 5: TARIFAS DE ENVÍOS (SIN SFM) ================= */}
-          {activeTab === 'envios' && !isFreePlan && (
+          {activeTab === 'envios' && (
             <div className="max-w-2xl space-y-6 animate-fade-in">
               <LiquidCard>
                 <form onSubmit={handleSaveShipping} className="space-y-5">

@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { getAdminClient } from '@/lib/supabase/admin'
 import { FALLBACK_WHATSAPP, BRAND } from './config'
-import type { CatalogProduct, Category, PublicSettings, DecantOption, Store, Company } from './types'
+import type { CatalogProduct, Category, PublicSettings, DecantOption, Store, Company, BankAccount } from './types'
 import type { MotherBottle } from '@/actions/decants'
 
 // ID de la empresa Infinite Smells en la base de datos multiempresa SaaS
@@ -441,6 +441,13 @@ export async function getPublicSettings(companyIdOrSlug?: string): Promise<Publi
     const wholesaleMinAmount = map.wholesale_min_amount !== undefined ? Number(map.wholesale_min_amount) : 0
     const wholesaleEnabled = map.wholesale_enabled !== false
 
+    let bankAccounts: BankAccount[] = []
+    if (Array.isArray(map.bank_accounts)) {
+      bankAccounts = (map.bank_accounts as BankAccount[]).filter(
+        (b) => b && typeof b === 'object' && b.bank && b.account
+      )
+    }
+
     return {
       name: company.name || String(map.business_name ?? BRAND),
       whatsapp: wa || FALLBACK_WHATSAPP,
@@ -458,6 +465,7 @@ export async function getPublicSettings(companyIdOrSlug?: string): Promise<Publi
       wholesaleMinUnits,
       wholesaleMinAmount,
       wholesaleEnabled,
+      bankAccounts,
     }
   }
 
@@ -484,6 +492,48 @@ export async function getPublicSettings(companyIdOrSlug?: string): Promise<Publi
   const wholesaleMinAmount = map.has('wholesale_min_amount') ? Number(map.get('wholesale_min_amount')) : 0
   const wholesaleEnabled = map.get('wholesale_enabled') !== false
 
+  let bankAccounts: BankAccount[] = []
+  const rawBankVal = map.get('bank_accounts')
+  if (Array.isArray(rawBankVal)) {
+    bankAccounts = (rawBankVal as BankAccount[]).filter((b) => b && typeof b === 'object' && b.bank && b.account)
+  } else if (typeof rawBankVal === 'string') {
+    try {
+      const parsed = JSON.parse(rawBankVal)
+      if (Array.isArray(parsed)) {
+        bankAccounts = parsed.filter((b: any) => b && typeof b === 'object' && b.bank && b.account)
+      }
+    } catch {}
+  }
+  // Si para Infinite Smells aún no se han configurado cuentas en BD, proporcionar las predeterminadas de Infinite Smells
+  if (bankAccounts.length === 0 && (!rawBankVal || rawBankVal === '')) {
+    bankAccounts = [
+      {
+        id: 'banreservas',
+        bank: 'Banreservas',
+        type: 'Cta. Ahorros',
+        account: '9607214953',
+        holder: 'Jordany Castaños',
+        cedula: '402-0658195-7',
+      },
+      {
+        id: 'bhd',
+        bank: 'Banco BHD',
+        type: 'Cta. Ahorros',
+        account: '35905750021',
+        holder: 'Jordany Castaños',
+        cedula: '402-0658195-7',
+      },
+      {
+        id: 'popular',
+        bank: 'Banco Popular',
+        type: 'Cta. Ahorros',
+        account: '846275493',
+        holder: 'Jordany Castaños Genao',
+        cedula: '402-0658195-7',
+      },
+    ]
+  }
+
   return {
     name: String(map.get('business_name') ?? BRAND),
     whatsapp: wa || FALLBACK_WHATSAPP,
@@ -501,5 +551,6 @@ export async function getPublicSettings(companyIdOrSlug?: string): Promise<Publi
     wholesaleMinUnits,
     wholesaleMinAmount,
     wholesaleEnabled,
+    bankAccounts,
   }
 }

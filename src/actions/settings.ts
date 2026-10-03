@@ -4,7 +4,10 @@ import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { createClient } from '@supabase/supabase-js'
 
+import type { BankAccount } from '@/lib/types'
+
 export interface SaveSettingsInput {
+  companyId?: string
   businessName: string
   whatsappNumber: string
   shippingFeeDelivery: number
@@ -15,10 +18,11 @@ export interface SaveSettingsInput {
   instagramUrl?: string
   tiktokUrl?: string
   facebookUrl?: string
+  bankAccounts?: BankAccount[]
 }
 
 /**
- * Guarda los ajustes de la tienda online, marca, redes sociales y tarifas de envío.
+ * Guarda los ajustes de la tienda online, marca, redes sociales, tarifas de envío y cuentas bancarias.
  */
 export async function saveSettingsAction(params: SaveSettingsInput) {
   try {
@@ -33,32 +37,91 @@ export async function saveSettingsAction(params: SaveSettingsInput) {
 
     const admin = getAdminClient()
 
+    let targetCompanyId = params.companyId
+    if (!targetCompanyId) {
+      const { data: prof } = await admin
+        .from('profiles')
+        .select('default_company_id, is_super_admin')
+        .eq('id', user.id)
+        .maybeSingle()
+      targetCompanyId = prof?.default_company_id || 'c0000000-0000-0000-0000-000000000001'
+    }
+
     const deliveryFee = Math.max(0, Number(params.shippingFeeDelivery) || 0)
     const sfmFee = Math.max(0, Number(params.shippingFeeSfm) || 0)
     const otherCityFee = Math.max(0, Number(params.shippingFeeOtherCity) || 0)
 
-    const payload = [
-      { key: 'business_name', value: params.businessName.trim() || 'Infinite Smells', is_public: true },
-      { key: 'whatsapp_number', value: params.whatsappNumber.trim(), is_public: true },
-      { key: 'shipping_fee', value: deliveryFee, is_public: true },
-      { key: 'shipping_fee_delivery', value: deliveryFee, is_public: true },
-      { key: 'shipping_fee_sfm', value: sfmFee, is_public: true },
-      { key: 'shipping_fee_other_city', value: otherCityFee, is_public: true },
-      { key: 'logo_url', value: params.logoUrl?.trim() || '', is_public: true },
-      { key: 'catalog_slogan', value: params.slogan?.trim() || '', is_public: true },
-      { key: 'instagram_url', value: params.instagramUrl?.trim() || '', is_public: true },
-      { key: 'tiktok_url', value: params.tiktokUrl?.trim() || '', is_public: true },
-      { key: 'facebook_url', value: params.facebookUrl?.trim() || '', is_public: true },
-    ]
+    const cleanBankAccounts: BankAccount[] = (params.bankAccounts || [])
+      .map((acc, idx) => ({
+        id: acc.id || `bank-${idx}-${Date.now()}`,
+        bank: (acc.bank || '').trim(),
+        type: (acc.type || 'Cta. Ahorros').trim(),
+        account: (acc.account || '').trim(),
+        holder: (acc.holder || '').trim(),
+        cedula: (acc.cedula || '').trim(),
+      }))
+      .filter((acc) => acc.bank && acc.account)
 
-    let { error } = await admin.from('settings').upsert(payload, { onConflict: 'key' })
-    if (error) {
-      const userRes = await userClient.from('settings').upsert(payload, { onConflict: 'key' })
-      error = userRes.error
+    if (targetCompanyId) {
+      const { data: comp } = await admin
+        .from('companies')
+        .select('settings')
+        .eq('id', targetCompanyId)
+        .maybeSingle()
+
+      const prevSettings = (comp?.settings as Record<string, any>) || {}
+      const updatedSettings = {
+        ...prevSettings,
+        business_name: params.businessName.trim() || 'Infinite Smells',
+        whatsapp_number: params.whatsappNumber.trim(),
+        shipping_fee: deliveryFee,
+        shipping_fee_delivery: deliveryFee,
+        shipping_fee_sfm: sfmFee,
+        shipping_fee_other_city: otherCityFee,
+        logo_url: params.logoUrl?.trim() || '',
+        catalog_slogan: params.slogan?.trim() || '',
+        instagram_url: params.instagramUrl?.trim() || '',
+        tiktok_url: params.tiktokUrl?.trim() || '',
+        facebook_url: params.facebookUrl?.trim() || '',
+        bank_accounts: cleanBankAccounts,
+      }
+
+      await admin
+        .from('companies')
+        .update({
+          name: params.businessName.trim() || undefined,
+          logo_url: params.logoUrl?.trim() || null,
+          settings: updatedSettings,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', targetCompanyId)
     }
 
-    if (error) {
-      return { success: false, error: error.message }
+    if (!targetCompanyId || targetCompanyId === 'c0000000-0000-0000-0000-000000000001') {
+      const payload = [
+        { key: 'business_name', value: params.businessName.trim() || 'Infinite Smells', is_public: true },
+        { key: 'whatsapp_number', value: params.whatsappNumber.trim(), is_public: true },
+        { key: 'shipping_fee', value: deliveryFee, is_public: true },
+        { key: 'shipping_fee_delivery', value: deliveryFee, is_public: true },
+        { key: 'shipping_fee_sfm', value: sfmFee, is_public: true },
+        { key: 'shipping_fee_other_city', value: otherCityFee, is_public: true },
+        { key: 'logo_url', value: params.logoUrl?.trim() || '', is_public: true },
+        { key: 'catalog_slogan', value: params.slogan?.trim() || '', is_public: true },
+        { key: 'instagram_url', value: params.instagramUrl?.trim() || '', is_public: true },
+        { key: 'tiktok_url', value: params.tiktokUrl?.trim() || '', is_public: true },
+        { key: 'facebook_url', value: params.facebookUrl?.trim() || '', is_public: true },
+        { key: 'bank_accounts', value: cleanBankAccounts, is_public: true },
+      ]
+
+      let { error } = await admin.from('settings').upsert(payload, { onConflict: 'key' })
+      if (error) {
+        const userRes = await userClient.from('settings').upsert(payload, { onConflict: 'key' })
+        error = userRes.error
+      }
+
+      if (error) {
+        return { success: false, error: error.message }
+      }
     }
 
     return { success: true }

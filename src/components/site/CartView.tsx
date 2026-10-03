@@ -8,47 +8,10 @@ import { useCart } from './CartProvider'
 import { money, waLink } from '@/lib/format'
 import { buildOrderMessage } from '@/lib/whatsapp'
 import { finalizeCheckout, verifyCollaboratorCode } from '@/actions/checkout'
-import type { CatalogProduct, Priced, PricedLine } from '@/lib/types'
+import type { CatalogProduct, Priced, PricedLine, BankAccount } from '@/lib/types'
 
 type Delivery = 'pickup' | 'delivery'
 type PaymentMethod = 'transfer' | 'cash'
-type BankId = 'banreservas' | 'bhd' | 'popular'
-
-interface BankAccount {
-  id: BankId
-  bank: string
-  type: string
-  account: string
-  holder: string
-  cedula: string
-}
-
-const BANK_ACCOUNTS: BankAccount[] = [
-  {
-    id: 'banreservas',
-    bank: 'Banreservas',
-    type: 'Cta. Ahorros',
-    account: '9607214953',
-    holder: 'Jordany Castaños',
-    cedula: '402-0658195-7',
-  },
-  {
-    id: 'bhd',
-    bank: 'Banco BHD',
-    type: 'Cta. Ahorros',
-    account: '35905750021',
-    holder: 'Jordany Castaños',
-    cedula: '402-0658195-7',
-  },
-  {
-    id: 'popular',
-    bank: 'Banco Popular',
-    type: 'Cta. Ahorros',
-    account: '846275493',
-    holder: 'Jordany Castaños Genao',
-    cedula: '402-0658195-7',
-  },
-]
 
 interface Done {
   number: number
@@ -67,6 +30,7 @@ export function CartView({
   whatsapp,
   business,
   shippingRates,
+  bankAccounts: initialBankAccounts,
 }: {
   whatsapp: string
   business: string
@@ -75,6 +39,7 @@ export function CartView({
     otherCity: number
     sfm?: number
   }
+  bankAccounts?: BankAccount[]
 }) {
   const supabase = getSupabase()
   const { lines, ready, code, setQty, remove, clear, setCode, isWholesale, wholesaleCustomer, wholesaleSettings } = useCart()
@@ -96,7 +61,37 @@ export function CartView({
   const [delivery, setDelivery] = useState<Delivery>('pickup')
   const [shippingZone, setShippingZone] = useState<'delivery' | 'other_city'>('delivery')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('transfer')
-  const [selectedBank, setSelectedBank] = useState<BankId>('banreservas')
+  const [bankAccounts, setBankAccounts] = useState<BankAccount[]>(initialBankAccounts ?? [])
+  const [selectedBank, setSelectedBank] = useState<string>(initialBankAccounts?.[0]?.id ?? '')
+
+  useEffect(() => {
+    if (initialBankAccounts !== undefined) {
+      setBankAccounts(initialBankAccounts)
+      if (initialBankAccounts.length > 0 && !initialBankAccounts.some((b) => b.id === selectedBank)) {
+        setSelectedBank(initialBankAccounts[0].id)
+      }
+    }
+  }, [initialBankAccounts])
+
+  useEffect(() => {
+    if (bankAccounts.length > 0 && (!selectedBank || !bankAccounts.some((b) => b.id === selectedBank))) {
+      setSelectedBank(bankAccounts[0].id)
+    }
+  }, [bankAccounts, selectedBank])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const urlTenant = params.get('empresa') || params.get('c')
+    if (!urlTenant) {
+      try {
+        const savedTenant = sessionStorage.getItem('infinite_active_store_slug')
+        if (savedTenant && savedTenant !== 'infinite-smells') {
+          window.location.replace(`/carrito?empresa=${encodeURIComponent(savedTenant)}`)
+        }
+      } catch {}
+    }
+  }, [])
   const [paymentReference, setPaymentReference] = useState('')
   const [receiptFile, setReceiptFile] = useState<File | null>(null)
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null)
@@ -335,8 +330,13 @@ export function CartView({
     if (name.trim().length < 2) return setErr('Escribe tu nombre.')
     if (phone.trim().length < 7) return setErr('Escribe un teléfono válido.')
     if (delivery === 'delivery' && address.trim().length < 5) return setErr('Escribe la dirección de entrega.')
-    if (paymentMethod === 'transfer' && !receiptFile) {
-      return setErr('Para pagar por transferencia es obligatorio adjuntar la foto o captura del comprobante.')
+    if (paymentMethod === 'transfer') {
+      if (bankAccounts.length === 0) {
+        return setErr('Esta tienda no tiene cuentas bancarias configuradas para transferencias. Por favor selecciona pago en efectivo o comunícate por WhatsApp.')
+      }
+      if (!receiptFile) {
+        return setErr('Para pagar por transferencia es obligatorio adjuntar la foto o captura del comprobante.')
+      }
     }
 
     setSending(true)
@@ -367,10 +367,11 @@ export function CartView({
       }
     }
 
-    const currentBankObj = BANK_ACCOUNTS.find((b) => b.id === selectedBank) || BANK_ACCOUNTS[0]
-    const paymentMethodLabel = paymentMethod === 'transfer'
-      ? `Transferencia (${currentBankObj.bank})`
-      : (delivery === 'delivery' ? 'Efectivo contra entrega' : 'Efectivo al retirar en tienda')
+    let paymentMethodLabel = delivery === 'delivery' ? 'Efectivo contra entrega' : 'Efectivo al retirar en tienda'
+    if (paymentMethod === 'transfer') {
+      const currentBankObj = bankAccounts.find((b) => b.id === selectedBank) || bankAccounts[0]
+      paymentMethodLabel = currentBankObj ? `Transferencia (${currentBankObj.bank})` : 'Transferencia Bancaria'
+    }
 
     const wholesaleNote = isWholesale
       ? `[PEDIDO MAYORISTA B2B] Cliente: ${wholesaleCustomer?.name || name} (Código: ${wholesaleCustomer?.code || ''})`
@@ -775,87 +776,122 @@ export function CartView({
           {/* Detalle si es Transferencia */}
           {paymentMethod === 'transfer' && (
             <div className="space-y-4 animate-fade-in">
-              <div>
-                <span className="mb-2 block text-xs font-medium uppercase tracking-wider text-army-700">
-                  Selecciona tu banco para ver los datos de la cuenta
-                </span>
-                <div className="grid grid-cols-3 gap-2">
-                  {BANK_ACCOUNTS.map((b) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      onClick={() => setSelectedBank(b.id)}
-                      className={`rounded-xl border p-2.5 text-center text-xs transition ${
-                        selectedBank === b.id
-                          ? 'border-army-800 bg-army-100 font-semibold text-army-950 shadow-sm'
-                          : 'border-black/10 bg-white/60 text-black/60 hover:bg-white'
-                      }`}
-                    >
-                      {b.bank}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Tarjeta de Datos Bancarios */}
-              {(() => {
-                const b = BANK_ACCOUNTS.find((item) => item.id === selectedBank) || BANK_ACCOUNTS[0]
-                return (
-                  <div className="rounded-2xl border border-army-800/15 bg-white/80 p-4 space-y-3">
-                    <div className="flex items-center justify-between border-b border-black/5 pb-2">
-                      <div>
-                        <p className="text-xs font-semibold text-army-900">{b.bank}</p>
-                        <p className="text-[11px] text-black/50">{b.type}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => copyToClipboard(b.account, b.id)}
-                        className="flex items-center gap-1.5 rounded-lg bg-army-50 px-2.5 py-1.5 text-xs font-medium text-army-800 transition hover:bg-army-100 active:scale-95"
-                        title="Copiar número de cuenta"
+              {bankAccounts.length === 0 ? (
+                /* MENSAJE SIN DATOS CUANDO EL DUEÑO NO HA PUESTO NADA */
+                <div className="rounded-2xl border border-amber-500/20 bg-amber-50/70 p-6 text-center space-y-3 dark:border-amber-500/30 dark:bg-amber-950/20 animate-fade-in">
+                  <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-amber-500/15 text-amber-700 dark:text-amber-400">
+                    <Building2 size={24} />
+                  </div>
+                  <div>
+                    <h4 className="font-display text-lg font-semibold text-army-950 dark:text-sand-50">
+                      Sin datos bancarios registrados
+                    </h4>
+                    <p className="mt-1 text-xs text-black/65 dark:text-sand-200/70 max-w-md mx-auto leading-relaxed">
+                      Esta tienda aún no ha configurado sus cuentas bancarias para recibir pagos por transferencia.
+                      Puedes seleccionar <strong>Efectivo</strong> o coordinar el pago directamente con la tienda por WhatsApp.
+                    </p>
+                  </div>
+                  {whatsapp && (
+                    <div className="pt-1">
+                      <a
+                        href={waLink(whatsapp, `Hola ${business}, deseo consultar los datos bancarios para realizar el pago de mi pedido.`)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs px-4 py-2 shadow-sm transition active:scale-95"
                       >
-                        {copiedBank === b.id ? (
-                          <>
-                            <Check size={14} className="text-emerald-700" />
-                            <span className="text-emerald-800 font-medium">¡Copiado!</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy size={14} />
-                            <span>Copiar cuenta</span>
-                          </>
-                        )}
-                      </button>
+                        <MessageCircle size={14} /> Consultar datos por WhatsApp
+                      </a>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                      <div>
-                        <span className="block text-[11px] text-black/45">Número de cuenta:</span>
-                        <span className="font-mono text-sm font-bold tracking-wide text-army-950">{b.account}</span>
-                      </div>
-                      <div>
-                        <span className="block text-[11px] text-black/45">Titular:</span>
-                        <span className="font-medium text-army-950">{b.holder}</span>
-                      </div>
-                      <div>
-                        <span className="block text-[11px] text-black/45">Cédula:</span>
-                        <span className="font-mono text-army-900">{b.cedula}</span>
-                      </div>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <span className="mb-2 block text-xs font-medium uppercase tracking-wider text-army-700">
+                      Selecciona tu banco para ver los datos de la cuenta
+                    </span>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {bankAccounts.map((b) => (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => setSelectedBank(b.id)}
+                          className={`rounded-xl border p-2.5 text-center text-xs transition ${
+                            selectedBank === b.id
+                              ? 'border-army-800 bg-army-100 font-semibold text-army-950 shadow-sm'
+                              : 'border-black/10 bg-white/60 text-black/60 hover:bg-white'
+                          }`}
+                        >
+                          {b.bank}
+                        </button>
+                      ))}
                     </div>
                   </div>
-                )
-              })()}
 
-              {/* Referencia de Pago (Opcional) */}
-              <label className="block">
-                <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-army-700">
-                  Número de Referencia / Comprobante (opcional)
-                </span>
-                <input
-                  className="field !py-2.5 font-mono text-sm uppercase"
-                  placeholder="Ej: 1492049"
-                  value={paymentReference}
-                  onChange={(e) => setPaymentReference(e.target.value)}
-                />
-              </label>
+                  {/* Tarjeta de Datos Bancarios */}
+                  {(() => {
+                    const b = bankAccounts.find((item) => item.id === selectedBank) || bankAccounts[0]
+                    if (!b) return null
+                    return (
+                      <div className="rounded-2xl border border-army-800/15 bg-white/80 p-4 space-y-3">
+                        <div className="flex items-center justify-between border-b border-black/5 pb-2">
+                          <div>
+                            <p className="text-xs font-semibold text-army-900">{b.bank}</p>
+                            <p className="text-[11px] text-black/50">{b.type}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => copyToClipboard(b.account, b.id)}
+                            className="flex items-center gap-1.5 rounded-lg bg-army-50 px-2.5 py-1.5 text-xs font-medium text-army-800 transition hover:bg-army-100 active:scale-95"
+                            title="Copiar número de cuenta"
+                          >
+                            {copiedBank === b.id ? (
+                              <>
+                                <Check size={14} className="text-emerald-700" />
+                                <span className="text-emerald-800 font-medium">¡Copiado!</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy size={14} />
+                                <span>Copiar cuenta</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                          <div>
+                            <span className="block text-[11px] text-black/45">Número de cuenta:</span>
+                            <span className="font-mono text-sm font-bold tracking-wide text-army-950">{b.account}</span>
+                          </div>
+                          <div>
+                            <span className="block text-[11px] text-black/45">Titular:</span>
+                            <span className="font-medium text-army-950">{b.holder}</span>
+                          </div>
+                          {b.cedula && (
+                            <div>
+                              <span className="block text-[11px] text-black/45">Cédula:</span>
+                              <span className="font-mono text-army-900">{b.cedula}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })()}
+
+                  {/* Referencia de Pago (Opcional) */}
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-army-700">
+                      Número de Referencia / Comprobante (opcional)
+                    </span>
+                    <input
+                      className="field !py-2.5 font-mono text-sm uppercase"
+                      placeholder="Ej: 1492049"
+                      value={paymentReference}
+                      onChange={(e) => setPaymentReference(e.target.value)}
+                    />
+                  </label>
+                </>
+              )}
 
               {/* Subida de Foto de Comprobante (Obligatoria) */}
               <div className="space-y-2">
