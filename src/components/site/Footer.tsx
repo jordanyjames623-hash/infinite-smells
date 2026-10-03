@@ -98,11 +98,13 @@ export function Footer({ name = 'Infinite Smells', whatsapp, instagram, tiktok, 
               Navegación
             </h4>
             <ul className="mt-4 space-y-2.5 text-sm">
-              <li>
-                <Link href={homeHref} className="text-black/75 transition hover:text-army-900">
-                  Inicio
-                </Link>
-              </li>
+              {!activeTenant && (
+                <li>
+                  <Link href={homeHref} className="text-black/75 transition hover:text-army-900">
+                    Inicio
+                  </Link>
+                </li>
+              )}
               <li>
                 <Link href={catalogHref} className="text-black/75 transition hover:text-army-900">
                   Catálogo

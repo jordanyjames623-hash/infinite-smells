@@ -31,7 +31,7 @@ export function Header() {
       try {
         sessionStorage.setItem('infinite_active_store_slug', currentTenantSlug)
       } catch {}
-    } else if (pathname === '/carrito') {
+    } else if (pathname === '/carrito' || pathname.startsWith('/producto')) {
       try {
         const saved = sessionStorage.getItem('infinite_active_store_slug')
         if (saved) setActiveTenant(saved)
@@ -74,11 +74,10 @@ export function Header() {
   const homeHref = activeTenant ? `/catalogo/${activeTenant}` : '/'
   const cartHref = activeTenant ? `/carrito?empresa=${activeTenant}` : '/carrito'
 
+  // Para tiendas externas (demás negocios), solo debe mostrarse "Catálogo", sin "Inicio" ni "Contacto"
   const links = activeTenant
     ? [
-        { href: `/catalogo/${activeTenant}`, label: 'Inicio' },
         { href: `/catalogo/${activeTenant}`, label: 'Catálogo' },
-        { href: '#contacto', label: 'Contacto' },
       ]
     : [
         { href: '/', label: 'Inicio' },
