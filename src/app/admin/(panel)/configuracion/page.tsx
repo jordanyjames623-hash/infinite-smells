@@ -32,7 +32,9 @@ import {
   UploadCloud,
   User,
   X,
+  Sparkles,
 } from 'lucide-react'
+import { PlanUpgradeModal } from '@/components/admin/PlanUpgradeModal'
 import { saveWholesaleSettingsAction, getWholesaleSettingsAction } from '@/actions/wholesale'
 import {
   saveSettingsAction,
@@ -44,10 +46,22 @@ import {
 } from '@/actions/settings'
 
 export default function ConfiguracionPage() {
-  const { company, companyId, profile, supabase, toast, reloadCompany } = useAdmin()
+  const { company, companyId, profile, supabase, toast, reloadCompany, planId, isSuperAdmin } = useAdmin()
+
+  // Determinar si la empresa actual está en el Plan Free
+  const currentPlan = (company?.plan_id || planId || 'free').toLowerCase()
+  const isFreePlan = !isSuperAdmin && (currentPlan === 'free' || currentPlan === 'basic')
 
   // Control de Pestañas
   const [activeTab, setActiveTab] = useState<'perfil' | 'empresa' | 'apariencia' | 'tienda' | 'envios' | 'mayoristas' | 'seguridad'>('perfil')
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false)
+
+  // En cuenta Free, solo se permite 'perfil', 'apariencia' y 'seguridad'
+  useEffect(() => {
+    if (isFreePlan && !['perfil', 'apariencia', 'seguridad'].includes(activeTab)) {
+      setActiveTab('perfil')
+    }
+  }, [isFreePlan, activeTab])
 
   // Estado 1: Mi Perfil
   const [fullName, setFullName] = useState('')
@@ -464,7 +478,9 @@ export default function ConfiguracionPage() {
             Configuración del Sistema
           </h1>
           <p className="text-xs sm:text-sm text-sand-200/60 mt-1">
-            Gestiona tu perfil, datos fiscales de la empresa, apariencia, tienda online y seguridad.
+            {isFreePlan
+              ? 'Gestiona tu perfil personal, apariencia visual y seguridad de acceso.'
+              : 'Gestiona tu perfil, datos fiscales de la empresa, apariencia, tienda online y seguridad.'}
           </p>
         </div>
 
@@ -493,18 +509,20 @@ export default function ConfiguracionPage() {
           <span>Mi Perfil</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('empresa')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
-            activeTab === 'empresa'
-              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
-              : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
-          }`}
-        >
-          <Building2 size={14} />
-          <span>Empresa & Fiscal</span>
-        </button>
+        {!isFreePlan && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('empresa')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+              activeTab === 'empresa'
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+                : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
+            }`}
+          >
+            <Building2 size={14} />
+            <span>Empresa & Fiscal</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -519,44 +537,48 @@ export default function ConfiguracionPage() {
           <span>Apariencia (Claro / Oscuro)</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('tienda')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
-            activeTab === 'tienda'
-              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
-              : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
-          }`}
-        >
-          <Globe size={14} />
-          <span>Editar Página & Redes</span>
-        </button>
+        {!isFreePlan && (
+          <>
+            <button
+              type="button"
+              onClick={() => setActiveTab('tienda')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                activeTab === 'tienda'
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+                  : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
+              }`}
+            >
+              <Globe size={14} />
+              <span>Editar Página & Redes</span>
+            </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('envios')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
-            activeTab === 'envios'
-              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
-              : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
-          }`}
-        >
-          <Truck size={14} />
-          <span>Tarifas de Envíos</span>
-        </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('envios')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                activeTab === 'envios'
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+                  : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
+              }`}
+            >
+              <Truck size={14} />
+              <span>Tarifas de Envíos</span>
+            </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('mayoristas')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
-            activeTab === 'mayoristas'
-              ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-sm'
-              : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
-          }`}
-        >
-          <Crown size={14} />
-          <span>Ventas al por Mayor (B2B)</span>
-        </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('mayoristas')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-2xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                activeTab === 'mayoristas'
+                  ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-sm'
+                  : 'bg-white/[0.03] text-sand-200/60 hover:text-sand-100 border border-white/5'
+              }`}
+            >
+              <Crown size={14} />
+              <span>Ventas al por Mayor (B2B)</span>
+            </button>
+          </>
+        )}
 
         <button
           type="button"
@@ -570,6 +592,17 @@ export default function ConfiguracionPage() {
           <ShieldAlert size={14} />
           <span>Seguridad & Peligro</span>
         </button>
+
+        {isFreePlan && (
+          <button
+            type="button"
+            onClick={() => setShowUpgradeModal(true)}
+            className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-2xl text-[11px] font-bold text-amber-300 bg-amber-500/10 border border-amber-500/25 hover:bg-amber-500/20 transition whitespace-nowrap cursor-pointer"
+          >
+            <Sparkles size={12} className="text-amber-400" />
+            <span>Desbloquear Empresa & Tienda Pro</span>
+          </button>
+        )}
       </div>
 
       {settingsData.loading && !settingsData.data ? (
@@ -675,7 +708,7 @@ export default function ConfiguracionPage() {
           )}
 
           {/* ================= PESTAÑA 2: EMPRESA & FISCAL ================= */}
-          {activeTab === 'empresa' && (
+          {activeTab === 'empresa' && !isFreePlan && (
             <div className="max-w-2xl space-y-6 animate-fade-in">
               <LiquidCard>
                 <form onSubmit={handleSaveCompany} className="space-y-5">
@@ -879,7 +912,7 @@ export default function ConfiguracionPage() {
           )}
 
           {/* ================= PESTAÑA 4: EDITAR PÁGINA & REDES SOCIALES ================= */}
-          {activeTab === 'tienda' && (
+          {activeTab === 'tienda' && !isFreePlan && (
             <div className="max-w-2xl space-y-6 animate-fade-in">
               <LiquidCard>
                 <form onSubmit={handleSaveStoreSettings} className="space-y-6">
@@ -1042,7 +1075,7 @@ export default function ConfiguracionPage() {
           )}
 
           {/* ================= PESTAÑA 5: TARIFAS DE ENVÍOS (SIN SFM) ================= */}
-          {activeTab === 'envios' && (
+          {activeTab === 'envios' && !isFreePlan && (
             <div className="max-w-2xl space-y-6 animate-fade-in">
               <LiquidCard>
                 <form onSubmit={handleSaveShipping} className="space-y-5">
@@ -1093,7 +1126,7 @@ export default function ConfiguracionPage() {
           )}
 
           {/* ================= PESTAÑA MAYORISTAS: CONDICIONES B2B ================= */}
-          {activeTab === 'mayoristas' && (
+          {activeTab === 'mayoristas' && !isFreePlan && (
             <div className="max-w-2xl space-y-6 animate-fade-in">
               <LiquidCard>
                 <form onSubmit={handleSaveWholesale} className="space-y-5">
@@ -1386,6 +1419,14 @@ export default function ConfiguracionPage() {
           </div>
         </div>
       )}
+
+      {/* MODAL PARA MEJORAR A PLAN PRO / ENTERPRISE */}
+      <PlanUpgradeModal
+        isOpen={showUpgradeModal}
+        onClose={() => setShowUpgradeModal(false)}
+        companyName={company?.name || 'Mi Negocio'}
+        currentLimitMsg="Los módulos de Identidad Fiscal de Empresa, Personalización de Tienda Online, Tarifas de Envíos y Ventas al por Mayor (B2B) están disponibles a partir del Plan Pro."
+      />
     </div>
   )
 }

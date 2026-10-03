@@ -93,7 +93,7 @@ export const DEFAULT_PLANS: Record<string, SaaSPlan> = {
       accounting_dgii: false,
       audit: false,
       data_export: false,
-      settings: false,
+      settings: true,
       support: true,
       catalog_web: true,
       flash_sale: false,
