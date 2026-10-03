@@ -137,7 +137,8 @@ export async function getPublicWholesalePrices(): Promise<Record<string, number>
 }
 
 /**
- * Obtiene el catálogo de productos específico de la empresa indicada.
+ * Obtiene el catálogo de productos específico de la empresa indicada,
+ * sincronizando estrictamente la disponibilidad y existencia en tiempo real con la tabla inventory.
  */
 export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProduct[]> {
   const { companyId, isMaster } = await resolveCompany(companyIdOrSlug)
@@ -150,11 +151,64 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
     prodsQuery = prodsQuery.eq('company_id', companyId)
   }
 
-  const [prodsRes, bottles, wholesaleMap] = await Promise.all([
+  // 1. Obtener sucursales activas de la empresa para sincronizar el stock real
+  let storesQuery = db.from('stores').select('id, name, is_online, active')
+  if (isMaster) {
+    storesQuery = storesQuery.or(`company_id.eq.${companyId},company_id.is.null`)
+  } else {
+    storesQuery = storesQuery.eq('company_id', companyId)
+  }
+
+  const [prodsRes, bottles, wholesaleMap, storesRes] = await Promise.all([
     prodsQuery.order('featured', { ascending: false }).order('name'),
     isMaster ? getPublicMotherBottles() : Promise.resolve([]),
     isMaster ? getPublicWholesalePrices() : Promise.resolve<Record<string, number>>({}),
+    storesQuery,
   ])
+
+  const activeStores = (storesRes.data ?? []).filter((s) => s.active)
+  let onlineStore = activeStores.find((s) => s.is_online)
+
+  // Si la empresa tiene tiendas activas pero ninguna está marcada como is_online, activar la primera automáticamente
+  if (!onlineStore && activeStores.length > 0) {
+    const firstStore = activeStores[0]
+    try {
+      await db.from('stores').update({ is_online: true }).eq('id', firstStore.id)
+      firstStore.is_online = true
+      onlineStore = firstStore
+    } catch {
+      // Continuar incluso si el índice stores_single_online bloquea el update en BD
+    }
+  }
+
+  const targetStoreIds = onlineStore ? [onlineStore.id] : activeStores.map((s) => s.id)
+
+  // 2. Consultar inventario real directamente en la tabla inventory
+  const stockByProduct = new Map<string, number>()
+  if (targetStoreIds.length > 0) {
+    const { data: invRows } = await db
+      .from('inventory')
+      .select('product_id, quantity')
+      .in('store_id', targetStoreIds)
+
+    for (const inv of invRows ?? []) {
+      const current = stockByProduct.get(inv.product_id) ?? 0
+      stockByProduct.set(inv.product_id, current + Number(inv.quantity || 0))
+    }
+  } else {
+    const prodIds = ((prodsRes.data ?? []) as CatalogProduct[]).map((p) => p.id)
+    if (prodIds.length > 0) {
+      const { data: invRows } = await db
+        .from('inventory')
+        .select('product_id, quantity')
+        .in('product_id', prodIds)
+
+      for (const inv of invRows ?? []) {
+        const current = stockByProduct.get(inv.product_id) ?? 0
+        stockByProduct.set(inv.product_id, current + Number(inv.quantity || 0))
+      }
+    }
+  }
 
   const bottlesByProduct = new Map<string, MotherBottle>()
   for (const b of bottles) {
@@ -164,6 +218,16 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
   const rawList = ((prodsRes.data ?? []) as CatalogProduct[]).map((p) => {
     const bottle = bottlesByProduct.get(p.id)
     const hasDecants = Boolean(bottle && Number(bottle.remainingMl) >= 5)
+
+    // Sincronización exacta con el inventario de la empresa
+    let inStock = p.in_stock
+    let availability: 'in' | 'low' | 'out' = p.availability
+
+    const realStock = stockByProduct.get(p.id)
+    if (realStock !== undefined) {
+      inStock = realStock > 0
+      availability = realStock <= 0 ? 'out' : realStock <= 3 ? 'low' : 'in'
+    }
 
     let decantsObj: { size5ml?: DecantOption; size10ml?: DecantOption } | undefined = undefined
     if (bottle && Number(bottle.remainingMl) >= 5) {
@@ -191,6 +255,8 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
       wholesale_price: wPrice && wPrice > 0 ? wPrice : null,
       original_price: p.original_price ? Number(p.original_price) : null,
       discount_percent: p.discount_percent ? Number(p.discount_percent) : 0,
+      in_stock: inStock,
+      availability,
       has_decants: hasDecants,
       remaining_ml: bottle ? Number(bottle.remainingMl) : undefined,
       decants: decantsObj,
@@ -201,7 +267,8 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
 }
 
 /**
- * Obtiene el detalle de un producto por su slug, validando la empresa correspondiente.
+ * Obtiene el detalle de un producto por su slug, validando la empresa correspondiente
+ * y sincronizando la disponibilidad con el inventario real.
  */
 export async function getProductBySlug(slug: string, companyIdOrSlug?: string): Promise<CatalogProduct | null> {
   const { companyId, isMaster } = await resolveCompany(companyIdOrSlug)
@@ -217,10 +284,52 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
   const { data } = await query.maybeSingle()
   if (!data) return null
 
-  const [bottles, wholesaleMap] = await Promise.all([
+  // Sincronizar inventario real
+  let storesQuery = db.from('stores').select('id, name, is_online, active')
+  if (isMaster) {
+    storesQuery = storesQuery.or(`company_id.eq.${companyId},company_id.is.null`)
+  } else {
+    storesQuery = storesQuery.eq('company_id', companyId)
+  }
+
+  const [bottles, wholesaleMap, storesRes] = await Promise.all([
     isMaster ? getPublicMotherBottles() : Promise.resolve([]),
     isMaster ? getPublicWholesalePrices() : Promise.resolve<Record<string, number>>({}),
+    storesQuery,
   ])
+
+  const activeStores = (storesRes.data ?? []).filter((s) => s.active)
+  const onlineStore = activeStores.find((s) => s.is_online)
+  const targetStoreIds = onlineStore ? [onlineStore.id] : activeStores.map((s) => s.id)
+
+  let inStock = data.in_stock
+  let availability: 'in' | 'low' | 'out' = data.availability
+
+  let realStock: number | undefined = undefined
+  if (targetStoreIds.length > 0) {
+    const { data: invRows } = await db
+      .from('inventory')
+      .select('quantity')
+      .eq('product_id', data.id)
+      .in('store_id', targetStoreIds)
+    if (invRows && invRows.length > 0) {
+      realStock = invRows.reduce((acc, r) => acc + Number(r.quantity || 0), 0)
+    }
+  } else {
+    const { data: invRows } = await db
+      .from('inventory')
+      .select('quantity')
+      .eq('product_id', data.id)
+    if (invRows && invRows.length > 0) {
+      realStock = invRows.reduce((acc, r) => acc + Number(r.quantity || 0), 0)
+    }
+  }
+
+  if (realStock !== undefined) {
+    inStock = realStock > 0
+    availability = realStock <= 0 ? 'out' : realStock <= 3 ? 'low' : 'in'
+  }
+
   const bottle = bottles.find((b) => b.productId === data.id)
   const hasDecants = Boolean(bottle && Number(bottle.remainingMl) >= 5)
 
@@ -250,6 +359,8 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
     wholesale_price: wPrice && wPrice > 0 ? wPrice : null,
     original_price: data.original_price ? Number(data.original_price) : null,
     discount_percent: data.discount_percent ? Number(data.discount_percent) : 0,
+    in_stock: inStock,
+    availability,
     has_decants: hasDecants,
     remaining_ml: bottle ? Number(bottle.remainingMl) : undefined,
     decants: decantsObj,

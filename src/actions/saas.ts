@@ -65,7 +65,7 @@ export async function createCompanyServerAction(input: CreateCompanyInput) {
       company_id: comp.id,
       name: 'Tienda Principal',
       slug: `${cleanSlug}-principal`,
-      is_online: false,
+      is_online: true,
       active: true,
     })
 
@@ -169,7 +169,7 @@ export async function createCompanyWithAdminAction(input: CreateCompanyWithAdmin
         company_id: company.id,
         name: 'Tienda Principal',
         slug: `${cleanSlug}-principal`,
-        is_online: false,
+        is_online: true,
         active: true,
       })
       .select()
@@ -290,7 +290,7 @@ export async function registerNewTenantAction(input: RegisterTenantInput) {
         company_id: company.id,
         name: 'Tienda Principal',
         slug: `${cleanSlug}-principal`,
-        is_online: false,
+        is_online: true,
         active: true,
       })
       .select()
