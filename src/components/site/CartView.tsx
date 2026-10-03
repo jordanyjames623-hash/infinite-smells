@@ -60,18 +60,22 @@ export function CartView({
 
   const [delivery, setDelivery] = useState<Delivery>('pickup')
   const [shippingZone, setShippingZone] = useState<'delivery' | 'other_city'>('delivery')
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('transfer')
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>(initialBankAccounts ?? [])
   const [selectedBank, setSelectedBank] = useState<string>(initialBankAccounts?.[0]?.id ?? '')
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
+    initialBankAccounts && initialBankAccounts.length === 0 ? 'cash' : 'transfer'
+  )
 
   useEffect(() => {
     if (initialBankAccounts !== undefined) {
       setBankAccounts(initialBankAccounts)
-      if (initialBankAccounts.length > 0 && !initialBankAccounts.some((b) => b.id === selectedBank)) {
+      if (initialBankAccounts.length === 0) {
+        setPaymentMethod('cash')
+      } else if (!initialBankAccounts.some((b) => b.id === selectedBank)) {
         setSelectedBank(initialBankAccounts[0].id)
       }
     }
-  }, [initialBankAccounts])
+  }, [initialBankAccounts, selectedBank])
 
   useEffect(() => {
     if (bankAccounts.length > 0 && (!selectedBank || !bankAccounts.some((b) => b.id === selectedBank))) {
@@ -777,32 +781,40 @@ export function CartView({
           {paymentMethod === 'transfer' && (
             <div className="space-y-4 animate-fade-in">
               {bankAccounts.length === 0 ? (
-                /* MENSAJE SIN DATOS CUANDO EL DUEÑO NO HA PUESTO NADA */
-                <div className="rounded-2xl border border-amber-500/20 bg-amber-50/70 p-6 text-center space-y-3 dark:border-amber-500/30 dark:bg-amber-950/20 animate-fade-in">
-                  <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-amber-500/15 text-amber-700 dark:text-amber-400">
-                    <Building2 size={24} />
+                /* ESTADO ARMONIZADO CUANDO LA TIENDA NO TIENE CUENTAS CONFIGURADAS */
+                <div className="rounded-2xl border border-army-800/15 bg-white/70 p-6 text-center space-y-4 shadow-sm backdrop-blur-sm">
+                  <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-army-100 text-army-900 shadow-sm ring-1 ring-army-800/10">
+                    <Building2 size={24} className="stroke-[1.75]" />
                   </div>
-                  <div>
-                    <h4 className="font-display text-lg font-semibold text-army-950 dark:text-sand-50">
-                      Sin datos bancarios registrados
+                  <div className="space-y-1.5">
+                    <h4 className="font-display text-xl font-semibold text-army-950">
+                      Transferencias no disponibles
                     </h4>
-                    <p className="mt-1 text-xs text-black/65 dark:text-sand-200/70 max-w-md mx-auto leading-relaxed">
-                      Esta tienda aún no ha configurado sus cuentas bancarias para recibir pagos por transferencia.
-                      Puedes seleccionar <strong>Efectivo</strong> o coordinar el pago directamente con la tienda por WhatsApp.
+                    <p className="text-xs text-black/65 max-w-md mx-auto leading-relaxed">
+                      Esta tienda aún no ha configurado sus cuentas bancarias. Te recomendamos continuar con <strong>Efectivo</strong> o coordinar el pago directo con la tienda por WhatsApp.
                     </p>
                   </div>
-                  {whatsapp && (
-                    <div className="pt-1">
+
+                  <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('cash')}
+                      className="inline-flex items-center gap-2 rounded-full bg-army-900 hover:bg-army-800 text-sand-50 font-medium text-xs px-5 py-2.5 shadow-sm transition active:scale-95 cursor-pointer"
+                    >
+                      <Banknote size={15} /> Pagar en Efectivo
+                    </button>
+
+                    {whatsapp && (
                       <a
                         href={waLink(whatsapp, `Hola ${business}, deseo consultar los datos bancarios para realizar el pago de mi pedido.`)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-2 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs px-4 py-2 shadow-sm transition active:scale-95"
+                        className="inline-flex items-center gap-2 rounded-full border border-black/15 bg-white/90 hover:bg-white text-army-950 font-medium text-xs px-4 py-2.5 shadow-sm transition active:scale-95"
                       >
-                        <MessageCircle size={14} /> Consultar datos por WhatsApp
+                        <MessageCircle size={15} className="text-[#25D366]" /> Coordinar por WhatsApp
                       </a>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               ) : (
                 <>
@@ -890,53 +902,53 @@ export function CartView({
                       onChange={(e) => setPaymentReference(e.target.value)}
                     />
                   </label>
+
+                  {/* Subida de Foto de Comprobante (Obligatoria SOLO si hay cuentas bancarias configuradas) */}
+                  <div className="space-y-2">
+                    <span className="block text-xs font-semibold uppercase tracking-wider text-army-900">
+                      Foto o Captura del comprobante <span className="text-red-600 font-bold">* Obligatorio</span>
+                    </span>
+                    {receiptPreview ? (
+                      <div className="relative flex items-center gap-3 rounded-2xl border border-emerald-600/30 bg-emerald-50/70 p-3">
+                        <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-black/10 bg-white">
+                          <img src={receiptPreview} alt="Comprobante" className="h-full w-full object-cover" />
+                        </div>
+                        <div className="min-w-0 flex-1 text-xs">
+                          <p className="truncate font-semibold text-emerald-950">{receiptFile?.name}</p>
+                          <p className="text-[11px] text-emerald-800">
+                            {receiptFile ? `${(receiptFile.size / 1024).toFixed(1)} KB` : ''} · Comprobante cargado correctamente ✓
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={removeReceipt}
+                          className="grid h-8 w-8 place-items-center rounded-full text-black/40 hover:bg-red-50 hover:text-red-700 transition"
+                          title="Cambiar imagen"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    ) : (
+                      <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-army-800/25 bg-white/70 p-5 transition hover:border-army-800 hover:bg-white">
+                        <UploadCloud size={26} className="text-army-800 mb-1.5" />
+                        <span className="text-xs font-bold text-army-950">Adjuntar comprobante de transferencia (Requerido)</span>
+                        <span className="text-[11px] text-black/50 mt-0.5">JPG, PNG o WEBP (máx. 5MB)</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={handleFileChange}
+                        />
+                      </label>
+                    )}
+                    <p className="text-[11px] text-black/50">
+                      {receiptFile
+                        ? 'Comprobante listo. Se enviará junto con los datos de tu pedido.'
+                        : 'Es obligatorio adjuntar la captura de tu transferencia bancaria para poder completar el pedido.'}
+                    </p>
+                  </div>
                 </>
               )}
-
-              {/* Subida de Foto de Comprobante (Obligatoria) */}
-              <div className="space-y-2">
-                <span className="block text-xs font-semibold uppercase tracking-wider text-army-900">
-                  Foto o Captura del comprobante <span className="text-red-600 font-bold">* Obligatorio</span>
-                </span>
-                {receiptPreview ? (
-                  <div className="relative flex items-center gap-3 rounded-2xl border border-emerald-600/30 bg-emerald-50/70 p-3">
-                    <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-black/10 bg-white">
-                      <img src={receiptPreview} alt="Comprobante" className="h-full w-full object-cover" />
-                    </div>
-                    <div className="min-w-0 flex-1 text-xs">
-                      <p className="truncate font-semibold text-emerald-950">{receiptFile?.name}</p>
-                      <p className="text-[11px] text-emerald-800">
-                        {receiptFile ? `${(receiptFile.size / 1024).toFixed(1)} KB` : ''} · Comprobante cargado correctamente ✓
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={removeReceipt}
-                      className="grid h-8 w-8 place-items-center rounded-full text-black/40 hover:bg-red-50 hover:text-red-700 transition"
-                      title="Cambiar imagen"
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                ) : (
-                  <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-red-400/50 bg-white/60 p-5 transition hover:border-army-800 hover:bg-white">
-                    <UploadCloud size={26} className="text-army-800 mb-1.5" />
-                    <span className="text-xs font-bold text-army-950">Adjuntar comprobante de transferencia (Requerido)</span>
-                    <span className="text-[11px] text-black/50 mt-0.5">JPG, PNG o WEBP (máx. 5MB)</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={handleFileChange}
-                    />
-                  </label>
-                )}
-                <p className="text-[11px] text-black/50">
-                  {receiptFile
-                    ? 'Comprobante listo. Se enviará junto con los datos de tu pedido.'
-                    : 'Es obligatorio adjuntar la captura de tu transferencia bancaria para poder completar el pedido.'}
-                </p>
-              </div>
             </div>
           )}
         </section>
