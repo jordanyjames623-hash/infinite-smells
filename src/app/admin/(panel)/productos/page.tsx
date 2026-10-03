@@ -79,10 +79,22 @@ export default function ProductosPage() {
 
   const data = useLoad(async () => {
     let prodsQ = supabase.from('products').select('*').order('name')
-    if (companyId) prodsQ = prodsQ.eq('company_id', companyId)
+    if (companyId) {
+      if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+        prodsQ = prodsQ.or(`company_id.eq.${companyId},company_id.is.null`)
+      } else {
+        prodsQ = prodsQ.eq('company_id', companyId)
+      }
+    }
 
     let catsQ = supabase.from('categories').select('*').order('sort_order')
-    if (companyId) catsQ = catsQ.eq('company_id', companyId)
+    if (companyId) {
+      if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+        catsQ = catsQ.or(`company_id.eq.${companyId},company_id.is.null`)
+      } else {
+        catsQ = catsQ.eq('company_id', companyId)
+      }
+    }
 
     const [products, categories, costs, inv, wholesaleRes] = await Promise.all([
       rows<Product>(prodsQ),

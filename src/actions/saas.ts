@@ -552,7 +552,13 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
 
     if (isSuperAdmin) {
       const { data: allComps } = await admin.from('companies').select('*').order('name')
-      allowedCompanies = (allComps ?? []) as Company[]
+      const comps = (allComps ?? []) as Company[]
+      comps.sort((a, b) => {
+        if (a.id === 'c0000000-0000-0000-0000-000000000001') return -1
+        if (b.id === 'c0000000-0000-0000-0000-000000000001') return 1
+        return a.name.localeCompare(b.name)
+      })
+      allowedCompanies = comps
     } else {
       const accessibleCompanyIds = new Set<string>()
       if (profile.default_company_id) accessibleCompanyIds.add(profile.default_company_id)
@@ -600,7 +606,11 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
     if (!activeCompany && profile.default_company_id) {
       activeCompany = allowedCompanies.find((c) => c.id === profile.default_company_id) || null
     }
-    // 3. Si no, la primera empresa permitida
+    // 3. Si es Super Admin, preferir Infinite Smells como matriz predeterminada
+    if (!activeCompany && isSuperAdmin) {
+      activeCompany = allowedCompanies.find((c) => c.id === 'c0000000-0000-0000-0000-000000000001') || null
+    }
+    // 4. Si no, la primera empresa permitida
     if (!activeCompany && allowedCompanies.length > 0) {
       activeCompany = allowedCompanies[0]
     }

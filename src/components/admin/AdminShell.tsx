@@ -598,28 +598,36 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
             {/* Selector de Empresa Activa */}
             {companies.length > 0 && (
-              <div className="mb-6 rounded-2xl border border-white/10 bg-white/[0.03] p-2.5 backdrop-blur-xl">
-                <span className="block px-1.5 text-[9px] font-bold uppercase tracking-wider text-sand-200/40">
-                  Empresa activa
-                </span>
-                <div className="mt-1 flex items-center gap-2 px-1 text-xs font-semibold text-sand-100">
-                  <Building2 size={13} className="text-sand-200/60 shrink-0" />
-                  <span className="truncate flex-1">{company?.name || 'Infinite Smells'}</span>
+              <div className="relative mb-6 rounded-2xl border border-emerald-500/20 bg-white/[0.04] p-3 backdrop-blur-xl group hover:border-emerald-500/40 transition">
+                <div className="flex items-center justify-between px-1 mb-1">
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-sand-200/50">
+                    Empresa activa
+                  </span>
                   {companies.length > 1 && (
-                    <select
-                      value={companyId}
-                      onChange={(e) => setCompanyId(e.target.value)}
-                      className="absolute inset-0 opacity-0 cursor-pointer w-full"
-                      aria-label="Seleccionar empresa"
-                    >
-                      {companies.map((c) => (
-                        <option key={c.id} value={c.id} className="bg-army-950 text-white">
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
+                    <span className="text-[9px] font-bold text-emerald-400 flex items-center gap-0.5">
+                      Cambiar <ChevronDown size={10} />
+                    </span>
                   )}
                 </div>
+                <div className="flex items-center gap-2 px-1 text-xs font-semibold text-sand-100">
+                  <Building2 size={14} className="text-emerald-400 shrink-0" />
+                  <span className="truncate flex-1">{company?.name || 'Infinite Smells'}</span>
+                </div>
+                {companies.length > 1 && (
+                  <select
+                    value={companyId}
+                    onChange={(e) => setCompanyId(e.target.value)}
+                    className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                    aria-label="Seleccionar empresa activa"
+                    title="Haz clic para cambiar de empresa"
+                  >
+                    {companies.map((c) => (
+                      <option key={c.id} value={c.id} className="bg-[#07130b] text-white py-2">
+                        {c.name} {c.id === 'c0000000-0000-0000-0000-000000000001' ? '★ (Principal)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             )}
 
@@ -725,6 +733,41 @@ export function AdminShell({ children }: { children: ReactNode }) {
                   <X size={16} />
                 </button>
               </div>
+
+              {/* Selector de Empresa Activa (Móvil) */}
+              {companies.length > 0 && (
+                <div className="relative mb-4 rounded-2xl border border-emerald-500/20 bg-white/[0.04] p-2.5 backdrop-blur-xl">
+                  <div className="flex items-center justify-between px-1 mb-1">
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-sand-200/50">
+                      Empresa activa
+                    </span>
+                    {companies.length > 1 && (
+                      <span className="text-[9px] font-bold text-emerald-400 flex items-center gap-0.5">
+                        Cambiar <ChevronDown size={10} />
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 px-1 text-xs font-semibold text-sand-100">
+                    <Building2 size={13} className="text-emerald-400 shrink-0" />
+                    <span className="truncate flex-1">{company?.name || 'Infinite Smells'}</span>
+                  </div>
+                  {companies.length > 1 && (
+                    <select
+                      value={companyId}
+                      onChange={(e) => setCompanyId(e.target.value)}
+                      className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                      aria-label="Seleccionar empresa activa"
+                    >
+                      {companies.map((c) => (
+                        <option key={c.id} value={c.id} className="bg-[#07130b] text-white">
+                          {c.name} {c.id === 'c0000000-0000-0000-0000-000000000001' ? '★ (Principal)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+
               {navList}
             </div>
             <button

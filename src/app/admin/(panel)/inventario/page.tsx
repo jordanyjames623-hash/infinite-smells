@@ -80,7 +80,13 @@ export default function InventarioPage() {
   const data = useLoad(async () => {
     if (!storeId) return { products: [], inv: [], costs: [], moves: [] }
     let prodsQ = supabase.from('products').select('id,name,sku,price,active').order('name')
-    if (companyId) prodsQ = prodsQ.eq('company_id', companyId)
+    if (companyId) {
+      if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+        prodsQ = prodsQ.or(`company_id.eq.${companyId},company_id.is.null`)
+      } else {
+        prodsQ = prodsQ.eq('company_id', companyId)
+      }
+    }
 
     const [products, inv, costs, moves, wholesaleSettings] = await Promise.all([
       rows<Row>(prodsQ),
