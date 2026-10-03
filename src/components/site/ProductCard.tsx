@@ -3,6 +3,7 @@
 import { useState, useMemo } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
+import { usePathname, useSearchParams } from 'next/navigation'
 import { ImageOff, Sparkles, X, Flame, Pipette } from 'lucide-react'
 import { money } from '@/lib/format'
 import type { CatalogProduct } from '@/lib/types'
@@ -37,6 +38,16 @@ export function ProductCard({
   index?: number
   viewMode?: 'grid' | 'grid2' | 'list' | 'single' | string
 }) {
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+
+  const tenantMatch = pathname.match(/^\/(?:catalogo|tienda)\/([^/?#]+)/)
+  const tenantFromPath = tenantMatch && tenantMatch[1] !== 'infinite-smells' ? tenantMatch[1] : null
+  const tenantFromQuery = searchParams ? searchParams.get('empresa') || searchParams.get('c') : null
+  const activeTenant = tenantFromPath || (tenantFromQuery && tenantFromQuery !== 'infinite-smells' ? tenantFromQuery : null)
+
+  const productHref = activeTenant ? `/producto/${p.slug}?empresa=${activeTenant}` : `/producto/${p.slug}`
+
   const { isWholesale } = useCart()
   const [showNotes, setShowNotes] = useState(false)
   const isList = viewMode === 'list'
@@ -105,7 +116,7 @@ export function ProductCard({
           isList ? 'w-28 h-28 sm:w-36 sm:h-36' : 'aspect-[4/5] w-full'
         }`}
       >
-        <Link href={`/producto/${p.slug}`} className="block h-full w-full">
+        <Link href={productHref} className="block h-full w-full">
           {p.image_url ? (
             <Image
               src={optimizeImage(p.image_url)}
@@ -150,7 +161,7 @@ export function ProductCard({
           </div>
 
           <h3 className="mt-1 font-display text-base font-bold text-army-950 dark:text-sand-50 line-clamp-1">
-            <Link href={`/producto/${p.slug}`} className="hover:underline">
+            <Link href={productHref} className="hover:underline">
               {p.name}
             </Link>
           </h3>

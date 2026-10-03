@@ -27,13 +27,15 @@ export function RefreshHandler() {
 
     if (isReload) {
       const currentPath = window.location.pathname
-      if (currentPath.startsWith('/admin')) {
+      // IMPORTANTE: En el catálogo público, tiendas de clientes (/catalogo/[slug]), productos y carrito,
+      // NUNCA se debe redirigir al inicio al hacer refresh para no expulsar al cliente de la tienda activa.
+      if (
+        currentPath.startsWith('/admin') &&
+        !currentPath.startsWith('/admin/login') &&
+        !currentPath.startsWith('/admin/registro')
+      ) {
         if (currentPath !== '/admin') {
           router.replace('/admin')
-        }
-      } else {
-        if (currentPath !== '/') {
-          router.replace('/')
         }
       }
     }
