@@ -38,6 +38,7 @@ import {
   Landmark,
 } from 'lucide-react'
 import type { BankAccount } from '@/lib/types'
+import { compressImageWithStats } from '@/lib/image'
 import { PlanUpgradeModal } from '@/components/admin/PlanUpgradeModal'
 import { saveWholesaleSettingsAction, getWholesaleSettingsAction } from '@/actions/wholesale'
 import {
@@ -344,6 +345,9 @@ export default function ConfiguracionPage() {
 
     setUploadingLogo(true)
     try {
+      const res = await compressImageWithStats(file, { maxWidth: 800, maxHeight: 800, quality: 0.85 })
+      const compressedFile = res.file
+
       const reader = new FileReader()
       reader.onload = async (ev) => {
         const base64Data = ev.target?.result as string
@@ -351,12 +355,12 @@ export default function ConfiguracionPage() {
 
         // Intentar guardar en Supabase Storage
         try {
-          const ext = file.name.split('.').pop() || 'png'
+          const ext = compressedFile.name.split('.').pop() || 'webp'
           const targetCompId = company?.id || companyId || 'default'
           const fileName = `logo-${targetCompId}-${Date.now()}.${ext}`
           const { data: upData, error: upErr } = await supabase.storage
             .from('product-images')
-            .upload(`branding/${fileName}`, file, { upsert: true, contentType: file.type })
+            .upload(`branding/${fileName}`, compressedFile, { upsert: true, contentType: compressedFile.type })
 
           if (!upErr && upData) {
             const { data: pubData } = supabase.storage.from('product-images').getPublicUrl(upData.path)
@@ -368,9 +372,17 @@ export default function ConfiguracionPage() {
           console.warn('Subida a storage falló, usando base64 persistente:', stEx)
         }
 
-        toast('¡Logo cargado! Presiona "Guardar Cambios" para confirmar.')
+        if (res.savedPercent > 5) {
+          const origFormatted = res.originalSize > 1024 * 1024
+            ? `${(res.originalSize / (1024 * 1024)).toFixed(1)}MB`
+            : `${Math.round(res.originalSize / 1024)}KB`
+          const compKb = `${Math.round(res.compressedSize / 1024)}KB`
+          toast(`Logo compactado (${origFormatted} a ${compKb}, -${res.savedPercent}%). Presiona "Guardar Cambios" para confirmar.`)
+        } else {
+          toast('¡Logo cargado! Presiona "Guardar Cambios" para confirmar.')
+        }
       }
-      reader.readAsDataURL(file)
+      reader.readAsDataURL(compressedFile)
     } catch (err: any) {
       toast(err?.message || 'Error al procesar imagen', 'err')
     } finally {

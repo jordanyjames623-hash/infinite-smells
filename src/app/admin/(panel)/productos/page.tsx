@@ -21,6 +21,7 @@ import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, Loading, Modal, PageTitle, th, td } from '@/components/admin/ui'
 import { errMsg, one, rows, run, useLoad } from '@/components/admin/hooks'
 import { money, slugify } from '@/lib/format'
+import { compressImage, compressImageWithStats } from '@/lib/image'
 import type { Category, Product } from '@/lib/types'
 import { saveProductWholesalePriceAction } from '@/actions/wholesale'
 
@@ -296,9 +297,10 @@ export default function ProductosPage() {
       else id = (await one<{ id: string }>(supabase.from('products').insert(payload).select('id').single())).id
 
       if (edit.file && id) {
-        const ext = (edit.file.name.split('.').pop() || 'jpg').toLowerCase()
+        const fileToUpload = await compressImage(edit.file, { maxWidth: 1200, maxHeight: 1200, quality: 0.82 })
+        const ext = (fileToUpload.name.split('.').pop() || 'webp').toLowerCase()
         const path = `${id}/${Date.now()}.${ext}`
-        const up = await supabase.storage.from('product-images').upload(path, edit.file, { contentType: edit.file.type, upsert: true })
+        const up = await supabase.storage.from('product-images').upload(path, fileToUpload, { contentType: fileToUpload.type, upsert: true })
         if (up.error) throw new Error(up.error.message)
         const { data: pub } = supabase.storage.from('product-images').getPublicUrl(path)
         await run(supabase.from('products').update({ image_url: pub.publicUrl }).eq('id', id))
@@ -851,9 +853,22 @@ export default function ProductosPage() {
                   type="file"
                   accept="image/*"
                   className="hidden"
-                  onChange={(e) => {
+                  onChange={async (e) => {
                     const f = e.target.files?.[0]
-                    if (f) setEdit((x) => (x ? { ...x, file: f, preview: URL.createObjectURL(f) } : x))
+                    if (!f) return
+                    try {
+                      const res = await compressImageWithStats(f, { maxWidth: 1200, maxHeight: 1200, quality: 0.82 })
+                      setEdit((x) => (x ? { ...x, file: res.file, preview: URL.createObjectURL(res.file) } : x))
+                      if (res.savedPercent > 5) {
+                        const origFormatted = res.originalSize > 1024 * 1024
+                          ? `${(res.originalSize / (1024 * 1024)).toFixed(1)}MB`
+                          : `${Math.round(res.originalSize / 1024)}KB`
+                        const compKb = `${Math.round(res.compressedSize / 1024)}KB`
+                        toast(`Foto compactada: de ${origFormatted} a ${compKb} (-${res.savedPercent}% almacenamiento)`)
+                      }
+                    } catch {
+                      setEdit((x) => (x ? { ...x, file: f, preview: URL.createObjectURL(f) } : x))
+                    }
                   }}
                 />
               </label>

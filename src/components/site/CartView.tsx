@@ -8,6 +8,7 @@ import { useCart } from './CartProvider'
 import { money, waLink } from '@/lib/format'
 import { buildOrderMessage } from '@/lib/whatsapp'
 import { finalizeCheckout, verifyCollaboratorCode } from '@/actions/checkout'
+import { compressImage } from '@/lib/image'
 import type { CatalogProduct, Priced, PricedLine, BankAccount } from '@/lib/types'
 
 type Delivery = 'pickup' | 'delivery'
@@ -263,7 +264,7 @@ export function CartView({
     }
   }
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
     const allowedMime = ['image/jpeg', 'image/png', 'image/webp']
@@ -274,13 +275,19 @@ export function CartView({
       setErr('Por favor selecciona una imagen válida en formato JPG, PNG o WEBP.')
       return
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setErr('La imagen del comprobante no debe superar los 5MB.')
+    if (file.size > 15 * 1024 * 1024) {
+      setErr('La imagen del comprobante no debe superar los 15MB.')
       return
     }
     setErr('')
-    setReceiptFile(file)
-    setReceiptPreview(URL.createObjectURL(file))
+    try {
+      const compressed = await compressImage(file, { maxWidth: 1200, maxHeight: 1600, quality: 0.8 })
+      setReceiptFile(compressed)
+      setReceiptPreview(URL.createObjectURL(compressed))
+    } catch {
+      setReceiptFile(file)
+      setReceiptPreview(URL.createObjectURL(file))
+    }
   }
 
   function removeReceipt() {
@@ -349,11 +356,13 @@ export function CartView({
     let uploadedReceiptUrl: string | null = null
     if (paymentMethod === 'transfer' && receiptFile) {
       try {
-        const ext = receiptFile.name.split('.').pop() || 'jpg'
+        const fileToUpload = await compressImage(receiptFile, { maxWidth: 1200, maxHeight: 1600, quality: 0.8 })
+        const ext = fileToUpload.name.split('.').pop() || 'webp'
         const cleanName = `${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`
         const { data: upData, error: upErr } = await supabase.storage
           .from('receipts')
-          .upload(cleanName, receiptFile, {
+          .upload(cleanName, fileToUpload, {
+            contentType: fileToUpload.type,
             cacheControl: '3600',
             upsert: false,
           })
