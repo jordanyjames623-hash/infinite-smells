@@ -151,12 +151,14 @@ export default function LoginPage() {
       })
 
       if (error) {
-        if (
-          error.message.toLowerCase().includes('rate limit') ||
-          error.message.toLowerCase().includes('security')
-        ) {
+        const msg = error.message.toLowerCase()
+        if (msg.includes('rate limit') || msg.includes('security')) {
           setErr(
-            'Límite de correos alcanzado por seguridad de Supabase. Espera unos minutos o contacta al Administrador de la plataforma para cambiar tu clave directamente desde el panel.',
+            'Límite de correos alcanzado por seguridad de Supabase. Espera unos minutos o contacta al Administrador de la plataforma.',
+          )
+        } else if (msg.includes('error sending recovery email') || msg.includes('recovery email')) {
+          setErr(
+            'No se pudo enviar el correo de recuperación. El servicio de correo de Supabase ha alcanzado su cuota horaria o requiere configurar el servidor SMTP en el panel de Supabase (Authentication > Providers > Email). Si tienes acceso a Supabase, puedes asignar una nueva clave directamente desde Authentication > Users.',
           )
         } else {
           setErr(error.message)
