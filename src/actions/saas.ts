@@ -3,6 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import type { Company, SaaSPlan, Store, Profile } from '@/lib/types'
+import { DEFAULT_PLANS } from '@/lib/saas-plans'
 
 export interface CreateCompanyInput {
   name: string
@@ -655,6 +656,24 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
       }
     }
 
+    // 6. Determinar características del plan contratado (SaaS Plan Features)
+    const planId = (activeCompany?.plan_id || 'free').toLowerCase()
+    const { data: dbPlan } = await admin
+      .from('saas_plans')
+      .select('features')
+      .eq('id', planId)
+      .maybeSingle()
+
+    const defaultPlanFeatures = DEFAULT_PLANS[planId]?.features || DEFAULT_PLANS['free'].features
+    const basePlanFeatures = dbPlan?.features || defaultPlanFeatures
+    const companyCustomFeatures = (activeCompany?.settings as any)?.features || {}
+
+    // Combinar características: plan base + personalizaciones por empresa (si las hay)
+    const planFeatures: Record<string, boolean> = {
+      ...basePlanFeatures,
+      ...companyCustomFeatures,
+    }
+
     return {
       success: true,
       profile: profile as Profile,
@@ -662,6 +681,8 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
       companies: allowedCompanies,
       activeCompany,
       activeCompanyId,
+      planId,
+      planFeatures,
       stores: (companyStores ?? []) as Store[],
       myStoreIds: ((storeUsers ?? []) as { store_id: string }[]).map((r) => r.store_id),
       permissions,

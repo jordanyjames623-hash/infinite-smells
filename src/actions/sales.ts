@@ -670,6 +670,7 @@ export interface QuotationItemInput {
 
 export interface QuotationInput {
   storeId: string
+  companyId?: string | null
   customerId?: string | null
   customerName?: string | null
   customerPhone?: string | null
@@ -693,7 +694,7 @@ export async function createQuotationOrder(params: QuotationInput) {
 
     const { data: profile } = await admin
       .from('profiles')
-      .select('id, role, active')
+      .select('id, role, active, default_company_id')
       .eq('id', user.id)
       .maybeSingle()
 
@@ -717,6 +718,13 @@ export async function createQuotationOrder(params: QuotationInput) {
       return { success: false, error: 'El monto total de la cotización debe ser mayor a 0' }
     }
 
+    let companyId = params.companyId
+    if (!companyId && params.storeId) {
+      const { data: st } = await admin.from('stores').select('company_id').eq('id', params.storeId).maybeSingle()
+      companyId = st?.company_id
+    }
+    if (!companyId) companyId = profile.default_company_id || 'c0000000-0000-0000-0000-000000000001'
+
     const machineTag = `[COTIZACION:valid_days=7:total=${total}:subtotal=${subtotal}:discount=${discount}]`
     const humanTag = `[COTIZACIÓN] Válido por 7 días · Los precios pueden variar · No reserva inventario`
     const fullNotes = [params.notes?.trim(), machineTag, humanTag].filter(Boolean).join(' · ')
@@ -725,6 +733,7 @@ export async function createQuotationOrder(params: QuotationInput) {
     const { data: order, error: orderErr } = await admin
       .from('orders')
       .insert({
+        company_id: companyId,
         source: 'pos',
         store_id: params.storeId,
         customer_id: params.customerId || null,
@@ -811,7 +820,13 @@ export async function fetchFinancialOverviewAction(params?: FinancialOverviewPar
     if (params?.startDate) qOrders = qOrders.gte('created_at', params.startDate)
     if (params?.endDate) qOrders = qOrders.lte('created_at', params.endDate)
     if (params?.storeId) qOrders = qOrders.eq('store_id', params.storeId)
-    if (params?.companyId) qOrders = qOrders.or(`company_id.eq.${params.companyId},company_id.is.null`)
+    if (params?.companyId) {
+      if (params.companyId === 'c0000000-0000-0000-0000-000000000001') {
+        qOrders = qOrders.or(`company_id.eq.${params.companyId},company_id.is.null`)
+      } else {
+        qOrders = qOrders.eq('company_id', params.companyId)
+      }
+    }
 
     // 2. Gastos
     let qExpenses = admin
@@ -822,12 +837,25 @@ export async function fetchFinancialOverviewAction(params?: FinancialOverviewPar
     if (params?.startDate) qExpenses = qExpenses.gte('created_at', params.startDate)
     if (params?.endDate) qExpenses = qExpenses.lte('created_at', params.endDate)
     if (params?.storeId) qExpenses = qExpenses.eq('store_id', params.storeId)
-    if (params?.companyId) qExpenses = qExpenses.or(`company_id.eq.${params.companyId},company_id.is.null`)
+    if (params?.companyId) {
+      if (params.companyId === 'c0000000-0000-0000-0000-000000000001') {
+        qExpenses = qExpenses.or(`company_id.eq.${params.companyId},company_id.is.null`)
+      } else {
+        qExpenses = qExpenses.eq('company_id', params.companyId)
+      }
+    }
 
     // 3. Colaboradores
     let qCollabs = admin.from('collaborator_sales').select('id, total_amount, total_commission, created_at')
     if (params?.startDate) qCollabs = qCollabs.gte('created_at', params.startDate)
     if (params?.endDate) qCollabs = qCollabs.lte('created_at', params.endDate)
+    if (params?.companyId) {
+      if (params.companyId === 'c0000000-0000-0000-0000-000000000001') {
+        qCollabs = qCollabs.or(`company_id.eq.${params.companyId},company_id.is.null`)
+      } else {
+        qCollabs = qCollabs.eq('company_id', params.companyId)
+      }
+    }
 
     // 4. Costos unitarios de catálogo
     let qCosts = admin.from('product_costs').select('product_id, unit_cost')
@@ -1305,6 +1333,164 @@ export async function updateProductPriceAndCostAction(params: {
   } catch (err: any) {
     console.error('Error en updateProductPriceAndCostAction:', err)
     return { success: false, error: err?.message || 'Error al actualizar precio y costo' }
+  }
+}
+
+export interface CarteraSummaryParams {
+  companyId: string
+  storeId?: string | null
+  from?: string | null
+  to?: string | null
+  status?: string | null
+  user?: string | null
+  customer?: string | null
+}
+
+export async function getCarteraSummaryAction(params: CarteraSummaryParams) {
+  try {
+    const admin = getAdminClient()
+    const compId = params.companyId || 'c0000000-0000-0000-0000-000000000001'
+
+    // 1. Órdenes filtradas estrictamente por empresa
+    let qOrders = admin
+      .from('orders')
+      .select('id, order_number, total, subtotal, discount_amount, status, created_at, created_by, store_id, customer_id, notes')
+
+    if (compId === 'c0000000-0000-0000-0000-000000000001') {
+      qOrders = qOrders.or(`company_id.eq.${compId},company_id.is.null`)
+    } else {
+      qOrders = qOrders.eq('company_id', compId)
+    }
+
+    if (params.from) qOrders = qOrders.gte('created_at', params.from)
+    if (params.to) qOrders = qOrders.lte('created_at', params.to)
+    if (params.storeId) qOrders = qOrders.eq('store_id', params.storeId)
+    if (params.status) qOrders = qOrders.eq('status', params.status)
+    if (params.user) qOrders = qOrders.eq('created_by', params.user)
+    if (params.customer) qOrders = qOrders.eq('customer_id', params.customer)
+
+    // 2. Clientes activos de la empresa
+    let qCustomers = admin
+      .from('customers')
+      .select('id', { count: 'exact', head: true })
+      .eq('active', true)
+    if (compId === 'c0000000-0000-0000-0000-000000000001') {
+      qCustomers = qCustomers.or(`company_id.eq.${compId},company_id.is.null`)
+    } else {
+      qCustomers = qCustomers.eq('company_id', compId)
+    }
+
+    // 3. Productos activos de la empresa
+    let qProducts = admin
+      .from('products')
+      .select('id', { count: 'exact', head: true })
+      .eq('active', true)
+    if (compId === 'c0000000-0000-0000-0000-000000000001') {
+      qProducts = qProducts.or(`company_id.eq.${compId},company_id.is.null`)
+    } else {
+      qProducts = qProducts.eq('company_id', compId)
+    }
+
+    // 4. Productos con stock bajo en esta empresa
+    const { data: companyStores } = await admin
+      .from('stores')
+      .select('id')
+      .eq('company_id', compId)
+
+    const storeIds = (companyStores ?? []).map((s) => s.id)
+
+    let lowStockCount = 0
+    if (storeIds.length > 0) {
+      let qInv = admin
+        .from('inventory')
+        .select('product_id, quantity')
+        .in('store_id', storeIds)
+        .lte('quantity', 3)
+      if (params.storeId) {
+        qInv = qInv.eq('store_id', params.storeId)
+      }
+      const { data: invRows } = await qInv
+      lowStockCount = invRows?.length ?? 0
+    }
+
+    const [ordersRes, custRes, prodRes] = await Promise.all([
+      qOrders,
+      qCustomers,
+      qProducts,
+    ])
+
+    const orders = (ordersRes.data || []) as any[]
+    const validOrders = orders.filter((o) => !o.notes?.includes('[GASTO:') && !o.notes?.includes('[COTIZACION:'))
+    const pendingOrders = validOrders.filter((o) => o.status === 'pending').length
+
+    let totalSales = 0
+    let totalDiscounts = 0
+    const byStatus: Record<string, number> = {}
+    const storeMap: Record<string, { store_id: string; orders: number; sales: number }> = {}
+    const userMap: Record<string, { user_id: string; orders: number; sales: number }> = {}
+
+    for (const o of validOrders) {
+      const st = o.status || 'pending'
+      byStatus[st] = (byStatus[st] || 0) + 1
+
+      if (st !== 'cancelled') {
+        const isFlash = o.notes?.includes('[VENTA_FLASH:')
+        const flashMatch = o.notes?.match(/\[VENTA_FLASH:inv=([\d.]+):sale=([\d.]+):profit=([\d.]+)/)
+        let orderAmount = Number(o.total || 0)
+        if (isFlash && flashMatch) {
+          orderAmount = Number(flashMatch[3]) || 0
+        }
+
+        totalSales += orderAmount
+        totalDiscounts += Number(o.discount_amount || 0)
+
+        if (o.store_id) {
+          if (!storeMap[o.store_id]) storeMap[o.store_id] = { store_id: o.store_id, orders: 0, sales: 0 }
+          storeMap[o.store_id].orders += 1
+          storeMap[o.store_id].sales += orderAmount
+        }
+
+        if (o.created_by) {
+          if (!userMap[o.created_by]) userMap[o.created_by] = { user_id: o.created_by, orders: 0, sales: 0 }
+          userMap[o.created_by].orders += 1
+          userMap[o.created_by].sales += orderAmount
+        }
+      }
+    }
+
+    return {
+      success: true,
+      summary: {
+        orders: validOrders.length,
+        pending: pendingOrders,
+        sales: totalSales,
+        discounts: totalDiscounts,
+        by_status: byStatus,
+        by_store: Object.values(storeMap),
+        by_user: Object.values(userMap),
+        active_customers: custRes.count ?? 0,
+        active_products: prodRes.count ?? 0,
+        low_stock: lowStockCount,
+      },
+    }
+  } catch (err: any) {
+    console.error('Error en getCarteraSummaryAction:', err)
+    return {
+      success: false,
+      error: err?.message || 'Error al obtener resumen de cartera',
+      summary: {
+        orders: 0,
+        pending: 0,
+        sales: 0,
+        discounts: 0,
+        by_status: {},
+        by_store: [],
+        by_user: [],
+        active_customers: 0,
+        active_products: 0,
+        low_stock: 0,
+      },
+    }
   }
 }
 

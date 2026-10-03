@@ -75,7 +75,7 @@ const FIVE_STATUS_CONFIG = [
 ]
 
 export default function PedidosPage() {
-  const { supabase, stores, myStores, toast } = useAdmin()
+  const { supabase, stores, myStores, toast, companyId } = useAdmin()
   const [status, setStatus] = useState('')
   const [source, setSource] = useState('')
   const [store, setStore] = useState('')
@@ -86,8 +86,18 @@ export default function PedidosPage() {
   const [targetLoadingStatus, setTargetLoadingStatus] = useState<OrderStatus | null>(null)
 
   const data = useLoad(
-    () => rows<Order>(supabase.from('orders').select('*, order_items(*)').order('created_at', { ascending: false }).limit(300)),
-    [],
+    () => {
+      let q = supabase.from('orders').select('*, order_items(*)').order('created_at', { ascending: false }).limit(300)
+      if (companyId) {
+        if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+          q = q.or(`company_id.eq.${companyId},company_id.is.null`)
+        } else {
+          q = q.eq('company_id', companyId)
+        }
+      }
+      return rows<Order>(q)
+    },
+    [companyId],
   )
   const hist = useLoad(
     async () => (open ? rows<Hist>(supabase.from('order_status_history').select('id,status,created_at').eq('order_id', open.id).order('created_at')) : []),

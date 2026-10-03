@@ -56,7 +56,7 @@ interface SavedQuotationOrder {
 }
 
 export default function CotizacionesPage() {
-  const { supabase, storeId, myStores, company, toast } = useAdmin()
+  const { supabase, storeId, myStores, company, toast, companyId } = useAdmin()
 
   // Pestaña activa: 'create' (Nueva cotización) o 'history' (Historial y movimientos)
   const [tab, setTab] = useState<'create' | 'history'>('create')
@@ -97,16 +97,28 @@ export default function CotizacionesPage() {
 
   // Cargar catálogo de productos y clientes
   const products = useLoad(async () => {
-    return rows<ProductCatalogItem>(
-      supabase.from('products').select('id,name,sku,brand,price').eq('active', true).order('name'),
-    )
-  }, [])
+    let q = supabase.from('products').select('id,name,sku,brand,price').eq('active', true).order('name')
+    if (companyId) {
+      if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+        q = q.or(`company_id.eq.${companyId},company_id.is.null`)
+      } else {
+        q = q.eq('company_id', companyId)
+      }
+    }
+    return rows<ProductCatalogItem>(q)
+  }, [companyId])
 
   const customers = useLoad(() => {
-    return rows<{ id: string; name: string; phone: string | null }>(
-      supabase.from('customers').select('id,name,phone').eq('active', true).order('name'),
-    )
-  }, [])
+    let q = supabase.from('customers').select('id,name,phone').eq('active', true).order('name')
+    if (companyId) {
+      if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+        q = q.or(`company_id.eq.${companyId},company_id.is.null`)
+      } else {
+        q = q.eq('company_id', companyId)
+      }
+    }
+    return rows<{ id: string; name: string; phone: string | null }>(q)
+  }, [companyId])
 
   // Cargar historial de cotizaciones guardadas en orders
   const quotationOrders = useLoad(async () => {
@@ -116,9 +128,16 @@ export default function CotizacionesPage() {
       .ilike('notes', '%[COTIZACION%')
       .order('created_at', { ascending: false })
 
+    if (companyId) {
+      if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+        query = query.or(`company_id.eq.${companyId},company_id.is.null`)
+      } else {
+        query = query.eq('company_id', companyId)
+      }
+    }
     if (storeId) query = query.eq('store_id', storeId)
     return rows<SavedQuotationOrder>(query)
-  }, [storeId, tab])
+  }, [companyId, storeId, tab])
 
   // Filtrado de productos en catálogo
   const filteredProducts = (products.data ?? []).filter((p) => {
@@ -241,6 +260,7 @@ export default function CotizacionesPage() {
 
       const res = await createQuotationOrder({
         storeId,
+        companyId,
         customerId: customerId || null,
         customerName: finalClientName,
         customerPhone: finalClientPhone || null,

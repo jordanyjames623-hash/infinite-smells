@@ -95,8 +95,14 @@ export default function DashboardHome() {
       .neq('status', 'cancelled')
       .order('created_at', { ascending: false })
 
+    if (compId) {
+      if (compId === 'c0000000-0000-0000-0000-000000000001') {
+        qToday = qToday.or(`company_id.eq.${compId},company_id.is.null`)
+      } else {
+        qToday = qToday.eq('company_id', compId)
+      }
+    }
     if (storeId) qToday = qToday.eq('store_id', storeId)
-    else if (compId) qToday = qToday.eq('company_id', compId)
 
     if (!canViewOtherEmployees && profile?.id) {
       qToday = qToday.eq('created_by', profile.id)
@@ -110,8 +116,14 @@ export default function DashboardHome() {
       .lt('created_at', yesterdayEnd)
       .neq('status', 'cancelled')
 
+    if (compId) {
+      if (compId === 'c0000000-0000-0000-0000-000000000001') {
+        qYesterday = qYesterday.or(`company_id.eq.${compId},company_id.is.null`)
+      } else {
+        qYesterday = qYesterday.eq('company_id', compId)
+      }
+    }
     if (storeId) qYesterday = qYesterday.eq('store_id', storeId)
-    else if (compId) qYesterday = qYesterday.eq('company_id', compId)
 
     if (!canViewOtherEmployees && profile?.id) {
       qYesterday = qYesterday.eq('created_by', profile.id)
@@ -128,20 +140,38 @@ export default function DashboardHome() {
       : null
 
     if (qExpenses) {
+      if (compId) {
+        if (compId === 'c0000000-0000-0000-0000-000000000001') {
+          qExpenses = qExpenses.or(`company_id.eq.${compId},company_id.is.null`)
+        } else {
+          qExpenses = qExpenses.eq('company_id', compId)
+        }
+      }
       if (storeId) qExpenses = qExpenses.eq('store_id', storeId)
-      else if (compId) qExpenses = qExpenses.eq('company_id', compId)
     }
 
     // 4. BALANCE GENERAL ACUMULADO DEL NEGOCIO (Solo si puede ver ganancia/balance)
     let qAllOrders = canViewProfit
       ? supabase.from('orders').select('id, total, notes').neq('status', 'cancelled')
       : null
-    if (qAllOrders && compId) qAllOrders = qAllOrders.eq('company_id', compId)
+    if (qAllOrders && compId) {
+      if (compId === 'c0000000-0000-0000-0000-000000000001') {
+        qAllOrders = qAllOrders.or(`company_id.eq.${compId},company_id.is.null`)
+      } else {
+        qAllOrders = qAllOrders.eq('company_id', compId)
+      }
+    }
 
     let qAllExpenses = canViewProfit
       ? supabase.from('expenses').select('id, amount')
       : null
-    if (qAllExpenses && compId) qAllExpenses = qAllExpenses.eq('company_id', compId)
+    if (qAllExpenses && compId) {
+      if (compId === 'c0000000-0000-0000-0000-000000000001') {
+        qAllExpenses = qAllExpenses.or(`company_id.eq.${compId},company_id.is.null`)
+      } else {
+        qAllExpenses = qAllExpenses.eq('company_id', compId)
+      }
+    }
 
     // CONSULTAS 100% PARALELAS: Un solo viaje de ida y vuelta a la red
     const [todayOrders, yesterdayOrders, expensesResult, allOrdersRes, allExpensesRes] = await Promise.all([
@@ -160,8 +190,14 @@ export default function DashboardHome() {
         .select('id, order_number, customer_name, total, status, created_at, source, store_id, notes')
         .order('created_at', { ascending: false })
         .limit(6)
-      if (compId) qRecent = qRecent.eq('company_id', compId)
-      else if (storeId) qRecent = qRecent.eq('store_id', storeId)
+      if (compId) {
+        if (compId === 'c0000000-0000-0000-0000-000000000001') {
+          qRecent = qRecent.or(`company_id.eq.${compId},company_id.is.null`)
+        } else {
+          qRecent = qRecent.eq('company_id', compId)
+        }
+      }
+      if (storeId) qRecent = qRecent.eq('store_id', storeId)
       recentFallback = await rows<TodayOrder>(qRecent).catch(() => [])
     }
 

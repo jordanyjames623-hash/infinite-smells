@@ -8,6 +8,7 @@ import { Loading, PageTitle, Stat, Badge, statusTone, th, td } from '@/component
 import { rows, useLoad } from '@/components/admin/hooks'
 import { daysAgoStr, fmtDate, money, todayStr } from '@/lib/format'
 import { STATUS_LABEL, STATUS_ORDER } from '@/lib/types'
+import { getCarteraSummaryAction } from '@/actions/sales'
 
 interface Summary {
   orders: number
@@ -35,7 +36,7 @@ interface RecentOrder {
 }
 
 export default function CarteraPage() {
-  const { supabase, stores, isManager } = useAdmin()
+  const { supabase, stores, isManager, companyId } = useAdmin()
   const [from, setFrom] = useState(daysAgoStr(30))
   const [to, setTo] = useState(todayStr())
   const [store, setStore] = useState('')
@@ -44,23 +45,38 @@ export default function CarteraPage() {
   const [customer, setCustomer] = useState('')
 
   const people = useLoad(
-    () => rows<{ id: string; full_name: string | null; email: string | null }>(supabase.from('profiles').select('id,full_name,email').order('full_name')),
-    [isManager],
+    () => {
+      let q = supabase.from('profiles').select('id,full_name,email').order('full_name')
+      if (companyId) q = q.eq('default_company_id', companyId)
+      return rows<{ id: string; full_name: string | null; email: string | null }>(q)
+    },
+    [companyId, isManager],
   )
-  const customers = useLoad(() => rows<{ id: string; name: string }>(supabase.from('customers').select('id,name').order('name')), [])
+
+  const customers = useLoad(() => {
+    let q = supabase.from('customers').select('id,name').order('name')
+    if (companyId) {
+      if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+        q = q.or(`company_id.eq.${companyId},company_id.is.null`)
+      } else {
+        q = q.eq('company_id', companyId)
+      }
+    }
+    return rows<{ id: string; name: string }>(q)
+  }, [companyId])
 
   const summary = useLoad(async () => {
-    const { data, error } = await supabase.rpc('dashboard_summary', {
-      p_from: from ? new Date(`${from}T00:00:00`).toISOString() : null,
-      p_to: to ? new Date(new Date(`${to}T00:00:00`).getTime() + 86400000).toISOString() : null,
-      p_store: store || null,
-      p_user: user || null,
-      p_status: status || null,
-      p_customer: customer || null,
+    const res = await getCarteraSummaryAction({
+      companyId,
+      storeId: store || null,
+      from: from ? new Date(`${from}T00:00:00`).toISOString() : null,
+      to: to ? new Date(new Date(`${to}T00:00:00`).getTime() + 86400000).toISOString() : null,
+      status: status || null,
+      user: user || null,
+      customer: customer || null,
     })
-    if (error) throw new Error(error.message)
-    return data as Summary
-  }, [from, to, store, user, status, customer])
+    return res.summary
+  }, [companyId, from, to, store, user, status, customer])
 
   // Cargar ventas flash para extraer ganancia neta y no sumar capital en ventas regulares
   const flashData = useLoad(async () => {
@@ -70,6 +86,14 @@ export default function CarteraPage() {
         .select('id, total, notes, status, created_at')
         .ilike('notes', '%[VENTA_FLASH%')
         .neq('status', 'cancelled')
+
+      if (companyId) {
+        if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+          q = q.or(`company_id.eq.${companyId},company_id.is.null`)
+        } else {
+          q = q.eq('company_id', companyId)
+        }
+      }
 
       if (from) q = q.gte('created_at', new Date(`${from}T00:00:00`).toISOString())
       if (to) q = q.lte('created_at', new Date(new Date(`${to}T00:00:00`).getTime() + 86400000).toISOString())
@@ -83,7 +107,7 @@ export default function CarteraPage() {
 
       orders.forEach((o) => {
         totalSale += Number(o.total || 0)
-        const machineMatch = o.notes?.match(/\[VENTA_FLASH:inv=([\d.]+):sale=([\d.]+):profit=([\d.]+)\]/)
+        const machineMatch = o.notes?.match(/\[VENTA_FLASH:inv=([\d.]+):sale=([\d.]+):profit=([\d.]+)/)
         if (machineMatch) {
           totalProfit += Number(machineMatch[3]) || 0
           totalInvestment += Number(machineMatch[1]) || 0
@@ -108,12 +132,19 @@ export default function CarteraPage() {
     } catch {
       return { count: 0, totalProfit: 0, totalSale: 0, totalInvestment: 0 }
     }
-  }, [from, to, store])
+  }, [companyId, from, to, store])
 
   // Cargar ventas de colaboradores
   const collabData = useLoad(async () => {
     try {
       let q = supabase.from('collaborator_sales').select('id, total_amount, total_commission, created_at')
+      if (companyId) {
+        if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+          q = q.or(`company_id.eq.${companyId},company_id.is.null`)
+        } else {
+          q = q.eq('company_id', companyId)
+        }
+      }
       if (from) q = q.gte('created_at', new Date(`${from}T00:00:00`).toISOString())
       if (to) q = q.lte('created_at', new Date(new Date(`${to}T00:00:00`).getTime() + 86400000).toISOString())
       const list = await rows<{ total_amount: number; total_commission: number }>(q)
@@ -123,7 +154,7 @@ export default function CarteraPage() {
     } catch {
       return { count: 0, sales: 0, comms: 0 }
     }
-  }, [from, to])
+  }, [companyId, from, to])
 
   const recent = useLoad(async () => {
     let q = supabase
@@ -131,11 +162,18 @@ export default function CarteraPage() {
       .select('id,order_number,customer_name,total,status,created_at,source,store_id,notes')
       .order('created_at', { ascending: false })
       .limit(25)
+    if (companyId) {
+      if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+        q = q.or(`company_id.eq.${companyId},company_id.is.null`)
+      } else {
+        q = q.eq('company_id', companyId)
+      }
+    }
     if (store) q = q.eq('store_id', store)
     if (status) q = q.eq('status', status)
     const list = await rows<RecentOrder>(q)
     return list.filter((o) => !o.notes?.includes('[GASTO:') && !o.notes?.includes('[COTIZACION:')).slice(0, 8)
-  }, [store, status])
+  }, [companyId, store, status])
 
   const storeName = (id: string) => stores.find((s) => s.id === id)?.name ?? '—'
   const personName = (id: string) => {
@@ -381,7 +419,7 @@ export default function CarteraPage() {
                 {STATUS_ORDER.map((k) => (
                   <li key={k} className="flex items-center justify-between">
                     <Badge tone={statusTone(k)}>{STATUS_LABEL[k]}</Badge>
-                    <span className="tabular-nums">{s.by_status[k] ?? 0}</span>
+                    <span className="tabular-nums">{(s.by_status as Record<string, number>)?.[k] ?? 0}</span>
                   </li>
                 ))}
               </ul>

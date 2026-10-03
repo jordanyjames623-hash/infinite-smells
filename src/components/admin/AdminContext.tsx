@@ -28,6 +28,8 @@ export interface AdminCtx {
   canViewProfit: boolean
   canViewCash: boolean
   canViewFinancials: boolean
+  planId: string
+  planFeatures: Record<string, boolean>
   permissions: Record<string, RolePermission>
 }
 

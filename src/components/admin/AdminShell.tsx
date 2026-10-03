@@ -135,6 +135,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [companyId, setCompanyIdState] = useState('c0000000-0000-0000-0000-000000000001')
   const [company, setCompany] = useState<Company | null>(null)
   const [permissions, setPermissions] = useState<Record<string, RolePermission>>({})
+  const [planId, setPlanId] = useState('free')
+  const [planFeatures, setPlanFeatures] = useState<Record<string, boolean>>({})
   const [tick, setTick] = useState(0)
   const [toastMsg, setToastMsg] = useState<{ msg: string; kind: 'ok' | 'err' } | null>(null)
   const [navOpen, setNavOpen] = useState(false)
@@ -234,6 +236,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
       setStores(res.stores || [])
       setMyIds(res.myStoreIds || [])
       setPermissions(res.permissions || {})
+      if (res.planId) setPlanId(res.planId)
+      if (res.planFeatures) setPlanFeatures(res.planFeatures)
       setState('ready')
 
       // Sincronizar localStorage con la empresa verdaderamente activa del usuario
@@ -345,6 +349,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
   // Comprobación de permisos granulares
   const can = useCallback(
     (moduleName: string, action: 'view' | 'create' | 'edit' | 'delete' | 'approve' | 'export' = 'view') => {
+      // 1. REGLA SAAS: Si no es Super Admin global, el plan contratado manda.
+      // Si el plan desactiva este módulo, nadie en la empresa (ni el dueño ni admin) tiene acceso.
+      if (!isSuperAdmin && moduleName) {
+        if (planFeatures && planFeatures[moduleName] === false) {
+          return false
+        }
+      }
+
       if (isSuperAdmin || isOwner) return true
       const normalized = normalizeModule(moduleName)
       const perm = permissions[normalized]
@@ -391,7 +403,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           return false
       }
     },
-    [isSuperAdmin, isOwner, isManager, permissions, normalizeModule],
+    [isSuperAdmin, isOwner, isManager, permissions, normalizeModule, planFeatures],
   )
 
   async function signOut() {
@@ -467,6 +479,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
     canViewProfit: isManager || Boolean(permissions['financials']?.view_profit),
     canViewCash: isManager || Boolean(permissions['cash']?.view_cash),
     canViewFinancials: isManager || Boolean(permissions['financials']?.can_view || permissions['reports']?.can_view),
+    planId,
+    planFeatures,
     permissions,
   }
 
@@ -476,17 +490,19 @@ export function AdminShell({ children }: { children: ReactNode }) {
         const visibleItems = group.items.filter((item) => {
           if (item.superAdminOnly && !isSuperAdmin) return false
           if (item.min && RANK[role] < RANK[item.min]) return false
-          // Si el usuario no tiene permiso de ver este módulo específico en su matriz de rol, ocultarlo
-          if (item.module && !can(item.module, 'view')) {
-            return false
-          }
-          // Si la empresa tiene módulos restringidos en su plan o settings, ocultar los desactivados
+
+          // 1. Control del Plan SaaS: Si no es Super Admin, ocultar los módulos inactivos en su plan
           if (!isSuperAdmin && item.module) {
-            const compFeatures = (company?.settings as any)?.features
-            if (compFeatures && compFeatures[item.module] === false) {
+            if (planFeatures && planFeatures[item.module] === false) {
               return false
             }
           }
+
+          // 2. Control de permisos de usuario/rol
+          if (item.module && !can(item.module, 'view')) {
+            return false
+          }
+
           return true
         })
 
