@@ -13,6 +13,7 @@ import {
   updateCompanyPlanServerAction,
   updateCompanyDetailsAction,
   loadSuperAdminDataAction,
+  deleteCompanyTenantAction,
 } from '@/actions/saas'
 import { Badge, Field, LiquidCard, Loading, Modal } from '@/components/admin/ui'
 import { rows, useLoad } from '@/components/admin/hooks'
@@ -44,6 +45,13 @@ import {
   Users,
   X,
   XCircle,
+  Trash2,
+  AlertTriangle,
+  AlertCircle,
+  KeyRound,
+  Loader2,
+  Calendar,
+  Activity,
 } from 'lucide-react'
 import type { Company, SaaSPlan } from '@/lib/types'
 
@@ -249,6 +257,7 @@ export default function SuperAdminPage() {
     adminUserId: string
     adminFullName: string
     adminEmail: string
+    adminNewPassword?: string
     customFeatures: Record<string, boolean>
   }>({
     name: '',
@@ -262,8 +271,15 @@ export default function SuperAdminPage() {
     adminUserId: '',
     adminFullName: '',
     adminEmail: '',
+    adminNewPassword: '',
     customFeatures: {},
   })
+
+  // Modal Borrado Seguro de Cuenta de Empresa
+  const [deletingCompany, setDeletingCompany] = useState<Company | null>(null)
+  const [adminPasswordForDelete, setAdminPasswordForDelete] = useState('')
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteErr, setDeleteErr] = useState('')
 
   function toast(msg: string, kind?: 'ok' | 'err') {
     setToastMsg({ msg, kind })
@@ -299,11 +315,156 @@ export default function SuperAdminPage() {
     }
     setPlanConfigs(mergedPlans)
 
-    return { companies, plans: Object.values(mergedPlans), profiles: profs }
+    const authUsers = (res as any).authUsers || []
+    const recentOrders = (res as any).recentOrders || []
+
+    return { companies, plans: Object.values(mergedPlans), profiles: profs, authUsers, recentOrders }
   }, [])
 
   const companies = data.data?.companies ?? []
   const profiles = data.data?.profiles ?? []
+  const authUsers: any[] = (data.data as any)?.authUsers ?? []
+  const recentOrders: any[] = (data.data as any)?.recentOrders ?? []
+
+  function getAccountAge(createdAt?: string | null): { text: string; dateStr: string } {
+    if (!createdAt) return { text: '—', dateStr: '' }
+    const d = new Date(createdAt)
+    if (isNaN(d.getTime())) return { text: '—', dateStr: '' }
+
+    const now = new Date()
+    const diffMs = now.getTime() - d.getTime()
+    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
+    const diffHours = Math.floor(diffMs / (1000 * 60 * 60))
+
+    const dateStr = d.toLocaleDateString('es-DO', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    })
+
+    if (diffHours < 24) {
+      return { text: diffHours <= 1 ? 'Creada hoy' : `Hace ${diffHours}h`, dateStr }
+    }
+    if (diffDays === 1) {
+      return { text: 'Hace 1 día', dateStr }
+    }
+    if (diffDays < 30) {
+      return { text: `Hace ${diffDays} días`, dateStr }
+    }
+    const diffMonths = Math.floor(diffDays / 30)
+    if (diffMonths < 12) {
+      return { text: `Hace ${diffMonths} ${diffMonths === 1 ? 'mes' : 'meses'}`, dateStr }
+    }
+    const diffYears = Math.floor(diffDays / 365)
+    return { text: `Hace ${diffYears} ${diffYears === 1 ? 'año' : 'años'}`, dateStr }
+  }
+
+  function getInactivityStatus(
+    company: Company,
+    adminProf?: any,
+  ): {
+    label: string
+    tone: 'active' | 'warning' | 'idle'
+    detail: string
+  } {
+    if (company.status === 'suspended') {
+      return {
+        label: 'Suspendida',
+        tone: 'warning',
+        detail: 'Acceso en pausa',
+      }
+    }
+
+    const authUser = authUsers.find(
+      (u) =>
+        u.id === adminProf?.id ||
+        (adminProf?.email && u.email?.toLowerCase() === adminProf.email.toLowerCase()),
+    )
+    const lastSignIn = authUser?.last_sign_in_at ? new Date(authUser.last_sign_in_at) : null
+    const lastOrder = recentOrders.find((o) => o.company_id === company.id)
+    const lastOrderDate = lastOrder?.created_at ? new Date(lastOrder.created_at) : null
+    const lastProfileUpdate = adminProf?.updated_at ? new Date(adminProf.updated_at) : null
+
+    const dates = [lastSignIn, lastOrderDate, lastProfileUpdate].filter(Boolean) as Date[]
+    if (dates.length === 0) {
+      const createdD = company.created_at ? new Date(company.created_at) : null
+      if (createdD) {
+        const days = Math.floor((Date.now() - createdD.getTime()) / (1000 * 60 * 60 * 24))
+        return {
+          label: days > 0 ? `Sin actividad (${days}d)` : 'Sin actividad aún',
+          tone: 'idle',
+          detail: 'Esperando primer ingreso',
+        }
+      }
+      return { label: 'Sin actividad', tone: 'idle', detail: '—' }
+    }
+
+    const latest = new Date(Math.max(...dates.map((d) => d.getTime())))
+    const diffMs = Date.now() - latest.getTime()
+    const diffMins = Math.floor(diffMs / (1000 * 60))
+    const diffHours = Math.floor(diffMs / (1000 * 60 * 60))
+    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
+
+    if (diffMins < 60) {
+      return {
+        label: 'Activa ahora',
+        tone: 'active',
+        detail: diffMins <= 2 ? 'En línea' : `Hace ${diffMins} min`,
+      }
+    }
+    if (diffHours < 24) {
+      return {
+        label: 'Activa hoy',
+        tone: 'active',
+        detail: `Hace ${diffHours}h`,
+      }
+    }
+    if (diffDays <= 7) {
+      return {
+        label: `Inactiva ${diffDays}d`,
+        tone: 'warning',
+        detail: `Último ingreso: hace ${diffDays} días`,
+      }
+    }
+    return {
+      label: `Inactiva ${diffDays}d`,
+      tone: 'idle',
+      detail: `Sin uso hace más de ${Math.floor(diffDays / 7)} semanas`,
+    }
+  }
+
+  async function handleConfirmDeleteCompany(e: React.FormEvent) {
+    e.preventDefault()
+    if (!deletingCompany) return
+    if (!adminPasswordForDelete) {
+      setDeleteErr('Ingresa tu contraseña de administrador para autorizar la eliminación')
+      return
+    }
+
+    setDeleteBusy(true)
+    setDeleteErr('')
+    try {
+      const res = await deleteCompanyTenantAction({
+        companyId: deletingCompany.id,
+        adminPassword: adminPasswordForDelete,
+      })
+      if (!res.success) {
+        setDeleteErr(res.error || 'Error al eliminar empresa')
+        setDeleteBusy(false)
+        return
+      }
+
+      toast(`La cuenta de "${deletingCompany.name}" ha sido eliminada con éxito`)
+      setDeletingCompany(null)
+      setAdminPasswordForDelete('')
+      setDeleteErr('')
+      data.reload()
+    } catch (err: any) {
+      setDeleteErr(err.message || 'Error inesperado al eliminar la empresa')
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
 
   // Conteo de métricas
   const totalCount = companies.length
@@ -459,6 +620,7 @@ export default function SuperAdminPage() {
       adminUserId: adminProf?.id || '',
       adminFullName: adminProf?.full_name || '',
       adminEmail: adminProf?.email || c.email || '',
+      adminNewPassword: '',
       customFeatures: merged,
     })
   }
@@ -514,6 +676,7 @@ export default function SuperAdminPage() {
         adminUserId: editCompForm.adminUserId || undefined,
         adminFullName: editCompForm.adminFullName || undefined,
         adminEmail: editCompForm.adminEmail || undefined,
+        adminNewPassword: editCompForm.adminNewPassword?.trim() || undefined,
         customFeatures: editCompForm.customFeatures,
       })
 
@@ -1031,6 +1194,8 @@ export default function SuperAdminPage() {
                 <tr>
                   <th className="p-4">Empresa / Negocio</th>
                   <th className="p-4">Usuario Admin</th>
+                  <th className="p-4">Antigüedad</th>
+                  <th className="p-4">Actividad</th>
                   <th className="p-4">Plan Actual</th>
                   <th className="p-4">Estado</th>
                   <th className="p-4">Contacto</th>
@@ -1040,14 +1205,18 @@ export default function SuperAdminPage() {
               <tbody className="divide-y divide-white/5">
                 {filteredCompanies.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-8 text-center text-sand-200/40">
+                    <td colSpan={8} className="p-8 text-center text-sand-200/40">
                       No se encontraron empresas con los filtros seleccionados.
                     </td>
                   </tr>
                 ) : (
                   filteredCompanies.map((c) => {
                     const currentPlan = c.plan_id || 'free'
-                    const adminProf = profiles.find((p) => p.default_company_id === c.id && p.role === 'admin') || profiles.find((p) => p.default_company_id === c.id)
+                    const adminProf =
+                      profiles.find((p) => p.default_company_id === c.id && p.role === 'admin') ||
+                      profiles.find((p) => p.default_company_id === c.id)
+                    const age = getAccountAge(c.created_at || adminProf?.created_at)
+                    const inact = getInactivityStatus(c, adminProf)
 
                     return (
                       <tr key={c.id} className="hover:bg-white/[0.02] transition">
@@ -1060,6 +1229,44 @@ export default function SuperAdminPage() {
                         <td className="p-4">
                           <p className="font-semibold text-sand-100">{adminProf?.full_name || 'Sin asignar'}</p>
                           <span className="text-[11px] text-sand-200/50 block">{adminProf?.email || c.email || '—'}</span>
+                        </td>
+
+                        <td className="p-4 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <Calendar size={13} className="text-sand-200/50" />
+                            <span className="font-semibold text-sand-100">{age.text}</span>
+                          </div>
+                          {age.dateStr && (
+                            <span className="text-[10px] font-mono text-sand-200/50 block mt-0.5">
+                              {age.dateStr}
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="p-4 whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-semibold text-[10px] border ${
+                              inact.tone === 'active'
+                                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                                : inact.tone === 'warning'
+                                ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                                : 'border-white/10 bg-white/5 text-sand-200/60'
+                            }`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                inact.tone === 'active'
+                                  ? 'bg-emerald-400 animate-pulse'
+                                  : inact.tone === 'warning'
+                                  ? 'bg-amber-400'
+                                  : 'bg-sand-200/40'
+                              }`}
+                            />
+                            {inact.label}
+                          </span>
+                          <span className="text-[10px] text-sand-200/50 block mt-0.5">
+                            {inact.detail}
+                          </span>
                         </td>
 
                         <td className="p-4">
@@ -1128,6 +1335,22 @@ export default function SuperAdminPage() {
                             >
                               <Power size={13} />
                             </button>
+
+                            {/* BOTÓN ELIMINAR CUENTA (Acción Destructiva con Contraseña) */}
+                            {c.id !== 'c0000000-0000-0000-0000-000000000001' && c.slug !== 'infinite-smells' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDeletingCompany(c)
+                                  setAdminPasswordForDelete('')
+                                  setDeleteErr('')
+                                }}
+                                className="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 transition cursor-pointer"
+                                title="Eliminar cuenta de empresa (requiere contraseña de administrador)"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1284,6 +1507,22 @@ export default function SuperAdminPage() {
                         onChange={(e) => setEditCompForm({ ...editCompForm, adminEmail: e.target.value })}
                         className="field !h-10 text-xs font-mono !bg-black/40 !border-white/10"
                       />
+                    </div>
+
+                    <div className="sm:col-span-2 pt-2 border-t border-white/5">
+                      <label className="text-[11px] font-semibold text-emerald-300 block mb-1">
+                        Nueva Contraseña (Opcional - Cambio Directo)
+                      </label>
+                      <input
+                        type="password"
+                        placeholder="Escribe una nueva contraseña (mínimo 6 caracteres) para cambiarla de inmediato"
+                        value={editCompForm.adminNewPassword || ''}
+                        onChange={(e) => setEditCompForm({ ...editCompForm, adminNewPassword: e.target.value })}
+                        className="field !h-10 text-xs !bg-black/50 !border-emerald-500/30 text-white placeholder:text-sand-200/30"
+                      />
+                      <span className="text-[10px] text-sand-200/50 mt-1 block">
+                        Si el cliente olvidó su contraseña o el correo de restablecimiento no le llega, puedes cambiarla aquí directamente sin confirmaciones por correo.
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -1567,6 +1806,99 @@ export default function SuperAdminPage() {
                     className="flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 !text-black font-extrabold px-5 py-2 text-xs shadow-lift transition active:scale-95 disabled:opacity-50"
                   >
                     <span>{busyCreate ? 'Creando empresa y usuario…' : '🚀 Guardar y Crear Usuario en Supabase'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL 3: BORRADO SEGURO DE CUENTA DE EMPRESA */}
+        {deletingCompany && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md animate-fade-in">
+            <div className="w-full max-w-md rounded-3xl border border-rose-500/40 bg-[#07130b] p-7 shadow-2xl text-sand-50 space-y-5 animate-sheet-in">
+              <div className="flex items-center gap-3 border-b border-white/10 pb-4">
+                <span className="grid h-12 w-12 place-items-center rounded-2xl bg-rose-500/20 text-rose-400 font-bold border border-rose-500/30">
+                  <Trash2 size={24} />
+                </span>
+                <div>
+                  <h3 className="font-display text-lg font-bold text-sand-50">
+                    Eliminar Cuenta de Empresa
+                  </h3>
+                  <p className="text-xs text-rose-300/80">
+                    {deletingCompany.name} ({deletingCompany.slug})
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-rose-500/30 bg-rose-950/30 p-4 text-xs text-rose-200 leading-relaxed space-y-2">
+                <p className="font-semibold text-rose-300 flex items-center gap-1.5">
+                  <AlertTriangle size={15} /> Acción destructiva e irreversible
+                </p>
+                <p>
+                  Se eliminarán permanentemente todos los datos de esta empresa, incluyendo sus sucursales, inventario, productos, pedidos y accesos de usuario asociados.
+                </p>
+              </div>
+
+              <form onSubmit={handleConfirmDeleteCompany} className="space-y-4">
+                <div>
+                  <label className="text-[11px] font-semibold text-sand-200/80 block mb-1.5">
+                    Ingresa tu Contraseña de Administrador para confirmar *
+                  </label>
+                  <div className="relative">
+                    <KeyRound size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sand-200/40" />
+                    <input
+                      type="password"
+                      required
+                      autoFocus
+                      placeholder="Tu contraseña actual"
+                      value={adminPasswordForDelete}
+                      onChange={(e) => {
+                        setAdminPasswordForDelete(e.target.value)
+                        setDeleteErr('')
+                      }}
+                      className="field !h-11 text-xs !bg-black/50 !border-rose-500/30 pl-10 focus:!border-rose-400 text-white"
+                    />
+                  </div>
+                </div>
+
+                {deleteErr && (
+                  <div className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-950/60 p-3 text-xs text-rose-200 animate-fade-in">
+                    <AlertCircle size={15} className="shrink-0 text-rose-400" />
+                    <span>{deleteErr}</span>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeletingCompany(null)
+                      setAdminPasswordForDelete('')
+                      setDeleteErr('')
+                    }}
+                    disabled={deleteBusy}
+                    className="rounded-2xl border border-white/10 px-4 py-2.5 text-xs font-semibold text-sand-200/70 hover:text-white transition cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={deleteBusy || !adminPasswordForDelete}
+                    className="rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-bold px-5 py-2.5 text-xs shadow-lift transition disabled:opacity-50 inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    {deleteBusy ? (
+                      <>
+                        <Loader2 size={14} className="animate-spin" />
+                        <span>Eliminando...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Trash2 size={14} />
+                        <span>Confirmar y Borrar Cuenta</span>
+                      </>
+                    )}
                   </button>
                 </div>
               </form>

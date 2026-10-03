@@ -138,7 +138,7 @@ export default function LoginPage() {
     setErr('')
     setForgotMsg('')
 
-    const emailToReset = forgotEmail.trim()
+    const emailToReset = forgotEmail.trim().toLowerCase()
     if (!emailToReset) {
       setErr('Ingresa tu correo electrónico.')
       return
@@ -151,11 +151,22 @@ export default function LoginPage() {
       })
 
       if (error) {
-        console.warn('Aviso auth reset password:', error.message)
+        if (
+          error.message.toLowerCase().includes('rate limit') ||
+          error.message.toLowerCase().includes('security')
+        ) {
+          setErr(
+            'Límite de correos alcanzado por seguridad de Supabase. Espera unos minutos o contacta al Administrador de la plataforma para cambiar tu clave directamente desde el panel.',
+          )
+        } else {
+          setErr(error.message)
+        }
+        return
       }
 
-      // Por seguridad, se muestra mensaje neutro sin confirmar existencia
-      setForgotMsg('Si el correo existe en nuestra plataforma, te hemos enviado un enlace para restablecer tu contraseña. Revisa tu bandeja de entrada o spam.')
+      setForgotMsg(
+        `Si el correo "${emailToReset}" está registrado, te hemos enviado un enlace para restablecer tu contraseña. Revisa tu bandeja de entrada y la carpeta de Correo no deseado / Spam.`,
+      )
     } catch {
       setErr('No se pudo procesar la solicitud. Intenta de nuevo más tarde.')
     } finally {

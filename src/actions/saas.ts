@@ -1,5 +1,6 @@
 'use server'
 
+import { createClient } from '@supabase/supabase-js'
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import type { Company, SaaSPlan, Store, Profile } from '@/lib/types'
@@ -445,6 +446,7 @@ export interface UpdateCompanyDetailsInput {
   adminUserId?: string
   adminFullName?: string
   adminEmail?: string
+  adminNewPassword?: string
   customFeatures?: Record<string, boolean>
 }
 
@@ -500,6 +502,17 @@ export async function updateCompanyDetailsAction(input: UpdateCompanyDetailsInpu
       if (Object.keys(userUpdate).length > 0) {
         await admin.from('profiles').update(userUpdate).eq('id', input.adminUserId)
       }
+
+      // Si el super admin asignó una nueva contraseña directamente
+      if (input.adminNewPassword && input.adminNewPassword.trim().length >= 6) {
+        try {
+          await admin.auth.admin.updateUserById(input.adminUserId, {
+            password: input.adminNewPassword.trim(),
+          })
+        } catch (e: any) {
+          console.warn('Aviso al actualizar contraseña de usuario:', e?.message)
+        }
+      }
     }
 
     return { success: true }
@@ -537,20 +550,161 @@ export async function loadSuperAdminDataAction() {
       return { success: false, error: 'Permisos insuficientes para acceder al Centro de Control SaaS' }
     }
 
-    const [compRes, planRes, profRes] = await Promise.all([
+    const [compRes, planRes, profRes, ordersRes] = await Promise.all([
       admin.from('companies').select('*').order('created_at', { ascending: false }),
       admin.from('saas_plans').select('*'),
-      admin.from('profiles').select('id, full_name, email, role, default_company_id'),
+      admin.from('profiles').select('id, full_name, email, role, default_company_id, active, created_at, updated_at'),
+      admin.from('orders').select('company_id, created_at').order('created_at', { ascending: false }).limit(600),
     ])
+
+    let authUsers: any[] = []
+    try {
+      const authList = await admin.auth.admin.listUsers({ perPage: 1000 })
+      authUsers = (authList.data?.users || []).map((u) => ({
+        id: u.id,
+        email: u.email,
+        created_at: u.created_at,
+        last_sign_in_at: u.last_sign_in_at,
+      }))
+    } catch (e) {
+      console.warn('Aviso al listar auth users:', e)
+    }
 
     return {
       success: true,
       companies: (compRes.data ?? []) as Company[],
       plans: (planRes.data ?? []) as SaaSPlan[],
       profiles: (profRes.data ?? []) as any[],
+      authUsers,
+      recentOrders: (ordersRes.data ?? []) as { company_id: string; created_at: string }[],
     }
   } catch (err: any) {
     return { success: false, error: err.message || 'Error al cargar datos SaaS' }
+  }
+}
+
+// 8b. Eliminar cuenta de empresa completa con validación obligatoria de contraseña del super admin
+export interface DeleteCompanyTenantInput {
+  companyId: string
+  adminPassword: string
+}
+
+export async function deleteCompanyTenantAction(input: DeleteCompanyTenantInput) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user || !user.email) {
+      return { success: false, error: 'No autorizado' }
+    }
+
+    const admin = getAdminClient()
+
+    // 1. Validar que quien lo solicita sea Super Admin de la plataforma
+    const { data: profile } = await admin
+      .from('profiles')
+      .select('role, active, is_super_admin')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    const isPlatformAdmin = Boolean(
+      profile && profile.active && (profile.is_super_admin || user.email === 'admin@infinitesmells.com'),
+    )
+
+    if (!isPlatformAdmin) {
+      return { success: false, error: 'Permisos insuficientes. Solo el Administrador de la plataforma puede borrar cuentas.' }
+    }
+
+    // 2. Proteger la empresa principal / tenant maestro
+    if (
+      input.companyId === 'c0000000-0000-0000-0000-000000000001' ||
+      input.companyId === 'infinite-smells'
+    ) {
+      return { success: false, error: 'Por seguridad del sistema, no es posible eliminar la empresa principal.' }
+    }
+
+    // 3. Validar contraseña del administrador que ejecuta la acción
+    const anon = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+      auth: { persistSession: false },
+    })
+    const { error: verifyErr } = await anon.auth.signInWithPassword({
+      email: user.email,
+      password: input.adminPassword,
+    })
+    if (verifyErr) {
+      return { success: false, error: 'Contraseña de administrador incorrecta. Autorización denegada.' }
+    }
+
+    const targetCompId = input.companyId
+
+    // 4. Identificar usuarios asociados a la empresa para borrarlos de Auth
+    const { data: tenantProfiles } = await admin
+      .from('profiles')
+      .select('id')
+      .or(`default_company_id.eq.${targetCompId},company_id.eq.${targetCompId}`)
+
+    const userIdsToDelete = (tenantProfiles || []).map((p) => p.id)
+
+    // 5. Borrado en cascada de pedidos e inventario
+    try {
+      const { data: tenantOrders } = await admin.from('orders').select('id').eq('company_id', targetCompId)
+      if (tenantOrders && tenantOrders.length > 0) {
+        const orderIds = tenantOrders.map((o) => o.id)
+        await admin.from('order_items').delete().in('order_id', orderIds)
+        await admin.from('order_status_history').delete().in('order_id', orderIds)
+      }
+      await admin.from('orders').delete().eq('company_id', targetCompId)
+    } catch (e) {
+      console.warn('Aviso borrado orders:', e)
+    }
+
+    try {
+      await admin.from('inventory').delete().eq('company_id', targetCompId)
+      await admin.from('products').delete().eq('company_id', targetCompId)
+      await admin.from('categories').delete().eq('company_id', targetCompId)
+      await admin.from('customers').delete().eq('company_id', targetCompId)
+      await admin.from('customer_codes').delete().eq('company_id', targetCompId)
+      await admin.from('expenses').delete().eq('company_id', targetCompId)
+      await admin.from('suppliers').delete().eq('company_id', targetCompId)
+      await admin.from('purchase_orders').delete().eq('company_id', targetCompId)
+      await admin.from('cash_shifts').delete().eq('company_id', targetCompId)
+      await admin.from('cash_movements').delete().eq('company_id', targetCompId)
+      await admin.from('store_users').delete().eq('company_id', targetCompId)
+      await admin.from('stores').delete().eq('company_id', targetCompId)
+      await admin.from('company_features').delete().eq('company_id', targetCompId)
+      await admin.from('audit_logs').delete().eq('company_id', targetCompId)
+    } catch (e) {
+      console.warn('Aviso borrado tablas dependientes:', e)
+    }
+
+    // 6. Eliminar perfiles
+    try {
+      await admin.from('profiles').delete().or(`default_company_id.eq.${targetCompId},company_id.eq.${targetCompId}`)
+    } catch (e) {
+      console.warn('Aviso borrado perfiles:', e)
+    }
+
+    // 7. Eliminar la empresa
+    const { error: delCompErr } = await admin.from('companies').delete().eq('id', targetCompId)
+    if (delCompErr) {
+      return { success: false, error: delCompErr.message }
+    }
+
+    // 8. Eliminar cuentas de usuarios en Supabase Auth
+    for (const uid of userIdsToDelete) {
+      try {
+        await admin.auth.admin.deleteUser(uid)
+      } catch (e) {
+        console.warn('Aviso borrado auth user:', uid, e)
+      }
+    }
+
+    return { success: true, message: 'Empresa y cuentas asociadas eliminadas correctamente' }
+  } catch (err: any) {
+    console.error('Error en deleteCompanyTenantAction:', err)
+    return { success: false, error: err.message || 'Error al eliminar empresa' }
   }
 }
 
