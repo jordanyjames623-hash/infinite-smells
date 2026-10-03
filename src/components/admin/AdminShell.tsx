@@ -593,7 +593,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 <img
                   src={activeCompanyLogo}
                   alt={company?.name || 'Logo'}
-                  className="h-9 w-9 rounded-2xl object-contain border border-emerald-400/40 bg-white shadow-md shrink-0 p-0.5"
+                  className="h-9 w-9 rounded-2xl object-cover border border-emerald-400/40 shadow-md shrink-0"
                   onError={(e) => {
                     ;(e.target as HTMLElement).style.display = 'none'
                   }}
@@ -629,7 +629,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                     <img
                       src={activeCompanyLogo}
                       alt={company?.name || 'Logo'}
-                      className="h-5 w-5 rounded-md object-contain border border-emerald-400/40 bg-white shadow-sm shrink-0 p-0.5"
+                      className="h-5 w-5 rounded-md object-cover border border-emerald-400/40 shadow-sm shrink-0"
                     />
                   ) : (
                     <Building2 size={14} className="text-emerald-400 shrink-0" />
@@ -709,7 +709,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                   <img
                     src={activeCompanyLogo}
                     alt={company.name}
-                    className="h-5 w-5 rounded-md object-contain border border-emerald-400/40 bg-white shadow-sm shrink-0 p-0.5"
+                    className="h-5 w-5 rounded-md object-cover border border-emerald-400/40 shadow-sm shrink-0"
                   />
                 ) : (
                   <Building2 size={13} className="text-emerald-400" />
@@ -766,7 +766,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                     <img
                       src={activeCompanyLogo}
                       alt={company?.name || 'Logo'}
-                      className="h-7 w-7 rounded-xl object-contain border border-emerald-400/40 bg-white shadow-sm shrink-0 p-0.5"
+                      className="h-7 w-7 rounded-xl object-cover border border-emerald-400/40 shadow-sm shrink-0"
                     />
                   ) : (
                     <LogoMark className="h-6 w-6 text-sand-200" />
@@ -803,7 +803,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                       <img
                         src={activeCompanyLogo}
                         alt={company?.name || 'Logo'}
-                        className="h-5 w-5 rounded-md object-contain border border-emerald-400/40 bg-white shadow-sm shrink-0 p-0.5"
+                        className="h-5 w-5 rounded-md object-cover border border-emerald-400/40 shadow-sm shrink-0"
                       />
                     ) : (
                       <Building2 size={13} className="text-emerald-400 shrink-0" />

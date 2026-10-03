@@ -126,7 +126,7 @@ export function Header() {
                   <img
                     src={branding.logoUrl}
                     alt={branding.name || activeTenant}
-                    className="h-8 w-8 sm:h-9 sm:w-9 rounded-full object-contain border border-emerald-400/40 shadow-sm bg-white shrink-0 p-0.5"
+                    className="h-8 w-8 sm:h-9 sm:w-9 rounded-full object-cover border border-emerald-400/40 shadow-sm shrink-0"
                     onError={(e) => {
                       ;(e.target as HTMLElement).style.display = 'none'
                     }}
@@ -227,7 +227,7 @@ export function Header() {
                     <img
                       src={branding.logoUrl}
                       alt={branding.name || activeTenant}
-                      className="h-10 w-10 rounded-2xl object-contain border border-white/20 shadow-sm bg-white shrink-0 p-0.5"
+                      className="h-10 w-10 rounded-full object-cover border border-white/20 shadow-sm shrink-0"
                     />
                   ) : (
                     <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-tr from-emerald-600 to-army-800 text-white font-extrabold text-sm shadow-sm">

@@ -5,7 +5,7 @@ export function LogoMark({ className = "h-11 w-11", src }: { className?: string;
     <img
       src={src || "/logo.png"}
       alt="Logo"
-      className={`${className} rounded-full object-contain border border-army-400/30 shadow-md bg-white p-0.5`}
+      className={`${className} rounded-full object-cover border border-army-400/30 shadow-md`}
       onError={(e) => {
         ;(e.target as HTMLImageElement).src = '/logo.png'
       }}
