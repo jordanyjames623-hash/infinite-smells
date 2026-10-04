@@ -361,8 +361,100 @@ export default function InventarioPage() {
       {data.loading && !data.data ? (
         <Loading error={data.error} />
       ) : (
-        <div className="card overflow-x-auto">
-          <table className="w-full text-sm">
+        <>
+          {/* VISTA MÓVIL: TARJETAS RESPONSIVAS (Sin scroll horizontal) */}
+          <div className="space-y-2.5 md:hidden">
+            {list.map((p) => {
+              const n = stock.get(p.id) ?? 0
+              const unitCost = cost.get(p.id) ?? 0
+              const prodCostTotal = n * unitCost
+              const prodPriceTotal = n * Number(p.price)
+              const prodProfit = prodPriceTotal - prodCostTotal
+              const marginPct =
+                Number(p.price) > 0 && unitCost > 0
+                  ? ((Number(p.price) - unitCost) / Number(p.price)) * 100
+                  : 0
+
+              return (
+                <div key={p.id} className="card p-3.5 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <p className="font-semibold text-sand-50 text-sm leading-snug">{p.name}</p>
+                        {isDecant(p) && (
+                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                            Decant
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-sand-200/50 font-mono mt-0.5">{p.sku}</p>
+                    </div>
+                    <Badge tone={n === 0 ? 'red' : n <= 3 ? 'amber' : 'green'}>
+                      {n === 0 ? 'Agotado (0)' : `${n} uds`}
+                    </Badge>
+                  </div>
+
+                  {isManager && (
+                    <div className="grid grid-cols-2 gap-2 rounded-xl bg-white/[0.02] border border-white/5 p-2 text-xs">
+                      <div>
+                        <span className="text-[10px] text-sand-200/50 block">Costo total</span>
+                        <span className="font-mono text-sand-100 font-semibold">
+                          {cost.has(p.id) ? money(prodCostTotal) : '—'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-sand-200/50 block">Ganancia est.</span>
+                        {cost.has(p.id) ? (
+                          n > 0 ? (
+                            <span className="font-mono text-emerald-300 font-semibold">
+                              +{money(prodProfit)}{' '}
+                              {marginPct > 0 && (
+                                <span className="text-[10px] text-emerald-400/60 font-sans">
+                                  ({marginPct.toFixed(0)}%)
+                                </span>
+                              )}
+                            </span>
+                          ) : (
+                            <span className="text-sand-200/40">RD$0</span>
+                          )
+                        ) : (
+                          '—'
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {isManager && (
+                    <div className="flex items-center justify-end gap-2 pt-1 border-t border-white/5">
+                      <button
+                        type="button"
+                        className="btn-primary btn-sm !py-1.5 text-xs flex-1 justify-center"
+                        onClick={() => setDlg({ product: p, mode: 'restock' })}
+                      >
+                        Reponer
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost btn-sm !py-1.5 text-xs flex-1 justify-center"
+                        onClick={() => setDlg({ product: p, mode: 'adjustment' })}
+                      >
+                        Ajustar
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+            {list.length === 0 && (
+              <div className="card p-12 text-center text-sm text-sand-200/40">
+                No hay productos
+              </div>
+            )}
+          </div>
+
+          {/* VISTA ESCRITORIO: TABLA COMPLETA */}
+          <div className="hidden md:block card overflow-x-auto">
+            <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-white/10 bg-white/[0.02]">
                 <th className={`${th} text-left`}>Producto</th>
@@ -474,6 +566,7 @@ export default function InventarioPage() {
             )}
           </table>
         </div>
+      </>
       )}
 
       {isManager && (data.data?.moves.length ?? 0) > 0 && (

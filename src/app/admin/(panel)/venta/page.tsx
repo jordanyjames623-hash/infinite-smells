@@ -78,6 +78,7 @@ export default function VentaPage() {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const seq = useRef(0)
+  const asideRef = useRef<HTMLDivElement>(null)
 
   // Selector principal del panel: 'sale' (Ventas) o 'expense' (Gastos)
   const [mainTab, setMainTab] = useState<'sale' | 'expense'>('sale')
@@ -307,6 +308,11 @@ export default function VentaPage() {
       toast(`Producto vinculado a venta flash: ${i.name}`)
     } else {
       add(i)
+    }
+
+    // En dispositivos móviles, deslizar suavemente hacia el panel superior para ver la venta inmediatamente
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      asideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
   }
 
@@ -620,14 +626,14 @@ export default function VentaPage() {
 
       {/* ================= SECCIÓN SUPERIOR: FORMULARIO DE CREACIÓN ================= */}
       <div className="grid gap-6 lg:grid-cols-[1fr_380px] lg:items-start">
-        {/* COLUMNA IZQUIERDA: PRODUCTOS */}
-        <div>
+        {/* COLUMNA PRODUCTOS (Abajo en móvil, a la izquierda en desktop) */}
+        <div className="order-last lg:order-first">
           {mainTab === 'expense' && (
             <div className="mb-4 flex items-center justify-between rounded-2xl border border-rose-500/30 bg-rose-950/40 backdrop-blur-md p-3.5 text-xs text-rose-200 animate-sheet-in shadow-[0_0_20px_rgba(244,63,94,0.12)]">
               <div className="flex items-center gap-2">
                 <TrendingDown size={16} className="text-rose-400 shrink-0" />
                 <span>
-                  <strong className="text-rose-100">Módulo de Gastos activo:</strong> Completa el formulario a la derecha para asentar la salida de dinero de tu caja o cuenta.
+                  <strong className="text-rose-100">Módulo de Gastos activo:</strong> Completa el formulario de arriba para asentar la salida de dinero de tu caja o cuenta.
                 </span>
               </div>
               <button
@@ -679,7 +685,7 @@ export default function VentaPage() {
           {items.loading && !items.data ? (
             <Loading error={items.error} />
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 max-h-[580px] overflow-y-auto pr-1">
               {shown.map((i) => {
                 const isFlashSelected = mainTab === 'sale' && mode === 'flash' && selectedFlashProduct?.id === i.id
                 return (
@@ -691,6 +697,9 @@ export default function VentaPage() {
                       if (mainTab === 'expense') {
                         setExpenseConcept(`Compra / Reposición: ${i.name}`)
                         toast(`Concepto vinculado a gasto: ${i.name}`)
+                        if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                          asideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                        }
                       } else {
                         handleProductClick(i)
                       }
@@ -722,8 +731,8 @@ export default function VentaPage() {
           )}
         </div>
 
-        {/* COLUMNA DERECHA: ASIDE DE VENTA / GASTO */}
-        <aside className="card space-y-4 p-5 lg:sticky lg:top-24">
+        {/* ASIDE DE VENTA / GASTO (Primero en móvil, a la derecha en desktop) */}
+        <aside ref={asideRef} id="panel-venta-gasto" className="card space-y-4 p-4 sm:p-5 order-first lg:order-last lg:sticky lg:top-24 scroll-mt-20">
           {/* BOTONES PRINCIPALES: VENTA VS GASTO */}
           <div className="grid grid-cols-2 gap-2 p-1.5 bg-black/30 dark:bg-black/30 rounded-2xl border border-white/10 dark:border-white/10">
             <button
@@ -1852,6 +1861,30 @@ export default function VentaPage() {
             </div>
           </div>
         </Modal>
+      )}
+
+      {/* BARRA FLOTANTE MÓVIL: ACCESO DIRECTO AL PANEL DE VENTA */}
+      {cartLines.length > 0 && mainTab === 'sale' && mode === 'pos' && (
+        <div className="fixed bottom-3 inset-x-3 z-40 lg:hidden animate-sheet-in">
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-[#07130b]/95 p-3 shadow-2xl backdrop-blur-xl">
+            <div className="min-w-0 flex-1">
+              <span className="text-[10px] uppercase font-bold text-emerald-400 block tracking-wider">
+                {cartLines.reduce((acc, [, qty]) => acc + qty, 0)} en carrito
+              </span>
+              <span className="font-display text-lg font-bold text-sand-50 tabular-nums">
+                {priced?.total !== undefined ? money(priced.total) : 'Calculando…'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => asideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              className="btn-primary btn-sm flex items-center gap-1.5 font-bold shadow-lift cursor-pointer shrink-0"
+            >
+              <span>Cobrar</span>
+              <ArrowUpRight size={14} />
+            </button>
+          </div>
+        </div>
       )}
     </div>
   )

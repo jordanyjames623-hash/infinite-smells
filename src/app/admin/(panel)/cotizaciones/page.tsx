@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useRef } from 'react'
 import Link from 'next/link'
 import {
   Calendar,
@@ -19,6 +19,7 @@ import {
   User,
   X,
   Zap,
+  ArrowUpRight,
 } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, Loading, Modal, PageTitle, th, td } from '@/components/admin/ui'
@@ -57,6 +58,7 @@ interface SavedQuotationOrder {
 
 export default function CotizacionesPage() {
   const { supabase, storeId, myStores, company, toast, companyId } = useAdmin()
+  const asideRef = useRef<HTMLDivElement>(null)
 
   // Pestaña activa: 'create' (Nueva cotización) o 'history' (Historial y movimientos)
   const [tab, setTab] = useState<'create' | 'history'>('create')
@@ -164,6 +166,11 @@ export default function CotizacionesPage() {
         },
       }
     })
+
+    // En pantallas móviles, desplazar suavemente al panel superior
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      asideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
   }
 
   function addCustomItem() {
@@ -194,6 +201,11 @@ export default function CotizacionesPage() {
     setCustomQty('1')
     setShowCustomItem(false)
     toast('Artículo añadido a la cotización')
+
+    // En pantallas móviles, desplazar suavemente al panel superior
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      asideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
   }
 
   function updateQty(id: string, delta: number) {
@@ -451,8 +463,8 @@ export default function CotizacionesPage() {
       {tab === 'create' ? (
         /* ================= VISTA CREAR COTIZACIÓN ================= */
         <div className="grid gap-6 lg:grid-cols-[1fr_380px] lg:items-start animate-fade-in">
-          {/* COLUMNA IZQUIERDA: BUSCADOR & CATÁLOGO */}
-          <div className="space-y-4">
+          {/* COLUMNA PRODUCTOS (Abajo en móvil, a la izquierda en desktop) */}
+          <div className="space-y-4 order-last lg:order-first">
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
               <div className="relative flex-1">
                 <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sand-200/40" />
@@ -518,8 +530,8 @@ export default function CotizacionesPage() {
             )}
           </div>
 
-          {/* COLUMNA DERECHA: ASIDE DE COTIZACIÓN */}
-          <aside className="card space-y-4 p-5 lg:sticky lg:top-24">
+          {/* ASIDE DE COTIZACIÓN (Primero en móvil, a la derecha en desktop) */}
+          <aside ref={asideRef} id="panel-cotizacion" className="card space-y-4 p-4 sm:p-5 order-first lg:order-last lg:sticky lg:top-24 scroll-mt-20">
             <div className="border-b border-white/10 pb-3 flex items-center justify-between">
               <div>
                 <h2 className="font-display text-2xl font-bold flex items-center gap-2 text-amber-200">
@@ -944,6 +956,30 @@ export default function CotizacionesPage() {
                 Agregar a Cotización
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* BARRA FLOTANTE MÓVIL: ACCESO DIRECTO A LA COTIZACIÓN */}
+      {cartList.length > 0 && tab === 'create' && (
+        <div className="fixed bottom-3 inset-x-3 z-40 lg:hidden animate-sheet-in">
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-[#07130b]/95 p-3 shadow-2xl backdrop-blur-xl">
+            <div className="min-w-0 flex-1">
+              <span className="text-[10px] uppercase font-bold text-amber-400 block tracking-wider">
+                {cartList.reduce((acc, c) => acc + c.qty, 0)} fragancia(s) cotizadas
+              </span>
+              <span className="font-display text-lg font-bold text-amber-200 tabular-nums">
+                {money(total)}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => asideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              className="rounded-2xl bg-amber-500 hover:bg-amber-400 text-black px-4 py-2 text-xs font-bold shadow-lift cursor-pointer shrink-0 flex items-center gap-1.5 transition active:scale-95"
+            >
+              <span>Ver Cotización</span>
+              <ArrowUpRight size={14} />
+            </button>
           </div>
         </div>
       )}
