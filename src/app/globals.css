@@ -121,6 +121,13 @@ body {
     -webkit-overflow-scrolling: touch;
     transform: translate3d(0, 0, 0);
   }
+
+  /* Prevenir auto-zoom desalineador en iOS Safari al enfocar campos */
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
 
 

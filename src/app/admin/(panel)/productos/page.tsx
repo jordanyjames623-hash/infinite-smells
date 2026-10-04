@@ -896,56 +896,70 @@ export default function ProductosPage() {
           onClose={() => setEdit(null)}
           wide
           footer={
-            <>
-              {edit.id && isAdmin && (
-                <button type="button" className="btn-danger btn-sm mr-auto" onClick={remove}>
-                  <Trash2 size={14} /> Eliminar
+            <div className="flex items-center justify-between w-full gap-2">
+              <div>
+                {edit.id && isAdmin && (
+                  <button type="button" className="btn-danger btn-sm" onClick={remove}>
+                    <Trash2 size={14} /> <span className="hidden sm:inline">Eliminar</span>
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button type="button" className="btn-ghost btn-sm" onClick={() => setEdit(null)}>
+                  Cancelar
                 </button>
-              )}
-              <button type="button" className="btn-ghost btn-sm" onClick={() => setEdit(null)}>
-                Cancelar
-              </button>
-              <button type="button" className="btn-primary btn-sm" disabled={busy} onClick={save}>
-                {busy ? 'Guardando…' : 'Guardar'}
-              </button>
-            </>
+                <button type="button" className="btn-primary btn-sm font-bold shadow-lift" disabled={busy} onClick={save}>
+                  {busy ? 'Guardando…' : 'Guardar'}
+                </button>
+              </div>
+            </div>
           }
         >
-          <div className="grid gap-4 sm:grid-cols-[150px_1fr]">
-            <div>
-              <div className="grid aspect-[4/5] place-items-center overflow-hidden rounded-2xl bg-sand-100 text-army-700/40">
-                {edit.preview ? <img src={edit.preview} alt="" className="h-full w-full object-cover" /> : <ImageOff size={28} />}
+          <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
+            {/* Foto del Producto: Adaptativa para móvil y desktop */}
+            <div className="flex sm:flex-col items-center gap-3 bg-white/[0.02] sm:bg-transparent p-3 sm:p-0 rounded-2xl border border-white/5 sm:border-0">
+              <div className="relative h-24 w-24 sm:h-auto sm:w-full shrink-0 aspect-square sm:aspect-[4/5] grid place-items-center overflow-hidden rounded-2xl bg-black/40 border border-white/10 text-sand-200/40 shadow-inner">
+                {edit.preview ? (
+                  <img src={edit.preview} alt="" className="h-full w-full object-contain sm:object-cover" />
+                ) : (
+                  <ImageOff size={28} className="text-sand-200/30" />
+                )}
               </div>
-              <label className="btn-ghost btn-sm mt-2 w-full cursor-pointer">
-                Cambiar foto
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0]
-                    if (!f) return
-                    try {
-                      const res = await compressImageWithStats(f, { maxWidth: 1200, maxHeight: 1200, quality: 0.82 })
-                      setEdit((x) => (x ? { ...x, file: res.file, preview: URL.createObjectURL(res.file) } : x))
-                      if (res.savedPercent > 5) {
-                        const origFormatted = res.originalSize > 1024 * 1024
-                          ? `${(res.originalSize / (1024 * 1024)).toFixed(1)}MB`
-                          : `${Math.round(res.originalSize / 1024)}KB`
-                        const compKb = `${Math.round(res.compressedSize / 1024)}KB`
-                        toast(`Foto compactada: de ${origFormatted} a ${compKb} (-${res.savedPercent}% almacenamiento)`)
+              <div className="flex-1 sm:w-full space-y-1">
+                <label className="btn-ghost btn-sm w-full cursor-pointer justify-center text-center text-xs font-semibold py-2 block">
+                  {edit.preview ? 'Cambiar foto' : 'Subir foto'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0]
+                      if (!f) return
+                      try {
+                        const res = await compressImageWithStats(f, { maxWidth: 1200, maxHeight: 1200, quality: 0.82 })
+                        setEdit((x) => (x ? { ...x, file: res.file, preview: URL.createObjectURL(res.file) } : x))
+                        if (res.savedPercent > 5) {
+                          const origFormatted = res.originalSize > 1024 * 1024
+                            ? `${(res.originalSize / (1024 * 1024)).toFixed(1)}MB`
+                            : `${Math.round(res.originalSize / 1024)}KB`
+                          const compKb = `${Math.round(res.compressedSize / 1024)}KB`
+                          toast(`Foto compactada: de ${origFormatted} a ${compKb} (-${res.savedPercent}% almacenamiento)`)
+                        }
+                      } catch {
+                        setEdit((x) => (x ? { ...x, file: f, preview: URL.createObjectURL(f) } : x))
                       }
-                    } catch {
-                      setEdit((x) => (x ? { ...x, file: f, preview: URL.createObjectURL(f) } : x))
-                    }
-                  }}
-                />
-              </label>
+                    }}
+                  />
+                </label>
+                <p className="text-[10px] text-sand-200/50 text-center hidden sm:block">JPG, PNG o WEBP</p>
+              </div>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
+
+            <div className="grid gap-3 sm:gap-4 sm:grid-cols-2">
               <Field label="Nombre" className="sm:col-span-2">
                 <input
                   className="field"
+                  placeholder="Ej. Baccarat Rouge 540 Extrait"
                   value={edit.name}
                   onChange={(e) => {
                     const v = e.target.value
@@ -954,7 +968,7 @@ export default function ProductosPage() {
                 />
               </Field>
               <Field label="Marca">
-                <input className="field" value={edit.brand} onChange={(e) => set('brand', e.target.value)} />
+                <input className="field" placeholder="Ej. Maison Francis Kurkdjian" value={edit.brand} onChange={(e) => set('brand', e.target.value)} />
               </Field>
               <Field label="Categoría">
                 <select className="field" value={edit.category_id} onChange={(e) => set('category_id', e.target.value)}>
@@ -968,10 +982,10 @@ export default function ProductosPage() {
               </Field>
 
               {/* CALCULADORA DE COSTO, MARGEN DE GANANCIA & PRECIO DE VENTA */}
-              <div className="sm:col-span-2 rounded-2xl border border-white/10 bg-black/30 p-4 space-y-3">
-                <div className="flex items-center justify-between">
+              <div className="sm:col-span-2 rounded-2xl border border-white/10 bg-black/30 p-3.5 sm:p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-white/5 pb-2">
                   <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5 uppercase font-mono">
-                    <DollarSign size={14} /> Costo, Margen de Ganancia & Precio de Venta
+                    <DollarSign size={14} /> Costo, Margen & Precio
                   </span>
                   {Number(edit.cost) > 0 && Number(edit.price) > 0 && (
                     <span className="text-[11px] font-mono font-bold text-emerald-300">
@@ -980,7 +994,7 @@ export default function ProductosPage() {
                   )}
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-3 items-end">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
                   {/* 1. Costo */}
                   <div>
                     <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
@@ -1004,7 +1018,7 @@ export default function ProductosPage() {
                       <label className="text-[11px] font-semibold text-sand-200/70 block">
                         % Ganancia deseada
                       </label>
-                      <span className="text-[10px] text-emerald-400/80 font-mono font-bold">
+                      <span className="text-[10px] text-emerald-400/80 font-mono font-bold shrink-0">
                         Sobre costo
                       </span>
                     </div>
@@ -1045,11 +1059,11 @@ export default function ProductosPage() {
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-[11px] font-semibold text-purple-300 block flex items-center gap-1">
-                        <span>👑 Precio al por Mayor (RD$)</span>
+                        <span>👑 Mayorista (RD$)</span>
                       </label>
                       {Number(edit.wholesale_price) > 0 && Number(edit.cost) > 0 && (
-                        <span className="text-[10px] font-mono text-purple-300 font-bold">
-                          +{Math.round(((Number(edit.wholesale_price) - Number(edit.cost)) / Number(edit.cost)) * 100)}% mg.
+                        <span className="text-[10px] font-mono text-purple-300 font-bold shrink-0">
+                          +{Math.round(((Number(edit.wholesale_price) - Number(edit.cost)) / Number(edit.cost)) * 100)}%
                         </span>
                       )}
                     </div>
@@ -1059,18 +1073,19 @@ export default function ProductosPage() {
                       min="0"
                       step="1"
                       inputMode="decimal"
-                      placeholder="Dejar vacío = No visible B2B"
+                      placeholder="Vacío = Oculto B2B"
                       value={edit.wholesale_price}
                       onChange={(e) => set('wholesale_price', e.target.value)}
                     />
                   </div>
                 </div>
+
                 <div className="rounded-xl border border-purple-500/20 bg-purple-950/15 p-2.5 text-[11px] text-purple-200/80 leading-relaxed">
-                  ℹ️ <strong>Regla del Catálogo Mayorista:</strong> Si dejas el precio al por mayor vacío, este producto quedará oculto en el catálogo para mayoristas. Una vez le asignes un precio mayorista aquí, se mostrará automáticamente a los mayoristas.
+                  ℹ️ <strong>Catálogo Mayorista:</strong> Dejar vacío para ocultar B2B. Asigna un precio para habilitarlo a mayoristas.
                 </div>
 
                 {/* Presets rápidos de margen */}
-                <div className="flex items-center gap-1.5 pt-1 overflow-x-auto">
+                <div className="flex items-center gap-1.5 pt-1 overflow-x-auto pb-1 max-w-full no-scrollbar">
                   <span className="text-[10px] text-sand-200/50 uppercase font-bold shrink-0">
                     Ganancia rápida:
                   </span>
@@ -1079,7 +1094,7 @@ export default function ProductosPage() {
                       key={pct}
                       type="button"
                       onClick={() => handleMarginChange(String(pct))}
-                      className={`px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold transition border ${
+                      className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition border shrink-0 ${
                         Number(edit.marginPct) === pct
                           ? 'bg-emerald-500 text-black border-emerald-400 shadow'
                           : 'bg-white/[0.04] text-sand-200/70 hover:text-white border-white/10'
@@ -1114,14 +1129,16 @@ export default function ProductosPage() {
                   onChange={(e) => set("notes", e.target.value)}
                 />
               </Field>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" className="h-4 w-4 accent-army-700" checked={edit.active} onChange={(e) => set('active', e.target.checked)} />
-                Visible en el catálogo
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" className="h-4 w-4 accent-army-700" checked={edit.featured} onChange={(e) => set('featured', e.target.checked)} />
-                Producto destacado
-              </label>
+              <div className="sm:col-span-2 flex flex-wrap items-center gap-4 pt-1">
+                <label className="flex items-center gap-2 text-xs sm:text-sm cursor-pointer select-none">
+                  <input type="checkbox" className="h-4 w-4 accent-emerald-600 rounded" checked={edit.active} onChange={(e) => set('active', e.target.checked)} />
+                  <span>Visible en catálogo</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs sm:text-sm cursor-pointer select-none">
+                  <input type="checkbox" className="h-4 w-4 accent-emerald-600 rounded" checked={edit.featured} onChange={(e) => set('featured', e.target.checked)} />
+                  <span>Producto destacado</span>
+                </label>
+              </div>
             </div>
           </div>
         </Modal>

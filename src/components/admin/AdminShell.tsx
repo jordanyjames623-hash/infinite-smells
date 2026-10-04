@@ -836,7 +836,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </aside>
 
         {/* Área Principal de Contenido */}
-        <div className="min-w-0 flex flex-col">
+        <div className="min-w-0 flex-1 flex flex-col w-full overflow-x-hidden">
           {/* Header Superior Liquid Glass */}
           <header
             className={`sticky top-0 z-30 flex items-center justify-between gap-3 border-b ${

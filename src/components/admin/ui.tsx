@@ -93,35 +93,37 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-6 md:p-8 backdrop-blur-md overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 sm:p-6 md:p-8 backdrop-blur-md overflow-hidden"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
-        className={`flex max-h-[90vh] my-auto w-full animate-sheet-in flex-col overflow-hidden rounded-[28px] sm:rounded-[32px] border border-white/15 bg-army-950/95 text-sand-50 shadow-lift ${maxWClass} ${className}`}
+        className={`relative flex max-h-[92dvh] sm:max-h-[90dvh] my-auto w-full animate-sheet-in flex-col overflow-hidden rounded-[22px] sm:rounded-[32px] border border-white/15 bg-army-950/95 text-sand-50 shadow-2xl ${maxWClass} ${className}`}
       >
-        <div className="flex items-center justify-between border-b border-white/10 px-6 py-5 sm:px-8 bg-white/[0.02]">
-          <div>
+        <div className="shrink-0 flex items-center justify-between border-b border-white/10 px-4 py-3.5 sm:px-8 sm:py-5 bg-white/[0.02]">
+          <div className="min-w-0 pr-2">
             {typeof title === 'string' ? (
-              <h2 className="font-display text-2xl font-bold text-sand-50">{title}</h2>
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-sand-50 truncate">{title}</h2>
             ) : (
               title
             )}
             {subtitle && (
-              <div className="mt-1 text-xs text-sand-200/70 font-sans">{subtitle}</div>
+              <div className="mt-0.5 text-xs text-sand-200/70 font-sans truncate">{subtitle}</div>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-sand-200/70 hover:bg-white/10 hover:text-white transition cursor-pointer"
+            className="grid h-8 w-8 sm:h-9 sm:w-9 shrink-0 place-items-center rounded-full text-sand-200/70 hover:bg-white/10 hover:text-white transition cursor-pointer"
           >
             <X size={18} />
           </button>
         </div>
-        <div className="overflow-y-auto px-6 py-6 sm:px-8 sm:py-7 text-sand-100">{children}</div>
+        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-8 sm:py-7 text-sand-100 overscroll-contain">
+          {children}
+        </div>
         {footer && (
-          <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 border-t border-white/10 bg-black/30 px-6 py-4.5 sm:px-10">
+          <div className="shrink-0 flex flex-wrap items-center justify-end gap-2.5 sm:gap-4 border-t border-white/10 bg-black/40 px-4 py-3 sm:px-10 sm:py-4.5">
             {footer}
           </div>
         )}
