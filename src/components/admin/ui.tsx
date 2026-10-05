@@ -1,6 +1,6 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { X, TrendingUp, TrendingDown } from 'lucide-react'
 import type { OrderStatus } from '@/lib/types'
 
@@ -91,13 +91,21 @@ export function Modal({
     ? 'sm:max-w-4xl'
     : 'sm:max-w-xl'
 
+  useEffect(() => {
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prev
+    }
+  }, [])
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 sm:p-6 md:p-8 backdrop-blur-md overflow-hidden"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
-        className={`relative flex max-h-[92dvh] sm:max-h-[90dvh] my-auto w-full animate-sheet-in flex-col overflow-hidden rounded-[22px] sm:rounded-[32px] border border-white/15 bg-army-950/95 text-sand-50 shadow-2xl ${maxWClass} ${className}`}
+        className={`relative flex max-h-[92dvh] sm:max-h-[90dvh] w-full animate-sheet-in flex-col overflow-hidden rounded-[22px] sm:rounded-[32px] border border-white/15 bg-army-950/95 text-sand-50 shadow-2xl ${maxWClass} ${className}`}
       >
         <div className="shrink-0 flex items-center justify-between border-b border-white/10 px-4 py-3.5 sm:px-8 sm:py-5 bg-white/[0.02]">
           <div className="min-w-0 pr-2">
