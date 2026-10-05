@@ -17,6 +17,8 @@ import {
   AlertTriangle,
   Sparkles,
   Lock,
+  ArrowLeft,
+  X,
 } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, Loading, Modal, PageTitle, th, td } from '@/components/admin/ui'
@@ -889,9 +891,10 @@ export default function ProductosPage() {
         </div>
       )}
 
-      {/* MODAL DE EDICIÓN / CREACIÓN */}
+      {/* MODAL DE EDICIÓN / CREACIÓN (ESCRITORIO: MODAL FLOTANTE CLÁSICO INTACTO) */}
       {edit && (
-        <Modal
+        <div className="hidden lg:block">
+          <Modal
           title={edit.id ? 'Editar producto' : 'Nuevo producto'}
           onClose={() => setEdit(null)}
           wide
@@ -1142,6 +1145,281 @@ export default function ProductosPage() {
             </div>
           </div>
         </Modal>
+        </div>
+      )}
+
+      {/* VISTA MÓVIL DEDICADA: NUEVO / EDITAR PRODUCTO (PANTALLA NATIVA FLUIDA) */}
+      {edit && (
+        <div className="fixed inset-0 z-[120] bg-[#07130b] flex flex-col text-sand-50 overflow-hidden lg:hidden animate-fade-in">
+          {/* Header Superior Móvil */}
+          <div className="shrink-0 flex items-center justify-between border-b border-white/10 px-4 py-3 bg-[#07130b]/95 backdrop-blur-2xl">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setEdit(null)}
+                className="grid h-8 w-8 place-items-center rounded-xl bg-white/[0.05] border border-white/10 text-sand-200 active:scale-95"
+              >
+                <ArrowLeft size={16} />
+              </button>
+              <h2 className="font-display text-lg font-bold text-sand-50 truncate max-w-[200px]">
+                {edit.id ? 'Editar producto' : 'Nuevo producto'}
+              </h2>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={save}
+              className="btn-primary btn-sm px-4 py-1.5 text-xs font-bold shadow-lift cursor-pointer disabled:opacity-50"
+            >
+              {busy ? 'Guardando…' : 'Guardar'}
+            </button>
+          </div>
+
+          {/* Cuerpo Deslizable con Scroll Suave */}
+          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 pb-28 text-sand-100 overscroll-contain">
+            {/* 1. Foto del Producto */}
+            <div className="p-3.5 rounded-2xl border border-white/10 bg-white/[0.02] flex items-center gap-3.5">
+              <div className="relative h-20 w-20 shrink-0 aspect-square grid place-items-center overflow-hidden rounded-xl bg-black/50 border border-white/10 text-sand-200/40">
+                {edit.preview ? (
+                  <img src={edit.preview} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <ImageOff size={24} className="text-sand-200/30" />
+                )}
+              </div>
+              <div className="flex-1 space-y-1.5">
+                <label className="btn-ghost btn-sm w-full cursor-pointer justify-center text-center text-xs font-semibold py-2 block">
+                  {edit.preview ? 'Cambiar foto' : 'Subir foto'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0]
+                      if (!f) return
+                      try {
+                        const res = await compressImageWithStats(f, { maxWidth: 1200, maxHeight: 1200, quality: 0.82 })
+                        setEdit((x) => (x ? { ...x, file: res.file, preview: URL.createObjectURL(res.file) } : x))
+                      } catch {
+                        setEdit((x) => (x ? { ...x, file: f, preview: URL.createObjectURL(f) } : x))
+                      }
+                    }}
+                  />
+                </label>
+                <p className="text-[10px] text-sand-200/40">Formato JPG, PNG o WEBP</p>
+              </div>
+            </div>
+
+            {/* 2. Información Básica */}
+            <div className="p-3.5 rounded-2xl border border-white/10 bg-white/[0.02] space-y-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Información básica</p>
+              <Field label="Nombre">
+                <input
+                  className="field"
+                  placeholder="Ej. Baccarat Rouge 540 Extrait"
+                  value={edit.name}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    setEdit((x) => (x ? { ...x, name: v, slug: x.id || x.slug !== slugify(x.name) ? x.slug : slugify(v) } : x))
+                  }}
+                />
+              </Field>
+              <Field label="Marca">
+                <input className="field" placeholder="Ej. Maison Francis Kurkdjian" value={edit.brand} onChange={(e) => set('brand', e.target.value)} />
+              </Field>
+              <Field label="Categoría">
+                <select className="field" value={edit.category_id} onChange={(e) => set('category_id', e.target.value)}>
+                  <option value="">Sin categoría</option>
+                  {(data.data?.categories ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+
+            {/* 3. Costo, Margen & Precio */}
+            <div className="rounded-2xl border border-white/10 bg-black/30 p-3.5 space-y-3">
+              <div className="flex items-center justify-between border-b border-white/5 pb-2">
+                <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5 uppercase font-mono">
+                  <DollarSign size={14} /> Costo, Margen & Precio
+                </span>
+                {Number(edit.cost) > 0 && Number(edit.price) > 0 && (
+                  <span className="text-[10px] font-mono font-bold text-emerald-300">
+                    Ganancia: +{money(Number(edit.price) - Number(edit.cost))}
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                    Costo de Adquisición (RD$)
+                  </label>
+                  <input
+                    className="field !py-2 font-mono text-sm"
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputMode="decimal"
+                    placeholder="Ej. 1800"
+                    value={edit.cost}
+                    onChange={(e) => handleCostChange(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11px] font-semibold text-sand-200/70 block">
+                      % Ganancia deseada
+                    </label>
+                    <span className="text-[10px] text-emerald-400 font-mono font-bold">
+                      Sobre costo
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <input
+                      className="field !py-2 !pr-7 font-mono text-sm font-bold text-emerald-300"
+                      type="number"
+                      min="0"
+                      step="1"
+                      placeholder="50"
+                      value={edit.marginPct}
+                      onChange={(e) => handleMarginChange(e.target.value)}
+                    />
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-emerald-400 pointer-events-none">
+                      %
+                    </span>
+                  </div>
+                </div>
+
+                {/* Presets rápidos */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                  {[30, 40, 45, 50, 60, 75, 100].map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => handleMarginChange(String(pct))}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition border shrink-0 ${
+                        Number(edit.marginPct) === pct
+                          ? 'bg-emerald-500 text-black border-emerald-400 shadow'
+                          : 'bg-white/[0.04] text-sand-200/70 hover:text-white border-white/10'
+                      }`}
+                    >
+                      +{pct}%
+                    </button>
+                  ))}
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                    Precio de Venta PVP (RD$)
+                  </label>
+                  <input
+                    className="field !py-2 font-mono font-bold text-sm text-sand-50"
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputMode="decimal"
+                    placeholder="Ej. 2700"
+                    value={edit.price}
+                    onChange={(e) => handlePriceChange(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-purple-300 block mb-1">
+                    👑 Mayorista (RD$)
+                  </label>
+                  <input
+                    className="field !py-2 font-mono font-bold text-sm text-purple-200 !border-purple-500/40 bg-purple-950/20 placeholder:text-sand-200/30"
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputMode="decimal"
+                    placeholder="Vacío = Oculto B2B"
+                    value={edit.wholesale_price}
+                    onChange={(e) => set('wholesale_price', e.target.value)}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 4. Inventario & SKU */}
+            <div className="p-3.5 rounded-2xl border border-white/10 bg-white/[0.02] space-y-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Inventario & Códigos</p>
+              {!edit.id && (
+                <Field label="Existencia inicial">
+                  <input className="field" type="number" min="0" step="1" inputMode="numeric" value={edit.initialStock} onChange={(e) => set('initialStock', e.target.value)} />
+                </Field>
+              )}
+              <Field label="SKU">
+                <input className="field" value={edit.sku} onChange={(e) => set('sku', e.target.value)} placeholder="Automático si lo dejas vacío" />
+              </Field>
+              <Field label="Enlace (slug)">
+                <input className="field" value={edit.slug} onChange={(e) => set('slug', slugify(e.target.value))} />
+              </Field>
+            </div>
+
+            {/* 5. Notas & Descripción */}
+            <div className="p-3.5 rounded-2xl border border-white/10 bg-white/[0.02] space-y-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Detalles</p>
+              <Field label="Descripción">
+                <textarea className="field" rows={2} value={edit.description} onChange={(e) => set('description', e.target.value)} />
+              </Field>
+              <Field label="Notas del perfume (Opcional)">
+                <textarea
+                  className="field"
+                  rows={2}
+                  placeholder="Ej: Salida: Bergamota | Corazón: Jazmín | Fondo: Ámbar"
+                  value={edit.notes}
+                  onChange={(e) => set("notes", e.target.value)}
+                />
+              </Field>
+            </div>
+
+            {/* 6. Visibilidad */}
+            <div className="p-3.5 rounded-2xl border border-white/10 bg-white/[0.02] space-y-2.5">
+              <label className="flex items-center justify-between text-xs cursor-pointer select-none">
+                <span>Visible en catálogo</span>
+                <input type="checkbox" className="h-4 w-4 accent-emerald-600 rounded" checked={edit.active} onChange={(e) => set('active', e.target.checked)} />
+              </label>
+              <label className="flex items-center justify-between text-xs cursor-pointer select-none pt-2 border-t border-white/5">
+                <span>Producto destacado</span>
+                <input type="checkbox" className="h-4 w-4 accent-emerald-600 rounded" checked={edit.featured} onChange={(e) => set('featured', e.target.checked)} />
+              </label>
+            </div>
+
+            {edit.id && isAdmin && (
+              <button
+                type="button"
+                className="w-full py-2.5 rounded-xl border border-rose-500/30 bg-rose-950/20 text-rose-300 text-xs font-semibold flex items-center justify-center gap-1.5"
+                onClick={remove}
+              >
+                <Trash2 size={14} /> Eliminar este producto
+              </button>
+            )}
+          </div>
+
+          {/* Barra Inferior Fija de Guardar / Cancelar */}
+          <div className="sticky bottom-0 z-30 shrink-0 p-3.5 border-t border-white/10 bg-[#07130b]/98 backdrop-blur-2xl flex items-center gap-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl">
+            <button
+              type="button"
+              className="flex-1 py-3 rounded-2xl border border-white/15 bg-white/[0.04] text-sand-200 text-xs font-bold hover:bg-white/10 active:scale-98 transition cursor-pointer"
+              onClick={() => setEdit(null)}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={save}
+              className="flex-[2] py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-black text-xs font-extrabold shadow-lift active:scale-98 transition disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              {busy ? 'Guardando…' : 'Guardar producto'}
+            </button>
+          </div>
+        </div>
       )}
     </>
   )

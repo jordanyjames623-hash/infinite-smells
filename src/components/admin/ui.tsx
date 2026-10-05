@@ -101,7 +101,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 sm:p-6 md:p-8 backdrop-blur-md overflow-hidden"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-2 sm:p-6 md:p-8 backdrop-blur-md overflow-hidden"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div

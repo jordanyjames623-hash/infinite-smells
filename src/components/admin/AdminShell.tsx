@@ -720,7 +720,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   return (
     <AdminContext.Provider value={ctx}>
       <div
-        className={`admin-shell relative isolate min-h-screen ${
+        className={`admin-shell relative min-h-screen ${
           adminTheme === 'light' ? 'admin-light bg-[#f7f5ee] text-[#161c16]' : 'bg-[#07130b] text-sand-50'
         } lg:grid lg:grid-cols-[280px_1fr]`}
       >
@@ -953,7 +953,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       {/* BARRA DE NAVEGACIÓN INFERIOR NATIVA (MÓVIL LG:HIDDEN) */}
       <nav
         aria-label="Navegación Móvil"
-        className={`fixed inset-x-0 bottom-0 z-40 flex items-center justify-around border-t py-1.5 px-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] lg:hidden backdrop-blur-2xl shadow-lift ${
+        className={`fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t py-1.5 px-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] lg:hidden backdrop-blur-2xl shadow-lift ${
           adminTheme === 'light'
             ? 'border-black/10 bg-[#ede9df]/95 text-[#161c16]'
             : 'border-white/[0.08] bg-[#07130b]/92 text-sand-50'
