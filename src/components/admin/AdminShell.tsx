@@ -41,6 +41,7 @@ import {
   Wallet,
   X,
   MailCheck,
+  LayoutGrid,
 } from 'lucide-react'
 import { getSupabase } from '@/lib/supabase/client'
 import { LogoMark } from '@/components/site/Logo'
@@ -839,24 +840,56 @@ export function AdminShell({ children }: { children: ReactNode }) {
         <div className="min-w-0 flex-1 flex flex-col w-full overflow-x-hidden">
           {/* Header Superior Liquid Glass */}
           <header
-            className={`sticky top-0 z-30 flex items-center justify-between gap-3 border-b ${
+            className={`sticky top-0 z-30 flex items-center justify-between gap-2.5 border-b ${
               adminTheme === 'light'
-                ? 'border-black/10 bg-[#ede9df]/90 text-[#161c16]'
-                : 'border-white/[0.08] bg-[#07130b]/75 text-sand-50'
-            } px-4 py-3 backdrop-blur-2xl sm:px-8`}
+                ? 'border-black/10 bg-[#ede9df]/95 text-[#161c16]'
+                : 'border-white/[0.08] bg-[#07130b]/85 text-sand-50'
+            } px-3.5 py-2.5 backdrop-blur-2xl sm:px-8`}
           >
+            {/* VISTA MÓVIL: App Bar Nativa (lg:hidden) */}
+            <div className="flex items-center gap-2.5 lg:hidden min-w-0">
+              <Link href="/admin" className="flex items-center gap-2 min-w-0">
+                {activeCompanyLogo ? (
+                  <img
+                    src={activeCompanyLogo}
+                    alt={company?.name || 'Logo'}
+                    className="h-8 w-8 rounded-xl object-cover border border-emerald-400/40 shadow-sm shrink-0"
+                    onError={(e) => {
+                      ;(e.target as HTMLElement).style.display = 'none'
+                    }}
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-emerald-600 to-army-800 border border-emerald-400/30 grid place-items-center text-white font-extrabold text-xs shadow-sm shrink-0">
+                    {(company?.name || 'IS').slice(0, 2).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <span className="font-display text-sm font-bold text-sand-50 block truncate max-w-[130px] leading-tight">
+                    {company?.name || 'Infinite Smells'}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
+                    <span className="text-[9px] uppercase tracking-wider text-sand-200/60 font-semibold truncate capitalize">
+                      {profile.role}
+                    </span>
+                  </div>
+                </div>
+              </Link>
+            </div>
+
+            {/* VISTA TABLET: Botón Menú solo en caso de pantallas sm intermedias (oculto en lg) */}
             <button
               type="button"
               onClick={() => setNavOpen(true)}
               aria-label="Abrir menú"
-              className="grid h-10 w-10 place-items-center rounded-2xl border border-white/10 bg-white/[0.03] text-sand-200 hover:bg-white/10 lg:hidden transition"
+              className="hidden sm:grid lg:hidden h-9 w-9 place-items-center rounded-xl border border-white/10 bg-white/[0.03] text-sand-200 hover:bg-white/10 transition"
             >
-              <Menu size={18} />
+              <Menu size={17} />
             </button>
 
-            {/* Empresa Activa con Logo en Header */}
+            {/* VISTA ESCRITORIO: Empresa Activa con Logo en Header */}
             {company && (
-              <div className="hidden sm:flex items-center gap-2.5 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1.5 backdrop-blur-xl text-xs">
+              <div className="hidden lg:flex items-center gap-2.5 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1.5 backdrop-blur-xl text-xs">
                 {activeCompanyLogo ? (
                   <img
                     src={activeCompanyLogo}
@@ -872,15 +905,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
               </div>
             )}
 
-            {/* Selector de Sucursal y Empresa */}
-            <div className="ml-auto flex items-center gap-3">
-              <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1.5 backdrop-blur-xl text-xs">
-                <StoreIcon size={13} className="text-sand-200/60" />
+            {/* Selector de Sucursal y Acciones Rápidas (Desktop & Mobile) */}
+            <div className="ml-auto flex items-center gap-2">
+              <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1.5 sm:px-3.5 sm:py-1.5 backdrop-blur-xl text-xs max-w-[170px] sm:max-w-none">
+                <StoreIcon size={13} className="text-emerald-400 shrink-0" />
                 <span className="hidden font-medium text-sand-200/40 sm:inline">Sucursal:</span>
                 <select
                   value={storeId}
                   onChange={(e) => setStoreId(e.target.value)}
-                  className="bg-transparent text-xs font-semibold text-sand-100 outline-none cursor-pointer"
+                  className="bg-transparent text-xs font-semibold text-sand-100 outline-none cursor-pointer truncate max-w-[105px] sm:max-w-none"
                   aria-label="Punto de venta activo"
                 >
                   {myStores.length === 0 && <option value="">Sin sucursal</option>}
@@ -891,11 +924,22 @@ export function AdminShell({ children }: { children: ReactNode }) {
                   ))}
                 </select>
               </div>
+
+              {/* Botón rápido del Hub en la App Bar móvil */}
+              <button
+                type="button"
+                onClick={() => setNavOpen(true)}
+                aria-label="Más opciones"
+                title="Cajón de módulos"
+                className="grid h-8 w-8 place-items-center rounded-full border border-white/10 bg-white/[0.04] text-sand-200 lg:hidden active:scale-95 transition"
+              >
+                <LayoutGrid size={15} />
+              </button>
             </div>
           </header>
 
           {/* Main Content */}
-          <main className="flex-1 px-4 py-6 sm:px-8 sm:py-8">
+          <main className="flex-1 px-3.5 py-4 sm:px-8 sm:py-8 pb-28 lg:pb-8">
             {myStores.length === 0 && (
               <div className="mb-6 rounded-2xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 backdrop-blur-xl">
                 Aún no tienes una sucursal asignada. Un administrador debe asignarte una en Personal.
@@ -906,32 +950,131 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </div>
       </div>
 
-      {/* Menú Móvil Liquid Glass */}
+      {/* BARRA DE NAVEGACIÓN INFERIOR NATIVA (MÓVIL LG:HIDDEN) */}
+      <nav
+        aria-label="Navegación Móvil"
+        className={`fixed inset-x-0 bottom-0 z-40 flex items-center justify-around border-t py-1.5 px-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] lg:hidden backdrop-blur-2xl shadow-lift ${
+          adminTheme === 'light'
+            ? 'border-black/10 bg-[#ede9df]/95 text-[#161c16]'
+            : 'border-white/[0.08] bg-[#07130b]/92 text-sand-50'
+        }`}
+      >
+        {/* Tab 1: Inicio */}
+        <Link
+          href="/admin"
+          className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-center transition-all ${
+            pathname === '/admin'
+              ? 'text-emerald-400 font-bold'
+              : 'text-sand-200/60 hover:text-sand-50'
+          }`}
+        >
+          <LayoutDashboard size={19} className={pathname === '/admin' ? 'text-emerald-400' : 'text-sand-200/60'} />
+          <span className="text-[10px] tracking-tight">Inicio</span>
+        </Link>
+
+        {/* Tab 2: Stock / Inventario */}
+        <Link
+          href="/admin/inventario"
+          className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-center transition-all ${
+            pathname.startsWith('/admin/inventario')
+              ? 'text-emerald-400 font-bold'
+              : 'text-sand-200/60 hover:text-sand-50'
+          }`}
+        >
+          <Boxes size={19} className={pathname.startsWith('/admin/inventario') ? 'text-emerald-400' : 'text-sand-200/60'} />
+          <span className="text-[10px] tracking-tight">Stock</span>
+        </Link>
+
+        {/* Tab 3: BOTÓN CENTRAL FLOTANTE (CREAR VENTA / POS) */}
+        <Link
+          href="/admin/venta"
+          title="Crear Venta / POS"
+          className={`-mt-5 grid h-12 w-12 place-items-center rounded-full bg-gradient-to-tr from-emerald-500 to-emerald-400 text-black shadow-lg shadow-emerald-500/30 active:scale-95 transition-all ${
+            pathname.startsWith('/admin/venta') ? 'ring-2 ring-white/60' : ''
+          }`}
+        >
+          <ShoppingCart size={22} className="stroke-[2.2]" />
+        </Link>
+
+        {/* Tab 4: Pedidos */}
+        <Link
+          href="/admin/pedidos"
+          className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-center transition-all ${
+            pathname.startsWith('/admin/pedidos') || pathname.startsWith('/admin/cotizaciones')
+              ? 'text-emerald-400 font-bold'
+              : 'text-sand-200/60 hover:text-sand-50'
+          }`}
+        >
+          <ClipboardList size={19} className={pathname.startsWith('/admin/pedidos') || pathname.startsWith('/admin/cotizaciones') ? 'text-emerald-400' : 'text-sand-200/60'} />
+          <span className="text-[10px] tracking-tight">Pedidos</span>
+        </Link>
+
+        {/* Tab 5: Más / Hub de Apps */}
+        <button
+          type="button"
+          onClick={() => setNavOpen((prev) => !prev)}
+          className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-center transition-all ${
+            navOpen || (!['/admin', '/admin/inventario', '/admin/venta', '/admin/pedidos', '/admin/cotizaciones'].some((p) => pathname.startsWith(p)) && pathname !== '/admin')
+              ? 'text-emerald-400 font-bold'
+              : 'text-sand-200/60 hover:text-sand-50'
+          }`}
+        >
+          <LayoutGrid size={19} className={navOpen ? 'text-emerald-400' : 'text-sand-200/60'} />
+          <span className="text-[10px] tracking-tight">Más</span>
+        </button>
+      </nav>
+
+      {/* Cajón de Aplicaciones / App Hub Móvil (Bottom Sheet) */}
       {navOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <div className="absolute inset-0 bg-black/80 backdrop-blur-md" onClick={() => setNavOpen(false)} />
-          <div className="absolute inset-y-0 left-0 flex w-72 animate-fade-in flex-col justify-between border-r border-white/10 bg-[#07130b]/95 p-5 backdrop-blur-2xl">
-            <div className="flex flex-col overflow-hidden">
-              <div className="mb-6 flex items-center justify-between text-sand-50">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  {activeCompanyLogo ? (
-                    <img
-                      src={activeCompanyLogo}
-                      alt={company?.name || 'Logo'}
-                      className="h-7 w-7 rounded-xl object-cover border border-emerald-400/40 shadow-sm shrink-0"
-                    />
-                  ) : (
-                    <LogoMark className="h-6 w-6 text-sand-200" />
-                  )}
-                  <span className="font-display text-base font-semibold tracking-wider truncate max-w-[150px]">
-                    {company?.name || 'Infinite Platform'}
-                  </span>
+        <div className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end animate-fade-in">
+          {/* Backdrop con desenfoque */}
+          <div
+            className="absolute inset-0 bg-black/75 backdrop-blur-md transition-opacity"
+            onClick={() => setNavOpen(false)}
+          />
+
+          {/* Sheet deslizable desde abajo */}
+          <div
+            className={`relative max-h-[85vh] w-full animate-sheet-in rounded-t-[32px] border-t flex flex-col overflow-hidden shadow-2xl backdrop-blur-2xl ${
+              adminTheme === 'light'
+                ? 'border-black/10 bg-[#ede9df]/98 text-[#161c16]'
+                : 'border-white/15 bg-[#07130b]/96 text-sand-50'
+            }`}
+          >
+            {/* Manija táctil superior (Handle pill) */}
+            <div className="py-2.5 flex justify-center cursor-pointer shrink-0" onClick={() => setNavOpen(false)}>
+              <div className="h-1.5 w-12 rounded-full bg-white/25" />
+            </div>
+
+            {/* Cabecera del Sheet: Perfil + Empresa + Cerrar */}
+            <div className="px-5 pb-3 pt-1 border-b border-white/10 shrink-0 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="grid h-10 w-10 place-items-center rounded-2xl bg-gradient-to-tr from-emerald-600/30 to-army-800/40 border border-emerald-500/30 text-emerald-300 font-display font-bold text-base shadow-sm shrink-0">
+                    {profile.full_name ? profile.full_name.slice(0, 2).toUpperCase() : 'IS'}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-sand-50 text-sm truncate">
+                      {profile.full_name || email}
+                    </p>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <span className="capitalize text-[11px] text-emerald-400 font-medium">
+                        {profile.role}
+                      </span>
+                      {isSuperAdmin && (
+                        <span className="rounded bg-army-700/80 px-1.5 py-0.2 text-[9px] font-mono text-sand-100">
+                          Super
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
+
                 <button
                   type="button"
                   onClick={() => setNavOpen(false)}
-                  aria-label="Cerrar"
-                  className="grid h-8 w-8 place-items-center rounded-full text-sand-200/60 hover:bg-white/10 shrink-0"
+                  aria-label="Cerrar menú"
+                  className="grid h-9 w-9 place-items-center rounded-full bg-white/[0.05] border border-white/10 text-sand-200 hover:bg-white/10 active:scale-95 transition"
                 >
                   <X size={16} />
                 </button>
@@ -939,7 +1082,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
               {/* Selector de Empresa Activa (Móvil) */}
               {companies.length > 0 && (
-                <div className="relative mb-4 rounded-2xl border border-emerald-500/20 bg-white/[0.04] p-2.5 backdrop-blur-xl">
+                <div className="relative rounded-2xl border border-emerald-500/25 bg-white/[0.03] p-2.5 backdrop-blur-xl">
                   <div className="flex items-center justify-between px-1 mb-1">
                     <span className="text-[9px] font-bold uppercase tracking-wider text-sand-200/50">
                       Empresa activa
@@ -978,16 +1121,23 @@ export function AdminShell({ children }: { children: ReactNode }) {
                   )}
                 </div>
               )}
+            </div>
 
+            {/* Contenido scrolleable con todos los módulos organizados */}
+            <div className="flex-1 overflow-y-auto px-4 py-3 no-scrollbar space-y-4">
               {navList}
             </div>
-            <button
-              type="button"
-              onClick={signOut}
-              className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-xs text-sand-200 hover:bg-white/10"
-            >
-              <LogOut size={14} /> Cerrar sesión
-            </button>
+
+            {/* Footer del Sheet: Botón de Cerrar Sesión */}
+            <div className="p-4 border-t border-white/10 shrink-0 bg-black/20">
+              <button
+                type="button"
+                onClick={signOut}
+                className="w-full flex items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] py-3 text-xs font-semibold text-sand-200 hover:bg-rose-500/10 hover:text-rose-300 hover:border-rose-500/30 transition active:scale-98"
+              >
+                <LogOut size={15} /> Cerrar sesión
+              </button>
+            </div>
           </div>
         </div>
       )}
