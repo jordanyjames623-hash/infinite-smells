@@ -1497,3 +1497,198 @@ export async function getCarteraSummaryAction(params: CarteraSummaryParams) {
   }
 }
 
+
+export interface CustomPosItemInput {
+  productId: string
+  name: string
+  sku?: string | null
+  quantity: number
+  unitPrice: number
+}
+
+export interface CustomPosSaleInput {
+  storeId: string
+  companyId?: string | null
+  items: CustomPosItemInput[]
+  customerId?: string | null
+  customerName?: string | null
+  customerPhone?: string | null
+  paymentMethod: string
+  discountAmount?: number
+  notes?: string | null
+  isCredit?: boolean
+}
+
+export async function createCustomPosOrder(params: CustomPosSaleInput) {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'No autorizado: Inicia sesión' }
+    }
+
+    const admin = getAdminClient()
+    const { data: profile } = await admin
+      .from('profiles')
+      .select('id, role, active, default_company_id')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    if (!profile || !profile.active) {
+      return { success: false, error: 'Acceso denegado: Cuenta inactiva' }
+    }
+
+    if (!params.storeId) {
+      return { success: false, error: 'Selecciona una sucursal o punto de venta' }
+    }
+
+    if (!params.items || params.items.length === 0) {
+      return { success: false, error: 'Selecciona al menos un producto' }
+    }
+
+    const subtotal = params.items.reduce(
+      (acc, it) => acc + (Number(it.unitPrice) || 0) * (Number(it.quantity) || 1),
+      0,
+    )
+    const discount = Math.max(0, Number(params.discountAmount) || 0)
+    const total = Math.max(0, subtotal - discount)
+
+    const auth = await verifyServerTenantAccess(params.companyId)
+    if (!auth.authorized || !auth.effectiveCompanyId) {
+      return { success: false, error: auth.error || 'No autorizado para operar en esta empresa' }
+    }
+    const companyId = auth.effectiveCompanyId
+
+    const isCredit = Boolean(params.isCredit || (params.paymentMethod || '').toLowerCase().includes('credit'))
+    const defaultDue = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+
+    // 1. Insertar orden formal
+    const { data: order, error: orderErr } = await admin
+      .from('orders')
+      .insert({
+        company_id: companyId,
+        source: 'pos',
+        store_id: params.storeId,
+        customer_id: params.customerId || null,
+        customer_name: params.customerName?.trim() || 'Cliente Mostrador',
+        customer_phone: params.customerPhone?.trim() || null,
+        delivery_method: 'pickup',
+        status: 'delivered',
+        stock_committed: true,
+        payment_method: isCredit ? 'credito' : params.paymentMethod || 'efectivo',
+        subtotal: subtotal,
+        discount_percent: 0,
+        discount_fixed: discount,
+        discount_amount: discount,
+        shipping: 0,
+        total: total,
+        pending_amount: isCredit ? total : null,
+        credit_status: isCredit ? 'pending' : null,
+        due_date: isCredit ? defaultDue : null,
+        notes: params.notes?.trim() || null,
+        created_by: user.id,
+      })
+      .select('id, order_number, total, customer_name, customer_phone')
+      .single()
+
+    if (orderErr || !order) {
+      console.error('Error insertando orden POS en Supabase:', orderErr)
+      return { success: false, error: orderErr?.message || 'Error al guardar la venta' }
+    }
+
+    // 2. Insertar líneas de orden
+    const itemsPayload = params.items.map((it) => ({
+      order_id: order.id,
+      product_id: it.productId,
+      product_name: it.name,
+      sku: it.sku || null,
+      quantity: Math.max(1, Number(it.quantity) || 1),
+      unit_price: Number(it.unitPrice) || 0,
+    }))
+
+    const { error: itemsErr } = await admin.from('order_items').insert(itemsPayload)
+    if (itemsErr) {
+      console.warn('Aviso insertando order_items:', itemsErr.message)
+    }
+
+    // 3. Descontar stock de inventario por producto
+    for (const it of params.items) {
+      try {
+        const qtyToDeduct = Math.max(1, Number(it.quantity) || 1)
+        const { data: invRow } = await admin
+          .from('inventory')
+          .select('id, quantity')
+          .eq('store_id', params.storeId)
+          .eq('product_id', it.productId)
+          .maybeSingle()
+
+        if (invRow) {
+          const newQty = Math.max(0, Number(invRow.quantity || 0) - qtyToDeduct)
+          await admin.from('inventory').update({ quantity: newQty }).eq('id', invRow.id)
+        }
+
+        await admin.from('inventory_movements').insert({
+          company_id: companyId,
+          store_id: params.storeId,
+          product_id: it.productId,
+          type: 'sale',
+          quantity: -qtyToDeduct,
+          reason: `Venta POS #${order.order_number}: ${it.name}`,
+          created_by: user.id,
+        })
+      } catch (invE) {
+        console.warn('Aviso descontando inventario para producto:', it.productId, invE)
+      }
+    }
+
+    // 4. Registrar en caja si es en efectivo
+    try {
+      if (!isCredit && (params.paymentMethod || 'efectivo') === 'efectivo' && total > 0) {
+        const { data: shift } = await admin
+          .from('cash_shifts')
+          .select('id, expected_cash')
+          .eq('store_id', params.storeId)
+          .eq('status', 'open')
+          .order('opened_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+
+        if (shift) {
+          await admin.from('cash_movements').insert({
+            shift_id: shift.id,
+            type: 'in',
+            amount: total,
+            reason: `Venta POS #${order.order_number}`,
+          })
+          const newExp = Number(shift.expected_cash || 0) + total
+          await admin.from('cash_shifts').update({ expected_cash: newExp }).eq('id', shift.id)
+        }
+      }
+    } catch {}
+
+    // 5. Historial de estado
+    try {
+      await admin.from('order_status_history').insert({
+        order_id: order.id,
+        status: 'delivered',
+      })
+    } catch {}
+
+    return {
+      success: true,
+      order: {
+        id: order.id,
+        order_number: order.order_number,
+        total: order.total,
+        customer_name: order.customer_name,
+        customer_phone: order.customer_phone,
+      },
+    }
+  } catch (err: any) {
+    console.error('Excepción en createCustomPosOrder:', err)
+    return { success: false, error: err?.message || 'Error inesperado' }
+  }
+}

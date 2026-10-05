@@ -21,7 +21,9 @@ import {
   X,
   Zap,
 } from 'lucide-react'
+import { useRouter } from 'next/navigation'
 import { useAdmin } from '@/components/admin/AdminContext'
+import { MobileSalesWizard } from '@/components/admin/MobileSalesWizard'
 import { Badge, Field, Loading, Modal, PageTitle, td, th } from '@/components/admin/ui'
 import { errMsg, rows, useLoad } from '@/components/admin/hooks'
 import { fmtDate, money, waLink } from '@/lib/format'
@@ -67,6 +69,7 @@ interface ExpenseSuccess {
 }
 
 export default function VentaPage() {
+  const router = useRouter()
   const { supabase, companyId, storeId, myStores, toast } = useAdmin()
   const [q, setQ] = useState('')
   const [cart, setCart] = useState<Record<string, number>>({})
@@ -174,9 +177,9 @@ export default function VentaPage() {
 
   const customers = useLoad(
     () => {
-      let custQ = supabase.from('customers').select('id,name').eq('active', true).order('name')
+      let custQ = supabase.from('customers').select('id,name,phone').eq('active', true).order('name')
       if (companyId) custQ = custQ.eq('company_id', companyId)
-      return rows<{ id: string; name: string }>(custQ)
+      return rows<{ id: string; name: string; phone?: string | null }>(custQ)
     },
     [companyId],
   )
@@ -624,8 +627,42 @@ export default function VentaPage() {
         sub={storeName ? `Punto de venta: ${storeName}` : 'Selecciona un punto de venta arriba'}
       />
 
+      {/* ================= VISTA MÓVIL DEDICADA: FLUJO TÁCTIL EN PASOS ================= */}
+      {mainTab === 'sale' && mode === 'pos' && (
+        <MobileSalesWizard
+          products={(items.data ?? []).map((i) => ({
+            id: i.id,
+            name: i.name,
+            sku: i.sku,
+            brand: i.brand,
+            price: i.price,
+            stock: i.stock,
+            image_url: (i as any).image_url || null,
+          }))}
+          customers={(customers.data ?? []).map((c) => ({
+            id: c.id,
+            name: c.name,
+            phone: c.phone,
+          }))}
+          storeId={storeId}
+          companyId={companyId}
+          onSaleSuccess={() => {
+            items.reload()
+            loadHistory()
+          }}
+          onOpenFlash={() => {
+            setMainTab('sale')
+            setMode('flash')
+          }}
+          onOpenQuotation={() => {
+            router.push('/admin/cotizaciones')
+          }}
+          toast={toast}
+        />
+      )}
+
       {/* ================= SECCIÓN SUPERIOR: FORMULARIO DE CREACIÓN ================= */}
-      <div className="grid gap-6 lg:grid-cols-[1fr_380px] lg:items-start">
+      <div className={`grid gap-6 lg:grid-cols-[1fr_380px] lg:items-start ${mainTab === 'sale' && mode === 'pos' ? 'hidden lg:grid' : ''}`}>
         {/* COLUMNA PRODUCTOS (Abajo en móvil, a la izquierda en desktop) */}
         <div className="order-last lg:order-first">
           {mainTab === 'expense' && (
@@ -1861,30 +1898,6 @@ export default function VentaPage() {
             </div>
           </div>
         </Modal>
-      )}
-
-      {/* BARRA FLOTANTE MÓVIL: ACCESO DIRECTO AL PANEL DE VENTA */}
-      {cartLines.length > 0 && mainTab === 'sale' && mode === 'pos' && (
-        <div className="fixed bottom-3 inset-x-3 z-40 lg:hidden animate-sheet-in">
-          <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-[#07130b]/95 p-3 shadow-2xl backdrop-blur-xl">
-            <div className="min-w-0 flex-1">
-              <span className="text-[10px] uppercase font-bold text-emerald-400 block tracking-wider">
-                {cartLines.reduce((acc, [, qty]) => acc + qty, 0)} en carrito
-              </span>
-              <span className="font-display text-lg font-bold text-sand-50 tabular-nums">
-                {priced?.total !== undefined ? money(priced.total) : 'Calculando…'}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => asideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-              className="btn-primary btn-sm flex items-center gap-1.5 font-bold shadow-lift cursor-pointer shrink-0"
-            >
-              <span>Cobrar</span>
-              <ArrowUpRight size={14} />
-            </button>
-          </div>
-        </div>
       )}
     </div>
   )

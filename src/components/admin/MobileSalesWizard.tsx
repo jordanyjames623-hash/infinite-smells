@@ -1,0 +1,824 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import {
+  ArrowLeft,
+  Banknote,
+  CheckCircle2,
+  ChevronRight,
+  CreditCard,
+  Info,
+  Landmark,
+  Layers,
+  Package,
+  Plus,
+  Minus,
+  Search,
+  ShoppingBasket,
+  Trash2,
+  User,
+  X,
+  Zap,
+  FileText,
+} from 'lucide-react'
+import { money } from '@/lib/format'
+import { createCustomPosOrder } from '@/actions/sales'
+
+export interface WizardProduct {
+  id: string
+  name: string
+  sku: string
+  brand: string | null
+  price: number
+  stock: number
+  image_url?: string | null
+}
+
+export interface WizardCustomer {
+  id: string
+  name: string
+  phone?: string | null
+}
+
+interface Props {
+  products: WizardProduct[]
+  customers: WizardCustomer[]
+  storeId: string
+  companyId?: string | null
+  onSaleSuccess: (order: any) => void
+  onOpenFlash: () => void
+  onOpenQuotation: () => void
+  toast: (msg: string, kind?: 'ok' | 'err') => void
+}
+
+export function MobileSalesWizard({
+  products,
+  customers,
+  storeId,
+  companyId,
+  onSaleSuccess,
+  onOpenFlash,
+  onOpenQuotation,
+  toast,
+}: Props) {
+  // Pasos:
+  // 0: Selector de modalidad (Venta productos, Flash o Cotización)
+  // 1: Selección de productos con steppers [+] y [-]
+  // 2: Confirmación de precios y cantidades (precios editables)
+  // 3: Cierre de venta (tipo de pago, cliente, descuento y submit)
+  const [step, setStep] = useState<0 | 1 | 2 | 3>(0)
+
+  // Estado de cantidades seleccionadas { [productId]: number }
+  const [cartMap, setCartMap] = useState<Record<string, number>>({})
+
+  // Estado de precios unitarios personalizados { [productId]: number }
+  const [customPrices, setCustomPrices] = useState<Record<string, number>>({})
+
+  // Filtros de búsqueda en paso 1
+  const [search, setSearch] = useState('')
+  const [filterCat, setFilterCat] = useState<'all' | 'stock' | 'low'>('all')
+
+  // Datos del paso 3 (Cierre de venta)
+  const [isCredit, setIsCredit] = useState(false)
+  const [payMethod, setPayMethod] = useState<'efectivo' | 'tarjeta' | 'transferencia' | 'otro'>('efectivo')
+  const [selectedCustomerId, setSelectedCustomerId] = useState('')
+  const [discountVal, setDiscountVal] = useState('')
+  const [saleNotes, setSaleNotes] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  // Manejo de cantidades
+  function setQty(id: string, delta: number) {
+    setCartMap((prev) => {
+      const current = prev[id] || 0
+      const next = Math.max(0, current + delta)
+      const copy = { ...prev }
+      if (next === 0) {
+        delete copy[id]
+      } else {
+        copy[id] = next
+      }
+      return copy
+    })
+  }
+
+  function removeItem(id: string) {
+    setCartMap((prev) => {
+      const copy = { ...prev }
+      delete copy[id]
+      return copy
+    })
+  }
+
+  // Lista de productos seleccionados
+  const selectedItems = useMemo(() => {
+    return Object.entries(cartMap)
+      .map(([id, qty]) => {
+        const prod = products.find((p) => p.id === id)
+        if (!prod || qty <= 0) return null
+        const unitPrice = customPrices[id] !== undefined ? customPrices[id] : prod.price
+        return {
+          product: prod,
+          qty,
+          unitPrice,
+          total: qty * unitPrice,
+        }
+      })
+      .filter(Boolean) as {
+      product: WizardProduct
+      qty: number
+      unitPrice: number
+      total: number
+    }[]
+  }, [cartMap, customPrices, products])
+
+  const totalItemsCount = useMemo(() => {
+    return selectedItems.reduce((acc, it) => acc + it.qty, 0)
+  }, [selectedItems])
+
+  const subtotalAmount = useMemo(() => {
+    return selectedItems.reduce((acc, it) => acc + it.total, 0)
+  }, [selectedItems])
+
+  const discountAmount = useMemo(() => {
+    const d = Number(discountVal) || 0
+    return Math.max(0, Math.min(subtotalAmount, d))
+  }, [discountVal, subtotalAmount])
+
+  const finalTotalAmount = Math.max(0, subtotalAmount - discountAmount)
+
+  // Filtrado de productos en Paso 1
+  const filteredProducts = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return products.filter((p) => {
+      if (filterCat === 'stock' && p.stock <= 0) return false
+      if (filterCat === 'low' && (p.stock <= 0 || p.stock > 3)) return false
+      if (!q) return true
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        (p.brand && p.brand.toLowerCase().includes(q))
+      )
+    })
+  }, [products, search, filterCat])
+
+  // Ejecución final del cierre de venta
+  async function handleCloseSale() {
+    if (!storeId) {
+      return toast('Selecciona una sucursal para operar la venta', 'err')
+    }
+    if (selectedItems.length === 0) {
+      return toast('Agrega al menos un producto a la venta', 'err')
+    }
+
+    setBusy(true)
+    try {
+      const customer = customers.find((c) => c.id === selectedCustomerId)
+
+      const payload = {
+        storeId,
+        companyId,
+        items: selectedItems.map((it) => ({
+          productId: it.product.id,
+          name: it.product.name,
+          sku: it.product.sku,
+          quantity: it.qty,
+          unitPrice: it.unitPrice,
+        })),
+        customerId: customer?.id || null,
+        customerName: customer?.name || 'Cliente Mostrador',
+        customerPhone: customer?.phone || null,
+        paymentMethod: isCredit ? 'credito' : payMethod,
+        discountAmount,
+        notes: saleNotes.trim() || null,
+        isCredit,
+      }
+
+      const res = await createCustomPosOrder(payload)
+      if (!res.success || !res.order) {
+        setBusy(false)
+        return toast(res.error || 'Error al procesar la venta', 'err')
+      }
+
+      toast(`¡Venta #${res.order.order_number} realizada con éxito!`, 'ok')
+      onSaleSuccess(res.order)
+
+      // Reiniciar estado
+      setCartMap({})
+      setCustomPrices({})
+      setDiscountVal('')
+      setSaleNotes('')
+      setSelectedCustomerId('')
+      setStep(0)
+    } catch (err: any) {
+      toast(err.message || 'Error inesperado al crear la venta', 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="lg:hidden">
+      {/* ========================================================================= */}
+      {/* PASO 0: SELECTOR MODAL / BOTTOM SHEET DE TIPO DE VENTA                     */}
+      {/* ========================================================================= */}
+      {step === 0 && (
+        <div className="space-y-4 animate-fade-in">
+          <div className="rounded-3xl border border-white/10 bg-[#07130b]/80 p-5 backdrop-blur-2xl shadow-lift space-y-4">
+            <div className="border-b border-white/10 pb-3">
+              <h2 className="font-display text-2xl font-bold text-sand-50">Nueva venta</h2>
+              <p className="text-xs text-sand-200/60 mt-0.5">
+                Selecciona la modalidad de venta que deseas realizar:
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              {/* Opción 1: Venta con Inventario */}
+              <button
+                type="button"
+                onClick={() => setStep(1)}
+                className="w-full text-left p-4 rounded-2xl border border-emerald-500/30 bg-emerald-950/20 hover:bg-emerald-950/40 transition active:scale-[0.99] flex items-center justify-between"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="w-11 h-11 rounded-2xl bg-emerald-500/20 text-emerald-400 grid place-items-center shrink-0 border border-emerald-500/30">
+                    <ShoppingBasket size={22} />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-sand-50">Venta de productos</p>
+                    <p className="text-[11px] text-sand-200/70">
+                      Selecciona productos y descuenta automáticamente de tu inventario.
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight size={18} className="text-sand-200/40 shrink-0" />
+              </button>
+
+              {/* Opción 2: Venta Libre / Flash */}
+              <button
+                type="button"
+                onClick={onOpenFlash}
+                className="w-full text-left p-4 rounded-2xl border border-amber-500/30 bg-amber-950/15 hover:bg-amber-950/30 transition active:scale-[0.99] flex items-center justify-between"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="w-11 h-11 rounded-2xl bg-amber-500/20 text-amber-400 grid place-items-center shrink-0 border border-amber-500/30">
+                    <Zap size={22} />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-sand-50">Venta libre (Flash)</p>
+                    <p className="text-[11px] text-sand-200/70">
+                      Registra una venta rápida sin comprometer existencias del catálogo.
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight size={18} className="text-sand-200/40 shrink-0" />
+              </button>
+
+              {/* Opción 3: Cotizaciones */}
+              <button
+                type="button"
+                onClick={onOpenQuotation}
+                className="w-full text-left p-4 rounded-2xl border border-sky-500/30 bg-sky-950/15 hover:bg-sky-950/30 transition active:scale-[0.99] flex items-center justify-between"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="w-11 h-11 rounded-2xl bg-sky-500/20 text-sky-400 grid place-items-center shrink-0 border border-sky-500/30">
+                    <FileText size={22} />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-bold text-sand-50">Cotizaciones</p>
+                      <span className="rounded bg-emerald-500 px-1.5 py-0.2 text-[9px] font-bold text-black">
+                        Nuevo
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-sand-200/70">
+                      Crea un presupuesto para tus clientes y compártelo por WhatsApp.
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight size={18} className="text-sand-200/40 shrink-0" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* PASO 1: SELECCIONAR PRODUCTOS CON [+] Y [-]                              */}
+      {/* ========================================================================= */}
+      {step === 1 && (
+        <div className="space-y-3.5 animate-fade-in">
+          {/* Header Paso 1 */}
+          <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setStep(0)}
+                className="grid h-8 w-8 place-items-center rounded-xl bg-white/[0.05] border border-white/10 text-sand-200 active:scale-95"
+              >
+                <ArrowLeft size={16} />
+              </button>
+              <h2 className="font-display text-xl font-bold text-sand-50">Seleccionar productos</h2>
+            </div>
+            <span className="text-xs font-mono text-emerald-400">
+              {products.length} disponibles
+            </span>
+          </div>
+
+          {/* Buscador */}
+          <div className="relative">
+            <Search size={16} className="absolute left-3.5 top-3 text-sand-200/40" />
+            <input
+              type="text"
+              placeholder="Buscar perfume, marca o SKU…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full rounded-2xl border border-white/15 bg-black/60 py-2.5 pl-9 pr-8 text-xs text-sand-50 outline-none focus:border-emerald-400"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="absolute right-3 top-3 text-sand-200/50 hover:text-white"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          {/* Chips de filtro */}
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+            <button
+              type="button"
+              onClick={() => setFilterCat('all')}
+              className={`rounded-full px-3 py-1 text-[10px] font-semibold transition shrink-0 ${
+                filterCat === 'all'
+                  ? 'bg-emerald-500 text-black font-bold'
+                  : 'bg-white/[0.04] text-sand-200/70 border border-white/10'
+              }`}
+            >
+              Todos ({products.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterCat('stock')}
+              className={`rounded-full px-3 py-1 text-[10px] font-semibold transition shrink-0 ${
+                filterCat === 'stock'
+                  ? 'bg-emerald-500 text-black font-bold'
+                  : 'bg-white/[0.04] text-sand-200/70 border border-white/10'
+              }`}
+            >
+              Con Stock
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterCat('low')}
+              className={`rounded-full px-3 py-1 text-[10px] font-semibold transition shrink-0 ${
+                filterCat === 'low'
+                  ? 'bg-emerald-500 text-black font-bold'
+                  : 'bg-white/[0.04] text-sand-200/70 border border-white/10'
+              }`}
+            >
+              Stock Bajo (≤3)
+            </button>
+          </div>
+
+          {/* Lista de Productos con Steppers */}
+          <div className="space-y-2.5 pb-24">
+            {filteredProducts.length === 0 ? (
+              <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-8 text-center text-xs text-sand-200/50">
+                No se encontraron productos coincidentes.
+              </div>
+            ) : (
+              filteredProducts.map((p) => {
+                const currentQty = cartMap[p.id] || 0
+                return (
+                  <div
+                    key={p.id}
+                    className={`p-3 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
+                      currentQty > 0
+                        ? 'border-emerald-500/40 bg-emerald-950/20 shadow-md'
+                        : 'border-white/[0.08] bg-white/[0.03]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div className="w-12 h-12 rounded-xl bg-sand-100/10 grid place-items-center shrink-0 overflow-hidden border border-white/10">
+                        {p.image_url ? (
+                          <img src={p.image_url} alt={p.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <Package size={22} className="text-sand-200/50" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-sand-50 truncate leading-snug">{p.name}</p>
+                        <p className="text-[10px] text-sand-200/60 truncate font-medium">
+                          {p.brand ? `${p.brand} · ` : ''}{p.sku}
+                        </p>
+                        <div className="flex items-center gap-2 mt-1">
+                          <span className="font-mono text-xs font-bold text-emerald-400">
+                            {money(p.price)}
+                          </span>
+                          <span
+                            className={`rounded px-1.5 py-0.2 text-[9px] font-mono font-semibold ${
+                              p.stock > 0
+                                ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-500/30'
+                                : 'bg-rose-950/60 text-rose-300 border border-rose-500/30'
+                            }`}
+                          >
+                            {p.stock > 0 ? `${p.stock} disp.` : 'Agotado'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Stepper [+] y [-] */}
+                    <div className="flex items-center gap-1.5 bg-black/50 border border-white/10 rounded-full p-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setQty(p.id, -1)}
+                        disabled={currentQty === 0}
+                        className="w-7 h-7 rounded-full bg-white/[0.06] hover:bg-white/10 disabled:opacity-30 grid place-items-center text-sand-50 font-bold active:scale-90 transition"
+                      >
+                        <Minus size={13} />
+                      </button>
+                      <span className="w-6 text-center font-mono text-xs font-bold text-sand-50">
+                        {currentQty}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setQty(p.id, 1)}
+                        className="w-7 h-7 rounded-full bg-emerald-500 hover:bg-emerald-400 grid place-items-center text-black font-extrabold active:scale-90 transition shadow-sm"
+                      >
+                        <Plus size={13} />
+                      </button>
+                    </div>
+                  </div>
+                )
+              })
+            )}
+          </div>
+
+          {/* Barra Flotante Inferior de Añadir Productos */}
+          {totalItemsCount > 0 && (
+            <div className="fixed bottom-4 inset-x-3 z-40 animate-sheet-in">
+              <button
+                type="button"
+                onClick={() => setStep(2)}
+                className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-black font-bold flex items-center justify-between shadow-2xl active:scale-[0.98] transition cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="w-6 h-6 rounded-full bg-black text-white text-xs grid place-items-center font-mono font-bold">
+                    {totalItemsCount}
+                  </span>
+                  <span className="text-xs font-extrabold uppercase tracking-wide">
+                    Añadir productos
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 font-mono text-sm font-extrabold">
+                  <span>{money(subtotalAmount)}</span>
+                  <ChevronRight size={18} />
+                </div>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* PASO 2: CONFIRMAR PRECIOS Y CANTIDADES (EDITABLE)                         */}
+      {/* ========================================================================= */}
+      {step === 2 && (
+        <div className="space-y-3.5 animate-fade-in">
+          {/* Header Paso 2 */}
+          <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setStep(1)}
+                className="grid h-8 w-8 place-items-center rounded-xl bg-white/[0.05] border border-white/10 text-sand-200 active:scale-95"
+              >
+                <ArrowLeft size={16} />
+              </button>
+              <h2 className="font-display text-xl font-bold text-sand-50">Confirma precios y cantidades</h2>
+            </div>
+          </div>
+
+          {/* Banner informativo */}
+          <div className="rounded-2xl border border-emerald-500/25 bg-emerald-950/30 p-3 flex items-start gap-2.5 text-xs text-emerald-300">
+            <Info size={16} className="text-emerald-400 shrink-0 mt-0.5" />
+            <span>Al crear la venta se descontarán las unidades seleccionadas de tu inventario.</span>
+          </div>
+
+          {/* Lista de productos con Precio Unitario Editable */}
+          <div className="space-y-3 pb-24">
+            {selectedItems.map(({ product: p, qty, unitPrice }) => (
+              <div
+                key={p.id}
+                className="p-3.5 rounded-2xl border border-white/10 bg-[#07130b]/80 backdrop-blur-xl shadow-sm space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Package size={16} className="text-emerald-400 shrink-0" />
+                    <p className="text-xs font-bold text-sand-50 truncate">{p.name}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeItem(p.id)}
+                    title="Eliminar producto"
+                    className="grid h-7 w-7 place-items-center rounded-lg text-rose-400 hover:bg-rose-500/10 transition"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 items-end pt-1">
+                  {/* Cantidad con botones +/- */}
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-sand-200/60 block mb-1">
+                      Cantidad *
+                    </label>
+                    <div className="flex items-center justify-around bg-black/60 border border-white/15 rounded-xl p-1">
+                      <button
+                        type="button"
+                        onClick={() => setQty(p.id, -1)}
+                        className="w-7 h-7 rounded-lg text-sand-200 font-bold active:scale-90"
+                      >
+                        -
+                      </button>
+                      <span className="font-mono text-xs font-bold text-sand-50">{qty}</span>
+                      <button
+                        type="button"
+                        onClick={() => setQty(p.id, 1)}
+                        className="w-7 h-7 rounded-lg text-emerald-400 font-bold active:scale-90"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Precio Unitario Editable */}
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-sand-200/60 block mb-1">
+                      Precio unitario *
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="number"
+                        step="any"
+                        value={customPrices[p.id] !== undefined ? customPrices[p.id] : p.price}
+                        onChange={(e) => {
+                          const val = Number(e.target.value) || 0
+                          setCustomPrices((prev) => ({ ...prev, [p.id]: val }))
+                        }}
+                        className="w-full py-1.5 px-3 rounded-xl bg-black/60 border border-emerald-500/40 text-emerald-300 font-mono font-bold text-sm outline-none text-right focus:border-emerald-400"
+                      />
+                      <span className="absolute left-2.5 top-2 text-[10px] font-mono text-sand-200/50">
+                        RD$
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-[10px] text-sand-200/50 pt-0.5 border-t border-white/5">
+                  <span>Precio sugerido: {money(p.price)}</span>
+                  <span className="font-mono font-semibold text-sand-100">
+                    Subtotal: {money(qty * unitPrice)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Barra Flotante Inferior de Confirmar Venta */}
+          <div className="fixed bottom-4 inset-x-3 z-40 animate-sheet-in">
+            <button
+              type="button"
+              onClick={() => setStep(3)}
+              className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-black font-bold flex items-center justify-between shadow-2xl active:scale-[0.98] transition cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="w-6 h-6 rounded-full bg-black text-white text-xs grid place-items-center font-mono font-bold">
+                  {totalItemsCount}
+                </span>
+                <span className="text-xs font-extrabold uppercase tracking-wide">
+                  Confirmar venta
+                </span>
+              </div>
+              <div className="flex items-center gap-1 font-mono text-sm font-extrabold">
+                <span>{money(subtotalAmount)}</span>
+                <ChevronRight size={18} />
+              </div>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* PASO 3: RESUMEN, TIPO DE PAGO Y CIERRE                                    */}
+      {/* ========================================================================= */}
+      {step === 3 && (
+        <div className="space-y-4 animate-fade-in pb-28">
+          {/* Header Paso 3 */}
+          <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setStep(2)}
+                className="grid h-8 w-8 place-items-center rounded-xl bg-white/[0.05] border border-white/10 text-sand-200 active:scale-95"
+              >
+                <ArrowLeft size={16} />
+              </button>
+              <h2 className="font-display text-xl font-bold text-sand-50">Cierre de venta</h2>
+            </div>
+          </div>
+
+          {/* Toggle: Pagado o Deuda (Crédito) */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-black/60 border border-white/10">
+            <button
+              type="button"
+              onClick={() => setIsCredit(false)}
+              className={`py-2 rounded-xl text-xs font-bold transition ${
+                !isCredit
+                  ? 'bg-emerald-500 text-black shadow-sm'
+                  : 'text-sand-200/60 hover:text-white'
+              }`}
+            >
+              Pagado (Contado)
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsCredit(true)}
+              className={`py-2 rounded-xl text-xs font-bold transition ${
+                isCredit
+                  ? 'bg-amber-500 text-black shadow-sm'
+                  : 'text-sand-200/60 hover:text-white'
+              }`}
+            >
+              Deuda (Crédito)
+            </button>
+          </div>
+
+          {/* Métodos de Pago */}
+          {!isCredit && (
+            <div>
+              <label className="text-[10px] uppercase font-bold text-sand-200/60 block mb-2 px-1">
+                Método de pago *
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPayMethod('efectivo')}
+                  className={`p-3 rounded-2xl border text-left flex items-center gap-2.5 transition active:scale-98 ${
+                    payMethod === 'efectivo'
+                      ? 'border-2 border-emerald-400 bg-emerald-950/30 text-sand-50 shadow-md'
+                      : 'border-white/10 bg-white/[0.03] text-sand-200/70'
+                  }`}
+                >
+                  <Banknote size={20} className={payMethod === 'efectivo' ? 'text-emerald-400' : 'text-sand-200/50'} />
+                  <div>
+                    <p className="text-xs font-bold">Efectivo</p>
+                    <p className="text-[9px] text-sand-200/50">Caja física</p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPayMethod('tarjeta')}
+                  className={`p-3 rounded-2xl border text-left flex items-center gap-2.5 transition active:scale-98 ${
+                    payMethod === 'tarjeta'
+                      ? 'border-2 border-emerald-400 bg-emerald-950/30 text-sand-50 shadow-md'
+                      : 'border-white/10 bg-white/[0.03] text-sand-200/70'
+                  }`}
+                >
+                  <CreditCard size={20} className={payMethod === 'tarjeta' ? 'text-emerald-400' : 'text-sand-200/50'} />
+                  <div>
+                    <p className="text-xs font-bold">Tarjeta</p>
+                    <p className="text-[9px] text-sand-200/50">POS / Boucher</p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPayMethod('transferencia')}
+                  className={`p-3 rounded-2xl border text-left flex items-center gap-2.5 transition active:scale-98 ${
+                    payMethod === 'transferencia'
+                      ? 'border-2 border-emerald-400 bg-emerald-950/30 text-sand-50 shadow-md'
+                      : 'border-white/10 bg-white/[0.03] text-sand-200/70'
+                  }`}
+                >
+                  <Landmark size={20} className={payMethod === 'transferencia' ? 'text-emerald-400' : 'text-sand-200/50'} />
+                  <div>
+                    <p className="text-xs font-bold">Transferencia</p>
+                    <p className="text-[9px] text-sand-200/50">BHD / Banreservas</p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPayMethod('otro')}
+                  className={`p-3 rounded-2xl border text-left flex items-center gap-2.5 transition active:scale-98 ${
+                    payMethod === 'otro'
+                      ? 'border-2 border-emerald-400 bg-emerald-950/30 text-sand-50 shadow-md'
+                      : 'border-white/10 bg-white/[0.03] text-sand-200/70'
+                  }`}
+                >
+                  <Layers size={20} className={payMethod === 'otro' ? 'text-emerald-400' : 'text-sand-200/50'} />
+                  <div>
+                    <p className="text-xs font-bold">Otro</p>
+                    <p className="text-[9px] text-sand-200/50">Mixto / Link</p>
+                  </div>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Cliente */}
+          <div className="space-y-1.5">
+            <label className="text-[10px] uppercase font-bold text-sand-200/60 block px-1">
+              Cliente (Opcional)
+            </label>
+            <div className="relative">
+              <select
+                value={selectedCustomerId}
+                onChange={(e) => setSelectedCustomerId(e.target.value)}
+                className="w-full rounded-2xl border border-white/15 bg-black/60 py-2.5 px-3.5 text-xs text-sand-50 outline-none focus:border-emerald-400 cursor-pointer"
+              >
+                <option value="" className="bg-[#07130b] text-white">
+                  Cliente de Mostrador (Sin registrar)
+                </option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id} className="bg-[#07130b] text-white">
+                    {c.name} {c.phone ? `(${c.phone})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Descuento y Notas */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="text-[10px] uppercase font-bold text-sand-200/60 block mb-1 px-1">
+                Descuento (RD$)
+              </label>
+              <input
+                type="number"
+                placeholder="0.00"
+                value={discountVal}
+                onChange={(e) => setDiscountVal(e.target.value)}
+                className="w-full rounded-2xl border border-white/15 bg-black/60 py-2 px-3 text-xs text-sand-50 outline-none focus:border-emerald-400 font-mono"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] uppercase font-bold text-sand-200/60 block mb-1 px-1">
+                Notas / Concepto
+              </label>
+              <input
+                type="text"
+                placeholder="Opcional"
+                value={saleNotes}
+                onChange={(e) => setSaleNotes(e.target.value)}
+                className="w-full rounded-2xl border border-white/15 bg-black/60 py-2 px-3 text-xs text-sand-50 outline-none focus:border-emerald-400"
+              />
+            </div>
+          </div>
+
+          {/* Resumen de Totales */}
+          <div className="p-4 rounded-2xl bg-black/60 border border-white/10 space-y-1.5 text-xs">
+            <div className="flex justify-between text-sand-200/60">
+              <span>Artículos seleccionados:</span>
+              <span className="font-mono text-sand-50 font-bold">{totalItemsCount}</span>
+            </div>
+            <div className="flex justify-between text-sand-200/60">
+              <span>Subtotal:</span>
+              <span className="font-mono text-sand-50">{money(subtotalAmount)}</span>
+            </div>
+            {discountAmount > 0 && (
+              <div className="flex justify-between text-rose-300 font-medium">
+                <span>Descuento aplicado:</span>
+                <span className="font-mono">-{money(discountAmount)}</span>
+              </div>
+            )}
+            <div className="flex justify-between text-base font-bold text-sand-50 pt-2 border-t border-white/10">
+              <span>Total a cobrar:</span>
+              <span className="font-mono text-emerald-400">{money(finalTotalAmount)}</span>
+            </div>
+          </div>
+
+          {/* Botón Final Flotante de Cerrar Venta */}
+          <div className="fixed bottom-4 inset-x-3 z-40 animate-sheet-in">
+            <button
+              type="button"
+              disabled={busy || totalItemsCount === 0}
+              onClick={handleCloseSale}
+              className="w-full p-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-black font-extrabold flex items-center justify-center gap-2 shadow-2xl active:scale-[0.98] transition disabled:opacity-50 cursor-pointer"
+            >
+              <CheckCircle2 size={18} />
+              <span className="text-sm">
+                {busy ? 'Procesando venta…' : `Cerrar Venta · ${money(finalTotalAmount)}`}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

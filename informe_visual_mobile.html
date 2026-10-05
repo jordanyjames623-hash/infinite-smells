@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Informe Visual y Prototipo del Flujo de Venta Móvil · Infinite Smells</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['Cormorant Garamond', 'serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            ink: '#07130b',
+            army: {
+              500: '#6f7f3f',
+              600: '#5c6a34',
+              700: '#434d29',
+              800: '#2b321a',
+              900: '#1a1f10',
+              950: '#0d1008',
+            },
+            sand: {
+              50: '#faf7f0',
+              100: '#f4efe3',
+              200: '#e5dcbe',
+              300: '#cfc193',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background: radial-gradient(circle at 50% 0%, #112818 0%, #07130b 100%);
+      color: #faf7f0;
+      min-height: 100vh;
+      font-family: 'Inter', sans-serif;
+    }
+    .liquid-glass {
+      background: rgba(13, 16, 8, 0.88);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .liquid-glass-card {
+      background: rgba(255, 255, 255, 0.04);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .phone-container {
+      box-shadow: 0 25px 70px -15px rgba(0, 0, 0, 0.9), 0 0 0 12px #1f251c, 0 0 0 14px #333d2e;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="p-4 md:p-8">
+
+  <!-- Header del Informe -->
+  <header class="max-w-6xl mx-auto mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-white/10 pb-6">
+    <div>
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 text-xs font-mono font-semibold uppercase tracking-wider mb-2">
+        <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+        Flujo de Venta Móvil Paso a Paso
+      </div>
+      <h1 class="text-3xl md:text-5xl font-display font-bold tracking-tight text-sand-50">
+        Nuevo Flujo Táctil: Vender en Móvil
+      </h1>
+      <p class="text-sm md:text-base text-sand-200/70 mt-1 max-w-2xl">
+        Experiencia paso a paso tipo app: Selector de tipo de venta &rarr; Selección con [+][-] &rarr; Edición de precios &rarr; Resumen y cobro.
+        <strong>El panel de ordenador no se modifica</strong>.
+      </p>
+    </div>
+    <div class="flex items-center gap-2">
+      <span class="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 font-mono text-xs font-bold border border-emerald-500/40">
+        Pruébalo en vivo en el celular abajo ↓
+      </span>
+    </div>
+  </header>
+
+  <!-- Simulador y Explicación -->
+  <main class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-[340px_390px_1fr] gap-8 items-start">
+
+    <!-- Columna 1: Selector de Pasos del Flujo -->
+    <div class="space-y-4">
+      <h2 class="text-xs font-bold uppercase tracking-[0.2em] text-emerald-400 px-1">
+        Fases del Nuevo Flujo
+      </h2>
+
+      <div class="space-y-2" id="stepButtons">
+        <button onclick="goToStep(0)" class="step-btn w-full text-left p-3.5 rounded-2xl border transition-all flex items-center gap-3 bg-white/[0.08] border-emerald-500/40 text-sand-50 shadow-sm" data-step="0">
+          <div class="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 font-mono font-bold text-xs grid place-items-center shrink-0">
+            0
+          </div>
+          <div>
+            <p class="text-xs font-bold">1. Selector de Modalidad</p>
+            <p class="text-[10px] text-sand-200/50">Venta de productos, flash o cotización</p>
+          </div>
+        </button>
+
+        <button onclick="goToStep(1)" class="step-btn w-full text-left p-3.5 rounded-2xl border border-white/5 bg-white/[0.02] hover:bg-white/[0.05] text-sand-200 transition-all flex items-center gap-3" data-step="1">
+          <div class="w-8 h-8 rounded-xl bg-army-700/40 text-sand-200 font-mono font-bold text-xs grid place-items-center shrink-0">
+            1
+          </div>
+          <div>
+            <p class="text-xs font-bold">2. Selección con [+] y [-]</p>
+            <p class="text-[10px] text-sand-200/50">Lista con contadores y barra fija</p>
+          </div>
+        </button>
+
+        <button onclick="goToStep(2)" class="step-btn w-full text-left p-3.5 rounded-2xl border border-white/5 bg-white/[0.02] hover:bg-white/[0.05] text-sand-200 transition-all flex items-center gap-3" data-step="2">
+          <div class="w-8 h-8 rounded-xl bg-army-700/40 text-sand-200 font-mono font-bold text-xs grid place-items-center shrink-0">
+            2
+          </div>
+          <div>
+            <p class="text-xs font-bold">3. Confirmar & Editar Precios</p>
+            <p class="text-[10px] text-sand-200/50">Precio sugerido o editable libremente</p>
+          </div>
+        </button>
+
+        <button onclick="goToStep(3)" class="step-btn w-full text-left p-3.5 rounded-2xl border border-white/5 bg-white/[0.02] hover:bg-white/[0.05] text-sand-200 transition-all flex items-center gap-3" data-step="3">
+          <div class="w-8 h-8 rounded-xl bg-army-700/40 text-sand-200 font-mono font-bold text-xs grid place-items-center shrink-0">
+            3
+          </div>
+          <div>
+            <p class="text-xs font-bold">4. Método de Pago y Cierre</p>
+            <p class="text-[10px] text-sand-200/50">Efectivo, tarjeta, cliente y cerrar</p>
+          </div>
+        </button>
+      </div>
+
+      <div class="p-4 rounded-2xl liquid-glass-card border-white/10 text-xs text-sand-200/70 space-y-2">
+        <p class="font-bold text-emerald-400">💡 Interactúa con el móvil al lado:</p>
+        <p>Puedes pulsar los botones <strong>[+]</strong> y <strong>[-]</strong>, editar el precio en el paso 2 y seleccionar métodos de pago en el paso 3.</p>
+      </div>
+    </div>
+
+    <!-- Columna 2: Simulador Físico de Celular (iPhone 16 Pro Frame) -->
+    <div class="flex justify-center">
+      <div class="phone-container w-[375px] h-[780px] bg-[#07130b] rounded-[52px] relative overflow-hidden flex flex-col border border-white/20 select-none">
+        
+        <!-- Isla Dinámica -->
+        <div class="absolute top-2.5 left-1/2 -translate-x-1/2 w-28 h-5 bg-black rounded-full z-50 flex items-center justify-end px-3">
+          <div class="w-2.5 h-2.5 rounded-full bg-[#0a180e] border border-white/10"></div>
+        </div>
+
+        <!-- Barra de Estado -->
+        <div class="h-10 pt-2 px-6 flex items-center justify-between text-[11px] text-sand-200/80 font-semibold z-40 bg-[#07130b]/90 backdrop-blur-md shrink-0">
+          <span>12:35</span>
+          <div class="flex items-center gap-1.5">
+            <i data-lucide="wifi" class="w-3 h-3"></i>
+            <i data-lucide="battery-medium" class="w-3.5 h-3.5 text-emerald-400"></i>
+          </div>
+        </div>
+
+        <!-- CONTENEDOR DE PANTALLAS DEL FLUJO -->
+        <div class="flex-1 flex flex-col overflow-hidden relative" id="flowContainer">
+
+          <!-- ==================== PASO 0: SELECTOR DE TIPO DE VENTA ==================== -->
+          <div id="flow-step-0" class="flex-1 flex flex-col justify-end relative bg-black/70 backdrop-blur-sm">
+            <!-- Fondo de Inicio Simulada -->
+            <div class="absolute inset-0 p-4 space-y-3 opacity-30 pointer-events-none">
+              <div class="flex items-center justify-between">
+                <span class="text-sm font-bold">Infinite Smells</span>
+                <span class="text-xs text-emerald-400">Online</span>
+              </div>
+              <div class="p-4 rounded-2xl liquid-glass-card">
+                <p class="text-xs text-sand-200/60">Ventas Hoy</p>
+                <p class="text-2xl font-bold font-mono">RD$ 0.00</p>
+              </div>
+            </div>
+
+            <!-- Bottom Sheet Modal: Nueva Venta -->
+            <div class="relative w-full rounded-t-[32px] border-t border-white/15 bg-[#0e1610] p-5 pb-8 space-y-4 shadow-2xl animate-sheet-in">
+              <div class="flex justify-center -mt-2 mb-1">
+                <div class="w-10 h-1.5 rounded-full bg-white/20"></div>
+              </div>
+
+              <div class="flex items-center justify-between">
+                <div>
+                  <h3 class="text-lg font-bold text-sand-50">Nueva venta</h3>
+                  <p class="text-xs text-sand-200/60">Selecciona el tipo de venta que quieres hacer.</p>
+                </div>
+                <button class="w-8 h-8 rounded-full bg-white/[0.05] grid place-items-center text-sand-200">
+                  <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+              </div>
+
+              <div class="space-y-2.5 pt-1">
+                <!-- Opción 1: Venta de productos -->
+                <div onclick="goToStep(1)" class="p-3.5 rounded-2xl liquid-glass-card hover:border-emerald-500/40 bg-white/[0.03] flex items-center justify-between cursor-pointer active:scale-98 transition">
+                  <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 grid place-items-center shrink-0">
+                      <i data-lucide="shopping-basket" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                      <p class="text-xs font-bold text-sand-50">Venta de productos</p>
+                      <p class="text-[10px] text-sand-200/60">Registra una venta seleccionando los productos de tu inventario.</p>
+                    </div>
+                  </div>
+                  <i data-lucide="chevron-right" class="w-4 h-4 text-sand-200/40"></i>
+                </div>
+
+                <!-- Opción 2: Venta libre / flash -->
+                <div onclick="goToStep(1)" class="p-3.5 rounded-2xl liquid-glass-card hover:border-emerald-500/40 bg-white/[0.03] flex items-center justify-between cursor-pointer active:scale-98 transition">
+                  <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 grid place-items-center shrink-0">
+                      <i data-lucide="zap" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                      <p class="text-xs font-bold text-sand-50">Venta libre (Flash)</p>
+                      <p class="text-[10px] text-sand-200/60">Registra un ingreso rápido sin descontar de tu inventario.</p>
+                    </div>
+                  </div>
+                  <i data-lucide="chevron-right" class="w-4 h-4 text-sand-200/40"></i>
+                </div>
+
+                <!-- Opción 3: Cotizaciones -->
+                <div onclick="goToStep(1)" class="p-3.5 rounded-2xl liquid-glass-card hover:border-emerald-500/40 bg-white/[0.03] flex items-center justify-between cursor-pointer active:scale-98 transition">
+                  <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-sky-500/20 text-sky-400 grid place-items-center shrink-0">
+                      <i data-lucide="file-text" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                      <div class="flex items-center gap-2">
+                        <p class="text-xs font-bold text-sand-50">Cotizaciones</p>
+                        <span class="px-1.5 py-0.2 rounded bg-emerald-500 text-black text-[9px] font-bold">Nuevo</span>
+                      </div>
+                      <p class="text-[10px] text-sand-200/60">Crea cotizaciones para clientes y compártelas en WhatsApp.</p>
+                    </div>
+                  </div>
+                  <i data-lucide="chevron-right" class="w-4 h-4 text-sand-200/40"></i>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== PASO 1: SELECCIONAR PRODUCTOS CON [+] Y [-] ==================== -->
+          <div id="flow-step-1" class="flex-1 flex flex-col overflow-hidden hidden">
+            <!-- Header Paso 1 -->
+            <div class="h-12 px-3 border-b border-white/10 flex items-center justify-between shrink-0 bg-[#07130b]">
+              <div class="flex items-center gap-2">
+                <button onclick="goToStep(0)" class="w-8 h-8 rounded-full grid place-items-center text-sand-200 hover:bg-white/10">
+                  <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </button>
+                <span class="text-sm font-bold text-sand-50">Seleccionar productos</span>
+              </div>
+              <div class="flex items-center gap-1 text-sand-200">
+                <button class="w-8 h-8 grid place-items-center hover:bg-white/10 rounded-full"><i data-lucide="search" class="w-4 h-4"></i></button>
+                <button class="w-8 h-8 grid place-items-center hover:bg-white/10 rounded-full"><i data-lucide="scan-barcode" class="w-4 h-4"></i></button>
+              </div>
+            </div>
+
+            <!-- Chips de Filtro -->
+            <div class="p-2.5 border-b border-white/5 flex gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+              <button class="px-3 py-1 rounded-full bg-emerald-500 text-black text-[10px] font-bold">Todas (31)</button>
+              <button class="px-3 py-1 rounded-full bg-white/[0.05] text-sand-200 text-[10px]">Perfumes</button>
+              <button class="px-3 py-1 rounded-full bg-white/[0.05] text-sand-200 text-[10px]">Decants</button>
+              <button class="px-3 py-1 rounded-full bg-white/[0.05] text-sand-200 text-[10px]">Unidades bajas</button>
+            </div>
+
+            <!-- Lista de Productos con Steppers -->
+            <div class="flex-1 overflow-y-auto no-scrollbar p-3 space-y-2.5 pb-20">
+              <!-- Producto 1 -->
+              <div class="p-3 rounded-2xl liquid-glass-card flex items-center justify-between">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div class="w-12 h-12 rounded-xl bg-sand-100/10 grid place-items-center shrink-0 text-emerald-400">
+                    <i data-lucide="package" class="w-6 h-6"></i>
+                  </div>
+                  <div class="min-w-0">
+                    <p class="text-xs font-bold text-sand-50 truncate">9am dive</p>
+                    <p class="text-[10px] text-emerald-400 font-semibold">1 disponible</p>
+                    <p class="text-xs font-bold text-sand-100 font-mono mt-0.5">RD$ 2,900</p>
+                  </div>
+                </div>
+
+                <!-- Controles + y - -->
+                <div class="flex items-center gap-1.5 bg-black/40 border border-white/10 rounded-full p-1">
+                  <button onclick="updateQty('item1', -1)" class="w-6 h-6 rounded-full bg-white/[0.05] grid place-items-center text-sand-200 active:scale-90">-</button>
+                  <span id="qty-item1" class="w-5 text-center font-mono text-xs font-bold text-sand-50">1</span>
+                  <button onclick="updateQty('item1', 1)" class="w-6 h-6 rounded-full bg-emerald-500 text-black grid place-items-center font-bold active:scale-90">+</button>
+                </div>
+              </div>
+
+              <!-- Producto 2 -->
+              <div class="p-3 rounded-2xl liquid-glass-card flex items-center justify-between">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div class="w-12 h-12 rounded-xl bg-sand-100/10 grid place-items-center shrink-0 text-sand-200">
+                    <i data-lucide="package" class="w-6 h-6"></i>
+                  </div>
+                  <div class="min-w-0">
+                    <p class="text-xs font-bold text-sand-50 truncate">Al Fursan Unlimited</p>
+                    <p class="text-[10px] text-emerald-400 font-semibold">3 disponibles</p>
+                    <p class="text-xs font-bold text-sand-100 font-mono mt-0.5">RD$ 2,600</p>
+                  </div>
+                </div>
+
+                <!-- Controles + y - -->
+                <div class="flex items-center gap-1.5 bg-black/40 border border-white/10 rounded-full p-1">
+                  <button onclick="updateQty('item2', -1)" class="w-6 h-6 rounded-full bg-white/[0.05] grid place-items-center text-sand-200 active:scale-90">-</button>
+                  <span id="qty-item2" class="w-5 text-center font-mono text-xs font-bold text-sand-50">1</span>
+                  <button onclick="updateQty('item2', 1)" class="w-6 h-6 rounded-full bg-emerald-500 text-black grid place-items-center font-bold active:scale-90">+</button>
+                </div>
+              </div>
+
+              <!-- Producto 3 -->
+              <div class="p-3 rounded-2xl liquid-glass-card flex items-center justify-between">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div class="w-12 h-12 rounded-xl bg-sand-100/10 grid place-items-center shrink-0 text-sky-400">
+                    <i data-lucide="pipette" class="w-6 h-6"></i>
+                  </div>
+                  <div class="min-w-0">
+                    <p class="text-xs font-bold text-sand-50 truncate">Al Haramain Aqua Dubai</p>
+                    <p class="text-[10px] text-emerald-400 font-semibold">2 disponibles</p>
+                    <p class="text-xs font-bold text-sand-100 font-mono mt-0.5">RD$ 4,100</p>
+                  </div>
+                </div>
+
+                <!-- Controles + y - -->
+                <div class="flex items-center gap-1.5 bg-black/40 border border-white/10 rounded-full p-1">
+                  <button onclick="updateQty('item3', -1)" class="w-6 h-6 rounded-full bg-white/[0.05] grid place-items-center text-sand-200 active:scale-90">-</button>
+                  <span id="qty-item3" class="w-5 text-center font-mono text-xs font-bold text-sand-50">1</span>
+                  <button onclick="updateQty('item3', 1)" class="w-6 h-6 rounded-full bg-emerald-500 text-black grid place-items-center font-bold active:scale-90">+</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Barra Inferior Flotante de Añadir Productos -->
+            <div class="absolute bottom-3 inset-x-3 z-30">
+              <button onclick="goToStep(2)" class="w-full p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-black font-bold flex items-center justify-between shadow-2xl active:scale-98 transition">
+                <div class="flex items-center gap-2">
+                  <span id="badge-count" class="w-6 h-6 rounded-full bg-black text-white text-xs grid place-items-center font-mono">3</span>
+                  <span class="text-xs">Añadir productos</span>
+                </div>
+                <div class="flex items-center gap-1 text-sm font-mono">
+                  <span id="total-p1">RD$ 9,600</span>
+                  <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <!-- ==================== PASO 2: CONFIRMAR PRECIOS Y CANTIDADES ==================== -->
+          <div id="flow-step-2" class="flex-1 flex flex-col overflow-hidden hidden">
+            <!-- Header Paso 2 -->
+            <div class="h-12 px-3 border-b border-white/10 flex items-center justify-between shrink-0 bg-[#07130b]">
+              <div class="flex items-center gap-2">
+                <button onclick="goToStep(1)" class="w-8 h-8 rounded-full grid place-items-center text-sand-200 hover:bg-white/10">
+                  <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </button>
+                <span class="text-sm font-bold text-sand-50">Confirma precios y cantidades</span>
+              </div>
+            </div>
+
+            <!-- Banner Informativo -->
+            <div class="p-3 m-3 rounded-2xl bg-emerald-950/40 border border-emerald-500/25 flex items-start gap-2.5 text-xs text-emerald-300">
+              <i data-lucide="info" class="w-4 h-4 shrink-0 mt-0.5 text-emerald-400"></i>
+              <span>Al crear la venta se descontarán las unidades seleccionadas de tu inventario.</span>
+            </div>
+
+            <!-- Lista con Precios Editables -->
+            <div class="flex-1 overflow-y-auto no-scrollbar p-3 space-y-3 pb-20">
+              <!-- Item Confirmación 1 -->
+              <div class="p-3.5 rounded-2xl liquid-glass-card space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <div class="flex items-center gap-2">
+                    <i data-lucide="package" class="w-4 h-4 text-sand-200"></i>
+                    <p class="text-xs font-bold text-sand-50">Al Fursan Unlimited</p>
+                  </div>
+                  <button class="text-rose-400 hover:text-rose-300"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 items-end">
+                  <!-- Cantidad -->
+                  <div>
+                    <label class="text-[9px] uppercase font-bold text-sand-200/60 block mb-1">Cantidad *</label>
+                    <div class="flex items-center gap-1.5 bg-black/50 border border-white/10 rounded-xl p-1.5 justify-around">
+                      <button class="text-sand-200 font-bold">-</button>
+                      <span class="font-mono text-xs font-bold">1</span>
+                      <button class="text-emerald-400 font-bold">+</button>
+                    </div>
+                  </div>
+
+                  <!-- Precio Unitario Editable -->
+                  <div>
+                    <label class="text-[9px] uppercase font-bold text-sand-200/60 block mb-1">Precio unitario *</label>
+                    <div class="relative">
+                      <input type="number" id="price-item1" value="2400" oninput="recalcStep2()" class="w-full py-1.5 px-3 rounded-xl bg-black/60 border border-emerald-500/40 text-emerald-300 font-mono font-bold text-sm outline-none text-right">
+                      <span class="absolute left-2.5 top-2 text-[10px] text-sand-200/40 font-mono">RD$</span>
+                    </div>
+                  </div>
+                </div>
+                <p class="text-[9px] text-sand-200/40">Precio base predeterminado: RD$ 2,600</p>
+              </div>
+
+              <!-- Item Confirmación 2 -->
+              <div class="p-3.5 rounded-2xl liquid-glass-card space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <div class="flex items-center gap-2">
+                    <i data-lucide="package" class="w-4 h-4 text-sand-200"></i>
+                    <p class="text-xs font-bold text-sand-50">9am dive</p>
+                  </div>
+                  <button class="text-rose-400 hover:text-rose-300"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 items-end">
+                  <div>
+                    <label class="text-[9px] uppercase font-bold text-sand-200/60 block mb-1">Cantidad *</label>
+                    <div class="flex items-center gap-1.5 bg-black/50 border border-white/10 rounded-xl p-1.5 justify-around">
+                      <button class="text-sand-200 font-bold">-</button>
+                      <span class="font-mono text-xs font-bold">1</span>
+                      <button class="text-emerald-400 font-bold">+</button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="text-[9px] uppercase font-bold text-sand-200/60 block mb-1">Precio unitario *</label>
+                    <div class="relative">
+                      <input type="number" id="price-item2" value="2900" oninput="recalcStep2()" class="w-full py-1.5 px-3 rounded-xl bg-black/60 border border-white/15 text-sand-50 font-mono font-bold text-sm outline-none text-right">
+                      <span class="absolute left-2.5 top-2 text-[10px] text-sand-200/40 font-mono">RD$</span>
+                    </div>
+                  </div>
+                </div>
+                <p class="text-[9px] text-sand-200/40">Precio base predeterminado: RD$ 2,900</p>
+              </div>
+
+              <!-- Item Confirmación 3 -->
+              <div class="p-3.5 rounded-2xl liquid-glass-card space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <div class="flex items-center gap-2">
+                    <i data-lucide="pipette" class="w-4 h-4 text-sky-400"></i>
+                    <p class="text-xs font-bold text-sand-50">Al Haramain Aqua Dubai</p>
+                  </div>
+                  <button class="text-rose-400 hover:text-rose-300"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 items-end">
+                  <div>
+                    <label class="text-[9px] uppercase font-bold text-sand-200/60 block mb-1">Cantidad *</label>
+                    <div class="flex items-center gap-1.5 bg-black/50 border border-white/10 rounded-xl p-1.5 justify-around">
+                      <button class="text-sand-200 font-bold">-</button>
+                      <span class="font-mono text-xs font-bold">1</span>
+                      <button class="text-emerald-400 font-bold">+</button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="text-[9px] uppercase font-bold text-sand-200/60 block mb-1">Precio unitario *</label>
+                    <div class="relative">
+                      <input type="number" id="price-item3" value="4100" oninput="recalcStep2()" class="w-full py-1.5 px-3 rounded-xl bg-black/60 border border-white/15 text-sand-50 font-mono font-bold text-sm outline-none text-right">
+                      <span class="absolute left-2.5 top-2 text-[10px] text-sand-200/40 font-mono">RD$</span>
+                    </div>
+                  </div>
+                </div>
+                <p class="text-[9px] text-sand-200/40">Precio base predeterminado: RD$ 4,100</p>
+              </div>
+            </div>
+
+            <!-- Barra Inferior Flotante de Confirmar -->
+            <div class="absolute bottom-3 inset-x-3 z-30">
+              <button onclick="goToStep(3)" class="w-full p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-black font-bold flex items-center justify-between shadow-2xl active:scale-98 transition">
+                <div class="flex items-center gap-2">
+                  <span class="w-6 h-6 rounded-full bg-black text-white text-xs grid place-items-center font-mono">3</span>
+                  <span class="text-xs">Confirmar venta</span>
+                </div>
+                <div class="flex items-center gap-1 text-sm font-mono">
+                  <span id="total-p2">RD$ 9,400</span>
+                  <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <!-- ==================== PASO 3: RESUMEN, TIPO DE PAGO Y CERRAR ==================== -->
+          <div id="flow-step-3" class="flex-1 flex flex-col overflow-hidden hidden">
+            <!-- Header Paso 3 -->
+            <div class="h-12 px-3 border-b border-white/10 flex items-center justify-between shrink-0 bg-[#07130b]">
+              <div class="flex items-center gap-2">
+                <button onclick="goToStep(2)" class="w-8 h-8 rounded-full grid place-items-center text-sand-200 hover:bg-white/10">
+                  <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </button>
+                <span class="text-sm font-bold text-sand-50">Cierre de venta</span>
+              </div>
+            </div>
+
+            <!-- Contenido Paso 3 -->
+            <div class="flex-1 overflow-y-auto no-scrollbar p-3 space-y-3 pb-24">
+              <!-- Switch: Pagado o Deuda -->
+              <div class="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-black/60 border border-white/10">
+                <button class="py-2 rounded-xl bg-emerald-500 text-black text-xs font-bold shadow-sm">Pagado</button>
+                <button class="py-2 rounded-xl text-sand-200/60 text-xs font-semibold">Deuda (Crédito)</button>
+              </div>
+
+              <!-- Métodos de Pago Táctiles -->
+              <div>
+                <label class="text-[10px] uppercase font-bold text-sand-200/60 block mb-2 px-1">Método de pago *</label>
+                <div class="grid grid-cols-2 gap-2">
+                  <div onclick="selectPay(this)" class="pay-btn p-3 rounded-2xl border-2 border-emerald-400 bg-emerald-950/30 text-sand-50 flex items-center gap-2.5 cursor-pointer">
+                    <i data-lucide="banknote" class="w-5 h-5 text-emerald-400"></i>
+                    <div>
+                      <p class="text-xs font-bold leading-tight">Efectivo</p>
+                      <p class="text-[9px] text-emerald-300">En caja</p>
+                    </div>
+                  </div>
+
+                  <div onclick="selectPay(this)" class="pay-btn p-3 rounded-2xl border border-white/10 bg-white/[0.03] text-sand-200 flex items-center gap-2.5 cursor-pointer">
+                    <i data-lucide="credit-card" class="w-5 h-5 text-sand-200/60"></i>
+                    <div>
+                      <p class="text-xs font-bold leading-tight">Tarjeta</p>
+                      <p class="text-[9px] text-sand-200/40">POS / Boucher</p>
+                    </div>
+                  </div>
+
+                  <div onclick="selectPay(this)" class="pay-btn p-3 rounded-2xl border border-white/10 bg-white/[0.03] text-sand-200 flex items-center gap-2.5 cursor-pointer">
+                    <i data-lucide="landmark" class="w-5 h-5 text-sand-200/60"></i>
+                    <div>
+                      <p class="text-xs font-bold leading-tight">Transferencia</p>
+                      <p class="text-[9px] text-sand-200/40">BHD / Banreservas</p>
+                    </div>
+                  </div>
+
+                  <div onclick="selectPay(this)" class="pay-btn p-3 rounded-2xl border border-white/10 bg-white/[0.03] text-sand-200 flex items-center gap-2.5 cursor-pointer">
+                    <i data-lucide="layers" class="w-5 h-5 text-sand-200/60"></i>
+                    <div>
+                      <p class="text-xs font-bold leading-tight">Otro</p>
+                      <p class="text-[9px] text-sand-200/40">Mixto</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Descuento y Cliente -->
+              <div class="space-y-2">
+                <div class="p-3 rounded-2xl liquid-glass-card flex items-center justify-between">
+                  <span class="text-xs font-medium text-sand-200">Descuento aplicado</span>
+                  <span class="text-xs font-mono font-bold text-sand-50">RD$ 0.00 (0%)</span>
+                </div>
+
+                <div class="p-3 rounded-2xl liquid-glass-card flex items-center justify-between">
+                  <div class="flex items-center gap-2">
+                    <i data-lucide="user" class="w-4 h-4 text-emerald-400"></i>
+                    <span class="text-xs font-medium text-sand-50">Cliente de mostrador</span>
+                  </div>
+                  <span class="text-[10px] text-emerald-400 font-semibold">Cambiar</span>
+                </div>
+              </div>
+
+              <!-- Resumen de Totales -->
+              <div class="p-4 rounded-2xl bg-black/60 border border-white/10 space-y-1.5 text-xs">
+                <div class="flex justify-between text-sand-200/60">
+                  <span>Subtotal (3 artículos):</span>
+                  <span class="font-mono text-sand-50">RD$ 9,400.00</span>
+                </div>
+                <div class="flex justify-between text-sand-200/60">
+                  <span>Impuestos / ITBIS:</span>
+                  <span class="font-mono text-sand-50">RD$ 0.00</span>
+                </div>
+                <div class="flex justify-between text-base font-bold text-sand-50 pt-2 border-t border-white/10">
+                  <span>Total a cobrar:</span>
+                  <span class="font-mono text-emerald-400">RD$ 9,400.00</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Botón Final de Cerrar Venta -->
+            <div class="absolute bottom-3 inset-x-3 z-30">
+              <button onclick="finishSale()" class="w-full p-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-black font-extrabold flex items-center justify-center gap-2 shadow-2xl active:scale-98 transition">
+                <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+                <span class="text-sm">Cerrar Venta · RD$ 9,400</span>
+              </button>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Indicador de Barra Home -->
+        <div class="absolute bottom-1 left-1/2 -translate-x-1/2 w-32 h-1 bg-white/30 rounded-full z-50 pointer-events-none"></div>
+      </div>
+    </div>
+
+    <!-- Columna 3: Desglose de Funcionalidades Técnicas -->
+    <div class="space-y-5">
+      <div class="p-6 rounded-3xl liquid-glass border-emerald-500/30 space-y-4">
+        <h3 class="text-lg font-bold text-sand-50 flex items-center gap-2">
+          <i data-lucide="check" class="w-5 h-5 text-emerald-400"></i>
+          Especificación de lo que se implementará
+        </h3>
+
+        <div class="space-y-3 text-xs text-sand-200/80 leading-relaxed">
+          <div class="p-3 rounded-2xl bg-white/[0.03] border border-white/5">
+            <strong class="text-emerald-300 block mb-1">1. Al presionar "Vender":</strong>
+            Se abre una hoja deslizante (*Bottom Sheet*) que te da a elegir entre:
+            <ul class="list-disc ml-4 mt-1 space-y-0.5 text-sand-200/70">
+              <li><strong>Venta de productos</strong> (descuenta inventario)</li>
+              <li><strong>Venta flash / libre</strong> (sin descontar inventario)</li>
+              <li><strong>Cotización</strong> (crea presupuesto compartible)</li>
+            </ul>
+          </div>
+
+          <div class="p-3 rounded-2xl bg-white/[0.03] border border-white/5">
+            <strong class="text-emerald-300 block mb-1">2. Selección con [+] y [-]:</strong>
+            Cada producto tiene botones táctiles grandes de incremento y decremento. La barra flotante inferior acumula en tiempo real la cantidad y el total.
+          </div>
+
+          <div class="p-3 rounded-2xl bg-white/[0.03] border border-white/5">
+            <strong class="text-emerald-300 block mb-1">3. Confirmación & Edición de Precios:</strong>
+            Muestra la lista de lo agregado. Cada producto tiene un campo numérico con su precio unitario: puedes dejar el predeterminado o editarlo escribiendo el nuevo monto.
+          </div>
+
+          <div class="p-3 rounded-2xl bg-white/[0.03] border border-white/5">
+            <strong class="text-emerald-300 block mb-1">4. Resumen, Métodos de Pago y Cierre:</strong>
+            Selector de tipo de venta (Contado o Crédito), botones táctiles para Efectivo, Tarjeta o Transferencia, descuento y botón final para generar el ticket y registrar la venta.
+          </div>
+
+          <div class="p-3 rounded-2xl bg-white/[0.03] border border-white/5">
+            <strong class="text-emerald-300 block mb-1">5. Garantía de Escritorio:</strong>
+            Este flujo en pasos se activa únicamente en celulares (`lg:hidden`). En computadoras de escritorio, el POS y las pantallas de venta quedan exactamente como están.
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    lucide.createIcons();
+
+    let quantities = { item1: 1, item2: 1, item3: 1 };
+    let prices = { item1: 2400, item2: 2900, item3: 4100 };
+
+    function goToStep(stepIndex) {
+      for (let i = 0; i <= 3; i++) {
+        const el = document.getElementById('flow-step-' + i);
+        if (el) el.classList.add('hidden');
+      }
+      const target = document.getElementById('flow-step-' + stepIndex);
+      if (target) target.classList.remove('hidden');
+
+      const btns = document.querySelectorAll('.step-btn');
+      btns.forEach(b => {
+        if (parseInt(b.dataset.step) === stepIndex) {
+          b.classList.add('bg-white/[0.08]', 'border-emerald-500/40', 'text-sand-50', 'shadow-sm');
+          b.classList.remove('border-white/5', 'bg-white/[0.02]', 'text-sand-200');
+        } else {
+          b.classList.remove('bg-white/[0.08]', 'border-emerald-500/40', 'text-sand-50', 'shadow-sm');
+          b.classList.add('border-white/5', 'bg-white/[0.02]', 'text-sand-200');
+        }
+      });
+    }
+
+    function updateQty(id, delta) {
+      quantities[id] = Math.max(0, (quantities[id] || 0) + delta);
+      document.getElementById('qty-' + id).innerText = quantities[id];
+
+      const totalItems = Object.values(quantities).reduce((a, b) => a + b, 0);
+      document.getElementById('badge-count').innerText = totalItems;
+
+      const totalRD = (quantities.item1 * 2600) + (quantities.item2 * 2900) + (quantities.item3 * 4100);
+      document.getElementById('total-p1').innerText = 'RD$ ' + totalRD.toLocaleString();
+    }
+
+    function recalcStep2() {
+      const p1 = Number(document.getElementById('price-item1').value) || 0;
+      const p2 = Number(document.getElementById('price-item2').value) || 0;
+      const p3 = Number(document.getElementById('price-item3').value) || 0;
+      const total = p1 + p2 + p3;
+      document.getElementById('total-p2').innerText = 'RD$ ' + total.toLocaleString();
+    }
+
+    function selectPay(el) {
+      document.querySelectorAll('.pay-btn').forEach(b => {
+        b.classList.remove('border-2', 'border-emerald-400', 'bg-emerald-950/30', 'text-sand-50');
+        b.classList.add('border', 'border-white/10', 'bg-white/[0.03]', 'text-sand-200');
+      });
+      el.classList.add('border-2', 'border-emerald-400', 'bg-emerald-950/30', 'text-sand-50');
+      el.classList.remove('border-white/10', 'bg-white/[0.03]', 'text-sand-200');
+    }
+
+    function finishSale() {
+      alert('¡Venta realizada con éxito! Se descontaron los productos del inventario y se registró en caja.');
+      goToStep(0);
+    }
+  </script>
+</body>
+</html>
