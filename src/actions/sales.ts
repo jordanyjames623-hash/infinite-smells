@@ -1517,6 +1517,8 @@ export interface CustomPosSaleInput {
   discountAmount?: number
   notes?: string | null
   isCredit?: boolean
+  creditDays?: number
+  advanceAmount?: number
 }
 
 export async function createCustomPosOrder(params: CustomPosSaleInput) {
@@ -1563,7 +1565,13 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
     const companyId = auth.effectiveCompanyId
 
     const isCredit = Boolean(params.isCredit || (params.paymentMethod || '').toLowerCase().includes('credit'))
-    const defaultDue = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+    const days = Math.max(1, Number(params.creditDays) || 30)
+    const defaultDue = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
+    const advance = Math.max(0, Math.min(total, Number(params.advanceAmount) || 0))
+    const pendingCredit = Math.max(0, total - advance)
+
+    const creditTag = isCredit ? `[CREDITO:total=${total}:advance=${advance}:pending=${pendingCredit}:days=${days}]` : ''
+    const fullNotes = [params.notes?.trim(), creditTag].filter(Boolean).join(' · ')
 
     // 1. Insertar orden formal
     const { data: order, error: orderErr } = await admin
@@ -1585,10 +1593,10 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
         discount_amount: discount,
         shipping: 0,
         total: total,
-        pending_amount: isCredit ? total : null,
-        credit_status: isCredit ? 'pending' : null,
+        pending_amount: isCredit ? pendingCredit : null,
+        credit_status: isCredit ? (advance > 0 ? 'partial' : 'pending') : null,
         due_date: isCredit ? defaultDue : null,
-        notes: params.notes?.trim() || null,
+        notes: fullNotes || null,
         created_by: user.id,
       })
       .select('id, order_number, total, customer_name, customer_phone')
@@ -1644,9 +1652,10 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
       }
     }
 
-    // 4. Registrar en caja si es en efectivo
+    // 4. Registrar en caja si es en efectivo o si hubo abono inicial en efectivo
     try {
-      if (!isCredit && (params.paymentMethod || 'efectivo') === 'efectivo' && total > 0) {
+      const cashIn = isCredit ? advance : ((params.paymentMethod || 'efectivo') === 'efectivo' ? total : 0)
+      if (cashIn > 0) {
         const { data: shift } = await admin
           .from('cash_shifts')
           .select('id, expected_cash')
@@ -1660,10 +1669,10 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
           await admin.from('cash_movements').insert({
             shift_id: shift.id,
             type: 'in',
-            amount: total,
-            reason: `Venta POS #${order.order_number}`,
+            amount: cashIn,
+            reason: `Venta POS #${order.order_number}${isCredit ? ' (Abono inicial crédito)' : ''}`,
           })
-          const newExp = Number(shift.expected_cash || 0) + total
+          const newExp = Number(shift.expected_cash || 0) + cashIn
           await admin.from('cash_shifts').update({ expected_cash: newExp }).eq('id', shift.id)
         }
       }
