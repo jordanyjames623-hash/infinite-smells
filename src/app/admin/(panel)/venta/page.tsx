@@ -657,6 +657,9 @@ export default function VentaPage() {
           onOpenQuotation={() => {
             router.push('/admin/cotizaciones')
           }}
+          onOpenExpense={() => {
+            setMainTab('expense')
+          }}
           toast={toast}
         />
       )}

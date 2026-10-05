@@ -16,6 +16,7 @@ import {
   Search,
   ShoppingBasket,
   Trash2,
+  TrendingDown,
   User,
   X,
   Zap,
@@ -48,6 +49,7 @@ interface Props {
   onSaleSuccess: (order: any) => void
   onOpenFlash: () => void
   onOpenQuotation: () => void
+  onOpenExpense: () => void
   toast: (msg: string, kind?: 'ok' | 'err') => void
 }
 
@@ -59,10 +61,11 @@ export function MobileSalesWizard({
   onSaleSuccess,
   onOpenFlash,
   onOpenQuotation,
+  onOpenExpense,
   toast,
 }: Props) {
   // Pasos:
-  // 0: Selector de modalidad (Venta productos, Flash o Cotización)
+  // 0: Selector de modalidad (Venta productos, Flash, Cotización o Gastos)
   // 1: Selección de productos con steppers [+] y [-]
   // 2: Confirmación de precios y cantidades (precios editables)
   // 3: Cierre de venta (tipo de pago, cliente, descuento y submit)
@@ -227,12 +230,12 @@ export function MobileSalesWizard({
             <div className="border-b border-white/10 pb-3">
               <h2 className="font-display text-2xl font-bold text-sand-50">Nueva venta</h2>
               <p className="text-xs text-sand-200/60 mt-0.5">
-                Selecciona la modalidad de venta que deseas realizar:
+                Selecciona la modalidad de venta o movimiento que deseas realizar:
               </p>
             </div>
 
             <div className="space-y-2.5">
-              {/* Opción 1: Venta con Inventario */}
+              {/* Opción 1: Venta de productos con Inventario */}
               <button
                 type="button"
                 onClick={() => setStep(1)}
@@ -296,6 +299,31 @@ export function MobileSalesWizard({
                 </div>
                 <ChevronRight size={18} className="text-sand-200/40 shrink-0" />
               </button>
+
+              {/* Opción 4: Registrar Gasto (Egreso) */}
+              <button
+                type="button"
+                onClick={onOpenExpense}
+                className="w-full text-left p-4 rounded-2xl border border-rose-500/30 bg-rose-950/15 hover:bg-rose-950/30 transition active:scale-[0.99] flex items-center justify-between"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="w-11 h-11 rounded-2xl bg-rose-500/20 text-rose-400 grid place-items-center shrink-0 border border-rose-500/30">
+                    <TrendingDown size={22} />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-bold text-rose-200">Registrar Gasto (Egreso)</p>
+                      <span className="rounded bg-rose-500/20 border border-rose-500/40 px-1.5 py-0.2 text-[9px] font-bold text-rose-300">
+                        Caja
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-sand-200/70">
+                      Asienta pagos a proveedores, envíos o salidas de dinero de tu caja.
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight size={18} className="text-rose-400/60 shrink-0" />
+              </button>
             </div>
           </div>
         </div>
@@ -305,7 +333,7 @@ export function MobileSalesWizard({
       {/* PASO 1: SELECCIONAR PRODUCTOS CON [+] Y [-]                              */}
       {/* ========================================================================= */}
       {step === 1 && (
-        <div className="space-y-3.5 animate-fade-in">
+        <div className="space-y-3 animate-fade-in pb-28">
           {/* Header Paso 1 */}
           <div className="flex items-center justify-between border-b border-white/10 pb-3">
             <div className="flex items-center gap-2.5">
@@ -322,6 +350,30 @@ export function MobileSalesWizard({
               {products.length} disponibles
             </span>
           </div>
+
+          {/* BARRA FLOTANTE SUPERIOR FIJA: CONTINUAR VENTA (ARRIBA) */}
+          {totalItemsCount > 0 && (
+            <div className="sticky top-0 z-30 animate-sheet-in py-1 -mx-1">
+              <button
+                type="button"
+                onClick={() => setStep(2)}
+                className="w-full p-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-black font-extrabold flex items-center justify-between shadow-2xl active:scale-[0.98] transition cursor-pointer border border-emerald-300"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="w-6 h-6 rounded-full bg-black text-white text-xs grid place-items-center font-mono font-bold">
+                    {totalItemsCount}
+                  </span>
+                  <span className="text-xs uppercase tracking-wide">
+                    Continuar venta ({totalItemsCount} selec.)
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 font-mono text-sm font-extrabold">
+                  <span>{money(subtotalAmount)}</span>
+                  <ChevronRight size={18} />
+                </div>
+              </button>
+            </div>
+          )}
 
           {/* Buscador */}
           <div className="relative">
@@ -382,7 +434,7 @@ export function MobileSalesWizard({
           </div>
 
           {/* Lista de Productos con Steppers */}
-          <div className="space-y-2.5 pb-24">
+          <div className="space-y-2.5">
             {filteredProducts.length === 0 ? (
               <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-8 text-center text-xs text-sand-200/50">
                 No se encontraron productos coincidentes.
@@ -455,30 +507,6 @@ export function MobileSalesWizard({
               })
             )}
           </div>
-
-          {/* Barra Flotante Inferior de Añadir Productos */}
-          {totalItemsCount > 0 && (
-            <div className="fixed bottom-4 inset-x-3 z-40 animate-sheet-in">
-              <button
-                type="button"
-                onClick={() => setStep(2)}
-                className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-black font-bold flex items-center justify-between shadow-2xl active:scale-[0.98] transition cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5">
-                  <span className="w-6 h-6 rounded-full bg-black text-white text-xs grid place-items-center font-mono font-bold">
-                    {totalItemsCount}
-                  </span>
-                  <span className="text-xs font-extrabold uppercase tracking-wide">
-                    Añadir productos
-                  </span>
-                </div>
-                <div className="flex items-center gap-1 font-mono text-sm font-extrabold">
-                  <span>{money(subtotalAmount)}</span>
-                  <ChevronRight size={18} />
-                </div>
-              </button>
-            </div>
-          )}
         </div>
       )}
 
@@ -486,7 +514,7 @@ export function MobileSalesWizard({
       {/* PASO 2: CONFIRMAR PRECIOS Y CANTIDADES (EDITABLE)                         */}
       {/* ========================================================================= */}
       {step === 2 && (
-        <div className="space-y-3.5 animate-fade-in">
+        <div className="space-y-3.5 animate-fade-in pb-28">
           {/* Header Paso 2 */}
           <div className="flex items-center justify-between border-b border-white/10 pb-3">
             <div className="flex items-center gap-2.5">
@@ -501,6 +529,28 @@ export function MobileSalesWizard({
             </div>
           </div>
 
+          {/* BARRA FLOTANTE SUPERIOR FIJA: PROCEDER AL COBRO (ARRIBA) */}
+          <div className="sticky top-0 z-30 animate-sheet-in py-1 -mx-1">
+            <button
+              type="button"
+              onClick={() => setStep(3)}
+              className="w-full p-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-black font-extrabold flex items-center justify-between shadow-2xl active:scale-[0.98] transition cursor-pointer border border-emerald-300"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="w-6 h-6 rounded-full bg-black text-white text-xs grid place-items-center font-mono font-bold">
+                  {totalItemsCount}
+                </span>
+                <span className="text-xs uppercase tracking-wide">
+                  Proceder al cobro
+                </span>
+              </div>
+              <div className="flex items-center gap-1 font-mono text-sm font-extrabold">
+                <span>{money(subtotalAmount)}</span>
+                <ChevronRight size={18} />
+              </div>
+            </button>
+          </div>
+
           {/* Banner informativo */}
           <div className="rounded-2xl border border-emerald-500/25 bg-emerald-950/30 p-3 flex items-start gap-2.5 text-xs text-emerald-300">
             <Info size={16} className="text-emerald-400 shrink-0 mt-0.5" />
@@ -508,7 +558,7 @@ export function MobileSalesWizard({
           </div>
 
           {/* Lista de productos con Precio Unitario Editable */}
-          <div className="space-y-3 pb-24">
+          <div className="space-y-3">
             {selectedItems.map(({ product: p, qty, unitPrice }) => (
               <div
                 key={p.id}
@@ -586,28 +636,6 @@ export function MobileSalesWizard({
               </div>
             ))}
           </div>
-
-          {/* Barra Flotante Inferior de Confirmar Venta */}
-          <div className="fixed bottom-4 inset-x-3 z-40 animate-sheet-in">
-            <button
-              type="button"
-              onClick={() => setStep(3)}
-              className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-black font-bold flex items-center justify-between shadow-2xl active:scale-[0.98] transition cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <span className="w-6 h-6 rounded-full bg-black text-white text-xs grid place-items-center font-mono font-bold">
-                  {totalItemsCount}
-                </span>
-                <span className="text-xs font-extrabold uppercase tracking-wide">
-                  Confirmar venta
-                </span>
-              </div>
-              <div className="flex items-center gap-1 font-mono text-sm font-extrabold">
-                <span>{money(subtotalAmount)}</span>
-                <ChevronRight size={18} />
-              </div>
-            </button>
-          </div>
         </div>
       )}
 
@@ -628,6 +656,21 @@ export function MobileSalesWizard({
               </button>
               <h2 className="font-display text-xl font-bold text-sand-50">Cierre de venta</h2>
             </div>
+          </div>
+
+          {/* BARRA FLOTANTE SUPERIOR FIJA: CERRAR VENTA (ARRIBA) */}
+          <div className="sticky top-0 z-30 animate-sheet-in py-1 -mx-1">
+            <button
+              type="button"
+              disabled={busy || totalItemsCount === 0}
+              onClick={handleCloseSale}
+              className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-black font-extrabold flex items-center justify-center gap-2 shadow-2xl active:scale-[0.98] transition disabled:opacity-50 cursor-pointer border border-emerald-300"
+            >
+              <CheckCircle2 size={18} />
+              <span className="text-sm">
+                {busy ? 'Procesando venta…' : `Cerrar Venta · ${money(finalTotalAmount)}`}
+              </span>
+            </button>
           </div>
 
           {/* Toggle: Pagado o Deuda (Crédito) */}
@@ -801,21 +844,6 @@ export function MobileSalesWizard({
               <span>Total a cobrar:</span>
               <span className="font-mono text-emerald-400">{money(finalTotalAmount)}</span>
             </div>
-          </div>
-
-          {/* Botón Final Flotante de Cerrar Venta */}
-          <div className="fixed bottom-4 inset-x-3 z-40 animate-sheet-in">
-            <button
-              type="button"
-              disabled={busy || totalItemsCount === 0}
-              onClick={handleCloseSale}
-              className="w-full p-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-black font-extrabold flex items-center justify-center gap-2 shadow-2xl active:scale-[0.98] transition disabled:opacity-50 cursor-pointer"
-            >
-              <CheckCircle2 size={18} />
-              <span className="text-sm">
-                {busy ? 'Procesando venta…' : `Cerrar Venta · ${money(finalTotalAmount)}`}
-              </span>
-            </button>
           </div>
         </div>
       )}

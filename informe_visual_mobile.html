@@ -247,6 +247,20 @@
                   </div>
                   <i data-lucide="chevron-right" class="w-4 h-4 text-sand-200/40"></i>
                 </div>
+
+                <!-- Opción 4: Registrar Gasto (Egreso) -->
+                <div onclick="alert('Se abre el formulario para asentar un gasto o salida de dinero de tu caja o cuenta.')" class="p-3.5 rounded-2xl liquid-glass-card hover:border-rose-500/40 bg-rose-950/15 flex items-center justify-between cursor-pointer active:scale-98 transition border border-rose-500/30">
+                  <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-rose-500/20 text-rose-400 grid place-items-center shrink-0 border border-rose-500/30">
+                      <i data-lucide="trending-down" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                      <p class="text-xs font-bold text-rose-100">Registrar Gasto (Egreso)</p>
+                      <p class="text-[10px] text-sand-200/60">Asienta una salida de dinero o pago de servicios de caja.</p>
+                    </div>
+                  </div>
+                  <i data-lucide="chevron-right" class="w-4 h-4 text-rose-400/60"></i>
+                </div>
               </div>
             </div>
           </div>
@@ -265,6 +279,20 @@
                 <button class="w-8 h-8 grid place-items-center hover:bg-white/10 rounded-full"><i data-lucide="search" class="w-4 h-4"></i></button>
                 <button class="w-8 h-8 grid place-items-center hover:bg-white/10 rounded-full"><i data-lucide="scan-barcode" class="w-4 h-4"></i></button>
               </div>
+            </div>
+
+            <!-- Barra Flotante Superior de Continuar Venta (ARRIBA FLOTANTE) -->
+            <div class="px-3 py-2 bg-[#07130b]/95 border-b border-emerald-500/30 sticky top-0 z-30 shrink-0 shadow-lg">
+              <button onclick="goToStep(2)" class="w-full p-2.5 px-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-black font-extrabold flex items-center justify-between shadow-md active:scale-98 transition cursor-pointer">
+                <div class="flex items-center gap-2">
+                  <span id="badge-count" class="w-6 h-6 rounded-full bg-black text-white text-xs grid place-items-center font-mono">3</span>
+                  <span class="text-xs uppercase tracking-wide">Continuar venta</span>
+                </div>
+                <div class="flex items-center gap-1 font-mono text-sm font-extrabold">
+                  <span id="total-p1">RD$ 9,600</span>
+                  <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                </div>
+              </button>
             </div>
 
             <!-- Chips de Filtro -->
@@ -341,19 +369,6 @@
               </div>
             </div>
 
-            <!-- Barra Inferior Flotante de Añadir Productos -->
-            <div class="absolute bottom-3 inset-x-3 z-30">
-              <button onclick="goToStep(2)" class="w-full p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-black font-bold flex items-center justify-between shadow-2xl active:scale-98 transition">
-                <div class="flex items-center gap-2">
-                  <span id="badge-count" class="w-6 h-6 rounded-full bg-black text-white text-xs grid place-items-center font-mono">3</span>
-                  <span class="text-xs">Añadir productos</span>
-                </div>
-                <div class="flex items-center gap-1 text-sm font-mono">
-                  <span id="total-p1">RD$ 9,600</span>
-                  <i data-lucide="chevron-right" class="w-4 h-4"></i>
-                </div>
-              </button>
-            </div>
           </div>
 
           <!-- ==================== PASO 2: CONFIRMAR PRECIOS Y CANTIDADES ==================== -->
@@ -366,6 +381,20 @@
                 </button>
                 <span class="text-sm font-bold text-sand-50">Confirma precios y cantidades</span>
               </div>
+            </div>
+
+            <!-- Barra Flotante Superior de Confirmar Venta (ARRIBA FLOTANTE) -->
+            <div class="px-3 py-2 bg-[#07130b]/95 border-b border-emerald-500/30 sticky top-0 z-30 shrink-0 shadow-lg">
+              <button onclick="goToStep(3)" class="w-full p-2.5 px-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-black font-extrabold flex items-center justify-between shadow-md active:scale-98 transition cursor-pointer">
+                <div class="flex items-center gap-2">
+                  <span class="w-6 h-6 rounded-full bg-black text-white text-xs grid place-items-center font-mono">3</span>
+                  <span class="text-xs uppercase tracking-wide">Confirmar y proceder</span>
+                </div>
+                <div class="flex items-center gap-1 font-mono text-sm font-extrabold">
+                  <span id="total-p2">RD$ 9,400</span>
+                  <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                </div>
+              </button>
             </div>
 
             <!-- Banner Informativo -->
@@ -470,20 +499,6 @@
                 </div>
                 <p class="text-[9px] text-sand-200/40">Precio base predeterminado: RD$ 4,100</p>
               </div>
-            </div>
-
-            <!-- Barra Inferior Flotante de Confirmar -->
-            <div class="absolute bottom-3 inset-x-3 z-30">
-              <button onclick="goToStep(3)" class="w-full p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-400 text-black font-bold flex items-center justify-between shadow-2xl active:scale-98 transition">
-                <div class="flex items-center gap-2">
-                  <span class="w-6 h-6 rounded-full bg-black text-white text-xs grid place-items-center font-mono">3</span>
-                  <span class="text-xs">Confirmar venta</span>
-                </div>
-                <div class="flex items-center gap-1 text-sm font-mono">
-                  <span id="total-p2">RD$ 9,400</span>
-                  <i data-lucide="chevron-right" class="w-4 h-4"></i>
-                </div>
-              </button>
             </div>
           </div>
 
