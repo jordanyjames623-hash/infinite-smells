@@ -26,6 +26,8 @@ interface Editing {
   active: boolean
   customer_type: 'final' | 'wholesale'
   wholesale_code: string
+  credit_enabled: boolean
+  credit_limit: string
   codes: CodeRow[]
 }
 
@@ -101,6 +103,8 @@ export default function ClientesPage() {
         active: true,
         customer_type: 'final',
         wholesale_code: '',
+        credit_enabled: false,
+        credit_limit: '',
         codes: [],
       })
     }
@@ -110,15 +114,23 @@ export default function ClientesPage() {
       (c.customer_codes ?? []).some((k) => k.code.startsWith('MAY-'))
     )
     const wholesaleCode = (c.customer_codes ?? []).find((k) => k.code.startsWith('MAY-'))?.code || ''
+    const isCredit = Boolean(c.credit_enabled || c.notes?.includes('[CREDITO:HABILITADO]'))
+    const creditLimit = c.credit_limit ? String(c.credit_limit) : ''
 
     setEdit({
       id: c.id,
       name: c.name,
       phone: c.phone ?? '',
-      notes: (c.notes ?? '').replace(/\[TIPO:MAYORISTA\]/g, '').replace(/\[MAYORISTA\]/g, '').trim(),
+      notes: (c.notes ?? '')
+        .replace(/\[TIPO:MAYORISTA\]/g, '')
+        .replace(/\[MAYORISTA\]/g, '')
+        .replace(/\[CREDITO:HABILITADO\]/g, '')
+        .trim(),
       active: c.active,
       customer_type: isWholesale ? 'wholesale' : 'final',
       wholesale_code: wholesaleCode,
+      credit_enabled: isCredit,
+      credit_limit: creditLimit,
       codes: (c.customer_codes ?? [])
         .filter((k) => !k.code.startsWith('MAY-'))
         .map((k) => ({
@@ -179,21 +191,43 @@ export default function ClientesPage() {
     }
     setBusy(true)
     try {
-      let cleanNotes = edit.notes.trim().replace(/\[TIPO:MAYORISTA\]/g, '').replace(/\[MAYORISTA\]/g, '').trim()
+      let cleanNotes = edit.notes
+        .trim()
+        .replace(/\[TIPO:MAYORISTA\]/g, '')
+        .replace(/\[MAYORISTA\]/g, '')
+        .replace(/\[CREDITO:HABILITADO\]/g, '')
+        .trim()
       if (edit.customer_type === 'wholesale') {
         cleanNotes = cleanNotes ? `${cleanNotes} [TIPO:MAYORISTA]` : '[TIPO:MAYORISTA]'
       }
+      if (edit.credit_enabled) {
+        cleanNotes = cleanNotes ? `${cleanNotes} [CREDITO:HABILITADO]` : '[CREDITO:HABILITADO]'
+      }
 
-      const payload = {
+      const payload: any = {
         company_id: companyId,
         name: edit.name.trim(),
         phone: edit.phone.trim() || null,
         notes: cleanNotes || null,
         active: edit.active,
+        credit_enabled: edit.credit_enabled,
+        credit_limit: edit.credit_limit.trim() ? Number(edit.credit_limit) : null,
       }
       let id = edit.id
-      if (id) await run(supabase.from('customers').update(payload).eq('id', id))
-      else id = (await one<{ id: string }>(supabase.from('customers').insert(payload).select('id').single())).id
+      try {
+        if (id) await run(supabase.from('customers').update(payload).eq('id', id))
+        else id = (await one<{ id: string }>(supabase.from('customers').insert(payload).select('id').single())).id
+      } catch (err: any) {
+        const msg = errMsg(err)
+        if (msg.includes('credit_enabled') || msg.includes('credit_limit') || msg.includes('column')) {
+          delete payload.credit_enabled
+          delete payload.credit_limit
+          if (id) await run(supabase.from('customers').update(payload).eq('id', id))
+          else id = (await one<{ id: string }>(supabase.from('customers').insert(payload).select('id').single())).id
+        } else {
+          throw err
+        }
+      }
 
       // Si es mayorista, asegurar que tenga su código MAY- asignado y activo en customer_codes
       if (edit.customer_type === 'wholesale') {
@@ -304,6 +338,16 @@ export default function ClientesPage() {
                           ) : (
                             <span className="rounded-full bg-white/5 text-sand-200/50 border border-white/10 px-2 py-0.5 text-[10px] shrink-0">
                               Final
+                            </span>
+                          )}
+                          {(c.credit_enabled || c.notes?.includes('[CREDITO:HABILITADO]')) && (
+                            <span className="rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold flex items-center gap-1 shrink-0">
+                              ✓ Crédito
+                            </span>
+                          )}
+                          {(c.credit_enabled || c.notes?.includes('[CREDITO:HABILITADO]')) && (
+                            <span className="rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold flex items-center gap-1 shrink-0">
+                              ✓ Crédito
                             </span>
                           )}
                         </div>
@@ -502,6 +546,46 @@ export default function ClientesPage() {
                 placeholder="Preferencias aromáticas, cumpleaños..."
               />
             </Field>
+
+            {/* OPCIONES DE CRÉDITO Y FIADO */}
+            <div className="sm:col-span-2 rounded-2xl border border-white/10 bg-white/[0.02] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="block text-xs font-bold text-sand-50">
+                    Habilitar crédito / fiado para este cliente
+                  </span>
+                  <p className="text-[11px] text-sand-200/50 mt-0.5">
+                    Permite seleccionar a este cliente en ventas a crédito en el POS. Si se deshabilita más adelante, todas sus deudas y cuentas por cobrar históricas se conservarán intactas.
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0 ml-3">
+                  <input
+                    type="checkbox"
+                    disabled={ro}
+                    checked={edit.credit_enabled}
+                    onChange={(e) => setEdit({ ...edit, credit_enabled: e.target.checked })}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                </label>
+              </div>
+
+              {edit.credit_enabled && (
+                <div className="pt-2 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Field label="Límite de crédito opcional (RD$)">
+                    <input
+                      className="field !py-2 text-xs"
+                      type="number"
+                      disabled={ro}
+                      value={edit.credit_limit}
+                      onChange={(e) => setEdit({ ...edit, credit_limit: e.target.value })}
+                      placeholder="Sin límite"
+                    />
+                  </Field>
+                </div>
+              )}
+            </div>
+
             <label className="flex items-center gap-2 text-xs text-sand-200/80 cursor-pointer pt-1">
               <input
                 type="checkbox"

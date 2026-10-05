@@ -178,6 +178,8 @@ export interface Customer {
   notes: string | null
   customer_type?: 'final' | 'wholesale'
   wholesale_code?: string | null
+  credit_enabled?: boolean
+  credit_limit?: number | null
   active: boolean
   created_at: string
 }

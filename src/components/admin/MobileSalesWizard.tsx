@@ -40,6 +40,7 @@ export interface WizardCustomer {
   id: string
   name: string
   phone?: string | null
+  credit_enabled?: boolean
 }
 
 interface Props {
@@ -180,6 +181,12 @@ export function MobileSalesWizard({
     })
   }, [products, search, filterCat])
 
+  // Clientes con crédito habilitado
+  const creditCustomers = useMemo(
+    () => customers.filter((c) => Boolean(c.credit_enabled)),
+    [customers],
+  )
+
   // Ejecución final del cierre de venta
   async function handleCloseSale() {
     if (!storeId) {
@@ -188,8 +195,14 @@ export function MobileSalesWizard({
     if (selectedItems.length === 0) {
       return toast('Agrega al menos un producto a la venta', 'err')
     }
-    if (isCredit && !selectedCustomerId) {
-      return toast('Debes seleccionar el cliente deudor para registrar la venta a crédito', 'err')
+    if (isCredit) {
+      if (!selectedCustomerId) {
+        return toast('Debes seleccionar un cliente con crédito habilitado para vender a crédito', 'err')
+      }
+      const isEligible = creditCustomers.some((c) => c.id === selectedCustomerId)
+      if (!isEligible) {
+        return toast('El cliente seleccionado no tiene el crédito habilitado', 'err')
+      }
     }
 
     setBusy(true)
@@ -822,11 +835,11 @@ export function MobileSalesWizard({
                 </span>
               </div>
 
-              {/* 1. Cliente Deudor Obligatorio */}
+              {/* 1. Cliente Deudor Obligatorio con Crédito Habilitado */}
               <div className="p-3.5 rounded-2xl border border-amber-500/30 bg-amber-950/15 space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-[10px] uppercase font-bold text-amber-300 block">
-                    Cliente Deudor (Obligatorio) *
+                    Cliente con Crédito Habilitado *
                   </label>
                   <span className="text-[9px] font-mono text-amber-400 font-bold uppercase">
                     Requerido
@@ -839,20 +852,26 @@ export function MobileSalesWizard({
                     className="w-full rounded-xl border border-amber-500/40 bg-black/70 py-2.5 px-3 text-xs font-bold text-amber-100 outline-none focus:border-amber-400 cursor-pointer"
                   >
                     <option value="" className="bg-[#07130b] text-sand-200">
-                      Selecciona el cliente a quien se le cobrará…
+                      {creditCustomers.length === 0
+                        ? '⚠️ No hay clientes con crédito habilitado'
+                        : 'Selecciona cliente autorizado…'}
                     </option>
-                    {customers.map((c) => (
+                    {creditCustomers.map((c) => (
                       <option key={c.id} value={c.id} className="bg-[#07130b] text-white">
                         {c.name} {c.phone ? `(${c.phone})` : ''}
                       </option>
                     ))}
                   </select>
                 </div>
-                {!selectedCustomerId && (
-                  <p className="text-[10px] text-amber-300/80">
-                    ⚠️ Debes asignar un cliente registrado para crear el crédito.
+                {creditCustomers.length === 0 ? (
+                  <p className="text-[11px] text-rose-300 font-semibold bg-rose-950/40 border border-rose-500/30 p-2.5 rounded-xl">
+                    ⚠️ Ningún cliente tiene crédito autorizado actualmente. Ve a <strong>Clientes &amp; CRM</strong> y activa &quot;Habilitar crédito&quot; en la ficha del cliente.
                   </p>
-                )}
+                ) : !selectedCustomerId ? (
+                  <p className="text-[10px] text-amber-300/80">
+                    ⚠️ Debes asignar un cliente con crédito habilitado para crear la deuda.
+                  </p>
+                ) : null}
               </div>
 
               {/* 2. Plazos de Crédito */}

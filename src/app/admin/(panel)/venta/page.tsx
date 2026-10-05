@@ -176,12 +176,23 @@ export default function VentaPage() {
   }, [storeId, companyId])
 
   const customers = useLoad(
-    () => {
-      let custQ = supabase.from('customers').select('id,name,phone').eq('active', true).order('name')
+    async () => {
+      let custQ = supabase.from('customers').select('id,name,phone,notes,credit_enabled').eq('active', true).order('name')
       if (companyId) custQ = custQ.eq('company_id', companyId)
-      return rows<{ id: string; name: string; phone?: string | null }>(custQ)
+      try {
+        return await rows<{ id: string; name: string; phone?: string | null; notes?: string | null; credit_enabled?: boolean }>(custQ)
+      } catch {
+        let fallbackQ = supabase.from('customers').select('id,name,phone,notes').eq('active', true).order('name')
+        if (companyId) fallbackQ = fallbackQ.eq('company_id', companyId)
+        return await rows<{ id: string; name: string; phone?: string | null; notes?: string | null; credit_enabled?: boolean }>(fallbackQ)
+      }
     },
     [companyId],
+  )
+
+  const creditEligibleCustomers = useMemo(
+    () => (customers.data ?? []).filter((c) => Boolean(c.credit_enabled || c.notes?.includes('[CREDITO:HABILITADO]'))),
+    [customers.data],
   )
 
   const byId = useMemo(() => new Map((items.data ?? []).map((i) => [i.id, i])), [items.data])
@@ -253,6 +264,11 @@ export default function VentaPage() {
   async function charge() {
     if (!storeId) return toast('Selecciona un punto de venta', 'err')
     if (cartLines.length === 0) return
+    if (pay === 'credito') {
+      if (!customerId) return toast('Debes seleccionar un cliente con crédito habilitado para vender a crédito', 'err')
+      const isEligible = creditEligibleCustomers.some((c) => c.id === customerId)
+      if (!isEligible) return toast('El cliente seleccionado no tiene crédito autorizado', 'err')
+    }
     setBusy(true)
     const { data, error } = await supabase.rpc('create_pos_order', {
       p_store: storeId,
@@ -643,6 +659,7 @@ export default function VentaPage() {
             id: c.id,
             name: c.name,
             phone: c.phone,
+            credit_enabled: Boolean(c.credit_enabled || c.notes?.includes('[CREDITO:HABILITADO]')),
           }))}
           storeId={storeId}
           companyId={companyId}
@@ -965,18 +982,43 @@ export default function VentaPage() {
                   autoComplete="off"
                 />
               </Field>
-              <Field label="Cliente (opcional)">
-                <select className="field" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
-                  <option value="">Cliente general</option>
-                  {(customers.data ?? []).map((c) => (
+              <Field label={pay === 'credito' ? 'Cliente con Crédito Habilitado *' : 'Cliente (opcional)'}>
+                <select
+                  className={`field ${pay === 'credito' ? '!border-amber-500/50 !bg-amber-950/20 font-medium' : ''}`}
+                  value={customerId}
+                  onChange={(e) => setCustomerId(e.target.value)}
+                >
+                  <option value="">
+                    {pay === 'credito'
+                      ? creditEligibleCustomers.length === 0
+                        ? '⚠️ No hay clientes con crédito habilitado'
+                        : 'Selecciona cliente autorizado…'
+                      : 'Cliente general'}
+                  </option>
+                  {(pay === 'credito' ? creditEligibleCustomers : (customers.data ?? [])).map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name}
+                      {c.name} {pay === 'credito' && c.phone ? `(${c.phone})` : ''}
                     </option>
                   ))}
                 </select>
+                {pay === 'credito' && creditEligibleCustomers.length === 0 && (
+                  <p className="mt-1.5 text-[11px] text-rose-300 font-semibold bg-rose-950/40 border border-rose-500/30 p-2 rounded-xl">
+                    ⚠️ Ningún cliente tiene crédito autorizado. Actívalo en <strong>Clientes &amp; CRM</strong>.
+                  </p>
+                )}
               </Field>
               <Field label="Forma de pago">
-                <select className="field" value={pay} onChange={(e) => setPay(e.target.value)}>
+                <select
+                  className="field"
+                  value={pay}
+                  onChange={(e) => {
+                    const newPay = e.target.value
+                    setPay(newPay)
+                    if (newPay === 'credito' && !creditEligibleCustomers.some((c) => c.id === customerId)) {
+                      setCustomerId('')
+                    }
+                  }}
+                >
                   <option value="efectivo">Efectivo</option>
                   <option value="transferencia">Transferencia</option>
                   <option value="tarjeta">Tarjeta</option>
