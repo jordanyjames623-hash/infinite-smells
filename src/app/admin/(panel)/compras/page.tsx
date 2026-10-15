@@ -500,9 +500,9 @@ export default function ComprasPage() {
         return
       }
 
+      let auditOk = false
       try {
-        await registrarAuditoria({
-          companyId,
+        const auditRes = await registrarAuditoria({
           modulo: 'proveedores',
           accion: 'DELETE',
           registro_id: id,
@@ -513,11 +513,12 @@ export default function ComprasPage() {
             rnc: targetSupplier.rnc,
           },
         })
+        auditOk = Boolean(auditRes?.success)
       } catch (auditErr: any) {
         console.error('AUDIT FAILED:', auditErr)
       }
 
-      toast('Proveedor eliminado correctamente')
+      toast(auditOk ? 'Proveedor eliminado (registrado en auditoría)' : 'Proveedor eliminado correctamente')
       setSupplierToDelete(null)
       await data.reload()
     } catch (e: any) {

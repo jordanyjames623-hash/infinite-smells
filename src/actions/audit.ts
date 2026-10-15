@@ -18,10 +18,11 @@ const isValidUuid = (val: any): boolean =>
 
 /**
  * Registra un evento de trazabilidad inmutable en la tabla audit_logs de Supabase.
- * Cumple con el esquema canónico real de la base de datos y resolución estricta de company_id.
+ * Esquema canónico real de producción: (action, module, entity_id, user_id, old_values, new_values, created_at)
+ * Nota: La tabla audit_logs en producción NO posee columna company_id.
  */
 export async function registrarAuditoria(params: RegistrarAuditoriaParams): Promise<{ success: boolean; error?: string }> {
-  // 3. Que los errores se vean: advertir de inmediato si falta la clave de servicio
+  // Advertir si falta la clave de servicio en el entorno de servidor
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
     console.error('[AUDITORIA] FALTA SUPABASE_SERVICE_ROLE_KEY en el entorno')
   }
@@ -31,87 +32,14 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams): Prom
     const admin = getAdminClient()
 
     let userId: string | null = null
-    let userFromAuth: any = null
 
     try {
       const { data: { user } } = await userClient.auth.getUser()
       if (user && isValidUuid(user.id)) {
         userId = user.id
-        userFromAuth = user
       }
     } catch {
       // Sin sesión activa
-    }
-
-    // 1. Company ID real, nunca fallback inventado
-    let effectiveCompanyId: string | null = null
-
-    // Si viene en params y es UUID válido, verificar que exista en public.companies
-    if (params.companyId && isValidUuid(params.companyId)) {
-      const { data: comp } = await admin
-        .from('companies')
-        .select('id')
-        .eq('id', params.companyId.trim())
-        .maybeSingle()
-      if (comp?.id) {
-        effectiveCompanyId = comp.id
-      }
-    }
-
-    // Si no se resolvió con params, buscar la empresa real del usuario autenticado
-    if (!effectiveCompanyId && userId) {
-      // Buscar en profiles por default_company_id
-      const { data: prof } = await admin
-        .from('profiles')
-        .select('default_company_id')
-        .eq('id', userId)
-        .maybeSingle()
-      if (prof?.default_company_id && isValidUuid(prof.default_company_id)) {
-        const { data: c } = await admin
-          .from('companies')
-          .select('id')
-          .eq('id', prof.default_company_id)
-          .maybeSingle()
-        if (c?.id) effectiveCompanyId = c.id
-      }
-
-      // Si no, buscar en user_company_access
-      if (!effectiveCompanyId) {
-        const { data: access } = await admin
-          .from('user_company_access')
-          .select('company_id')
-          .eq('user_id', userId)
-          .eq('active', true)
-          .limit(1)
-          .maybeSingle()
-        if (access?.company_id && isValidUuid(access.company_id)) {
-          const { data: c } = await admin
-            .from('companies')
-            .select('id')
-            .eq('id', access.company_id)
-            .maybeSingle()
-          if (c?.id) effectiveCompanyId = c.id
-        }
-      }
-    }
-
-    // Si aún no hay empresa, buscar la primera empresa activa real en public.companies
-    if (!effectiveCompanyId) {
-      const { data: firstComp } = await admin
-        .from('companies')
-        .select('id')
-        .limit(1)
-        .maybeSingle()
-      if (firstComp?.id && isValidUuid(firstComp.id)) {
-        effectiveCompanyId = firstComp.id
-      }
-    }
-
-    // Si después de todas las comprobaciones no se resolvió una empresa real existente, fallar explícitamente
-    if (!effectiveCompanyId) {
-      const err = 'company_id no resuelto: no existe una empresa válida registrada en public.companies'
-      console.error('[AUDITORIA SERVER]', err)
-      return { success: false, error: err }
     }
 
     // Normalizar acción y módulo
@@ -138,12 +66,10 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams): Prom
     const finalOld = isDelete ? (safeDetail || safeOld) : safeOld
     const finalNew = safeDetail
 
-    // 2. Un solo payload canónico basado exactamente en las columnas reales de audit_logs:
-    // (company_id, user_id, store_id, action, module, entity_id, ip_address, old_values, new_values, created_at)
+    // Payload canónico estricto usando ÚNICAMENTE las columnas reales de audit_logs:
+    // (action, module, entity_id, user_id, old_values, new_values)
     const canonicalPayload = {
-      company_id: effectiveCompanyId,
       user_id: userId,
-      store_id: params.store_id || null,
       action: finalAction,
       module: moduleNormalized,
       entity_id: params.registro_id ? String(params.registro_id) : null,
@@ -164,7 +90,7 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams): Prom
       const p = payloads[i]
       const res = await (admin.from('audit_logs') as any).insert(p)
       if (!res.error) {
-        console.log('[AUDITORIA SERVER] Evento registrado exitosamente: action=' + p.action + ', module=' + p.module)
+        console.log(`[AUDITORIA SERVER] Evento registrado exitosamente: action=${p.action}, module=${p.module}`)
         return { success: true }
       }
       lastError = res.error
@@ -175,7 +101,7 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams): Prom
       const p = payloads[i]
       const res = await (userClient.from('audit_logs') as any).insert(p)
       if (!res.error) {
-        console.log('[AUDITORIA SERVER] Evento registrado exitosamente: action=' + p.action + ', module=' + p.module)
+        console.log(`[AUDITORIA SERVER] Evento registrado exitosamente: action=${p.action}, module=${p.module}`)
         return { success: true }
       }
       lastError = res.error

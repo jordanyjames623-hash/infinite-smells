@@ -429,9 +429,9 @@ export default function ProductosPage() {
         setConfirmDelete(false)
         return
       }
+      let auditOk = false
       try {
-        await registrarAuditoria({
-          companyId,
+        const auditRes = await registrarAuditoria({
           modulo: 'productos',
           accion: 'DELETE',
           registro_id: targetProduct.id,
@@ -443,10 +443,11 @@ export default function ProductosPage() {
             marca: targetProduct.brand,
           },
         })
+        auditOk = Boolean(auditRes?.success)
       } catch (auditErr: any) {
         console.error('AUDIT FAILED:', auditErr)
       }
-      toast('Producto eliminado')
+      toast(auditOk ? 'Producto eliminado (registrado en auditoría)' : 'Producto eliminado correctamente')
       setConfirmDelete(false)
       setEdit(null)
       data.reload()

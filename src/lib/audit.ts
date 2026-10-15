@@ -34,13 +34,12 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams): Prom
       const {
         data: { user },
       } = await supabase.auth.getUser()
-      const effectiveCompanyId = params.companyId || 'c0000000-0000-0000-0000-000000000001'
 
-      const actRaw = String(params.accion || 'CREATE').toUpperCase()
+      const actRaw = String(params.accion || 'CREATE').toUpperCase().trim()
       const isDelete = actRaw.includes('DELETE') || actRaw.includes('ELIMIN')
       const isUpdate = actRaw.includes('UPDATE') || actRaw.includes('EDIT') || actRaw.includes('ACTUALIZ')
       const finalAction = isDelete ? 'DELETE' : isUpdate ? 'UPDATE' : 'CREATE'
-      const moduleNormalized = String(params.modulo || 'general').toLowerCase()
+      const moduleNormalized = String(params.modulo || 'general').toLowerCase().trim()
 
       let safeDetail: any = null
       try {
@@ -59,8 +58,8 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams): Prom
       const finalOld = isDelete ? (safeDetail || safeOld) : safeOld
       const finalNew = safeDetail
 
+      // Payload canónico estricto (SIN company_id)
       const canonicalPayload = {
-        company_id: effectiveCompanyId,
         user_id: user?.id || null,
         action: finalAction,
         module: moduleNormalized,
