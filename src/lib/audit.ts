@@ -59,54 +59,19 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams): Prom
       const finalOld = isDelete ? (safeDetail || safeOld) : safeOld
       const finalNew = safeDetail
 
+      const canonicalPayload = {
+        company_id: effectiveCompanyId,
+        user_id: user?.id || null,
+        action: finalAction,
+        module: moduleNormalized,
+        entity_id: params.registro_id ? String(params.registro_id) : null,
+        old_values: finalOld,
+        new_values: finalNew,
+      }
+
       const payloads = [
-        // 1. Esquema estándar en inglés
-        {
-          company_id: effectiveCompanyId,
-          user_id: user?.id || null,
-          action: finalAction,
-          module: moduleNormalized,
-          entity_id: params.registro_id ? String(params.registro_id) : null,
-          new_values: finalNew,
-          old_values: finalOld,
-        },
-        // 2. Fallback de action = INSERT si CREATE tiene check constraint
-        ...(finalAction === 'CREATE' ? [
-          {
-            company_id: effectiveCompanyId,
-            user_id: user?.id || null,
-            action: 'INSERT',
-            module: moduleNormalized,
-            entity_id: params.registro_id ? String(params.registro_id) : null,
-            new_values: finalNew,
-            old_values: finalOld,
-          }
-        ] : []),
-        // 3. Esquema bilingüe
-        {
-          company_id: effectiveCompanyId,
-          user_id: user?.id || null,
-          usuario_id: user?.id || null,
-          usuario_email: user?.email || null,
-          action: finalAction,
-          accion: finalAction,
-          module: moduleNormalized,
-          modulo: moduleNormalized,
-          entity_id: params.registro_id ? String(params.registro_id) : null,
-          registro_id: params.registro_id ? String(params.registro_id) : null,
-          new_values: finalNew,
-          detalle: finalNew,
-          old_values: finalOld,
-        },
-        // 4. Fallback sin user_id
-        {
-          company_id: effectiveCompanyId,
-          action: finalAction,
-          module: moduleNormalized,
-          entity_id: params.registro_id ? String(params.registro_id) : null,
-          new_values: finalNew,
-          old_values: finalOld,
-        },
+        canonicalPayload,
+        ...(finalAction === 'CREATE' ? [{ ...canonicalPayload, action: 'INSERT' }] : []),
       ]
 
       for (const p of payloads) {

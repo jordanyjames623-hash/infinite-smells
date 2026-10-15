@@ -5,6 +5,7 @@ import { getAdminClient } from '@/lib/supabase/admin'
 
 export interface RegistrarAuditoriaParams {
   companyId?: string | null
+  store_id?: string | null
   accion: 'CREATE' | 'UPDATE' | 'DELETE' | string
   modulo: string
   registro_id?: string | null
@@ -12,45 +13,113 @@ export interface RegistrarAuditoriaParams {
   old_values?: Record<string, unknown> | null
 }
 
-const isValidUuid = (val: any) =>
-  typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val)
+const isValidUuid = (val: any): boolean =>
+  typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim())
 
 /**
  * Registra un evento de trazabilidad inmutable en la tabla audit_logs de Supabase.
- * Soporta de forma transparente los esquemas de columnas en inglés, bilingüe y diferentes check constraints.
+ * Cumple con el esquema canónico real de la base de datos y resolución estricta de company_id.
  */
-export async function registrarAuditoria(params: RegistrarAuditoriaParams) {
+export async function registrarAuditoria(params: RegistrarAuditoriaParams): Promise<{ success: boolean; error?: string }> {
+  // 3. Que los errores se vean: advertir de inmediato si falta la clave de servicio
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    console.error('[AUDITORIA] FALTA SUPABASE_SERVICE_ROLE_KEY en el entorno')
+  }
+
   try {
     const userClient = createSupabaseServer()
+    const admin = getAdminClient()
+
     let userId: string | null = null
-    let userEmail: string | null = null
+    let userFromAuth: any = null
 
     try {
-      const {
-        data: { user },
-      } = await userClient.auth.getUser()
+      const { data: { user } } = await userClient.auth.getUser()
       if (user && isValidUuid(user.id)) {
         userId = user.id
-        userEmail = user.email || null
+        userFromAuth = user
       }
     } catch {
       // Sin sesión activa
     }
 
-    const admin = getAdminClient()
-    let effectiveCompanyId = params.companyId
+    // 1. Company ID real, nunca fallback inventado
+    let effectiveCompanyId: string | null = null
 
-    if (!isValidUuid(effectiveCompanyId)) {
-      effectiveCompanyId = 'c0000000-0000-0000-0000-000000000001'
+    // Si viene en params y es UUID válido, verificar que exista en public.companies
+    if (params.companyId && isValidUuid(params.companyId)) {
+      const { data: comp } = await admin
+        .from('companies')
+        .select('id')
+        .eq('id', params.companyId.trim())
+        .maybeSingle()
+      if (comp?.id) {
+        effectiveCompanyId = comp.id
+      }
     }
 
-    // Normalizar acción
-    const actRaw = String(params.accion || 'CREATE').toUpperCase()
+    // Si no se resolvió con params, buscar la empresa real del usuario autenticado
+    if (!effectiveCompanyId && userId) {
+      // Buscar en profiles por default_company_id
+      const { data: prof } = await admin
+        .from('profiles')
+        .select('default_company_id')
+        .eq('id', userId)
+        .maybeSingle()
+      if (prof?.default_company_id && isValidUuid(prof.default_company_id)) {
+        const { data: c } = await admin
+          .from('companies')
+          .select('id')
+          .eq('id', prof.default_company_id)
+          .maybeSingle()
+        if (c?.id) effectiveCompanyId = c.id
+      }
+
+      // Si no, buscar en user_company_access
+      if (!effectiveCompanyId) {
+        const { data: access } = await admin
+          .from('user_company_access')
+          .select('company_id')
+          .eq('user_id', userId)
+          .eq('active', true)
+          .limit(1)
+          .maybeSingle()
+        if (access?.company_id && isValidUuid(access.company_id)) {
+          const { data: c } = await admin
+            .from('companies')
+            .select('id')
+            .eq('id', access.company_id)
+            .maybeSingle()
+          if (c?.id) effectiveCompanyId = c.id
+        }
+      }
+    }
+
+    // Si aún no hay empresa, buscar la primera empresa activa real en public.companies
+    if (!effectiveCompanyId) {
+      const { data: firstComp } = await admin
+        .from('companies')
+        .select('id')
+        .limit(1)
+        .maybeSingle()
+      if (firstComp?.id && isValidUuid(firstComp.id)) {
+        effectiveCompanyId = firstComp.id
+      }
+    }
+
+    // Si después de todas las comprobaciones no se resolvió una empresa real existente, fallar explícitamente
+    if (!effectiveCompanyId) {
+      const err = 'company_id no resuelto: no existe una empresa válida registrada en public.companies'
+      console.error('[AUDITORIA SERVER]', err)
+      return { success: false, error: err }
+    }
+
+    // Normalizar acción y módulo
+    const actRaw = String(params.accion || 'CREATE').toUpperCase().trim()
     const isDelete = actRaw.includes('DELETE') || actRaw.includes('ELIMIN')
     const isUpdate = actRaw.includes('UPDATE') || actRaw.includes('EDIT') || actRaw.includes('ACTUALIZ')
     const finalAction = isDelete ? 'DELETE' : isUpdate ? 'UPDATE' : 'CREATE'
-
-    const moduleNormalized = String(params.modulo || 'general').toLowerCase()
+    const moduleNormalized = String(params.modulo || 'general').toLowerCase().trim()
 
     let safeDetail: any = null
     try {
@@ -69,91 +138,55 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams) {
     const finalOld = isDelete ? (safeDetail || safeOld) : safeOld
     const finalNew = safeDetail
 
-    const payloadsToTry = [
-      // 1. Esquema estándar de Supabase (action, module, new_values, old_values)
-      {
-        company_id: effectiveCompanyId,
-        user_id: userId,
-        action: finalAction,
-        module: moduleNormalized,
-        entity_id: params.registro_id ? String(params.registro_id) : null,
-        new_values: finalNew,
-        old_values: finalOld,
-      },
-      // 2. Si action es CREATE, reintentar con INSERT por si existe CHECK (action IN ('INSERT', 'UPDATE', 'DELETE'))
-      ...(finalAction === 'CREATE' ? [
-        {
-          company_id: effectiveCompanyId,
-          user_id: userId,
-          action: 'INSERT',
-          module: moduleNormalized,
-          entity_id: params.registro_id ? String(params.registro_id) : null,
-          new_values: finalNew,
-          old_values: finalOld,
-        }
-      ] : []),
-      // 3. Esquema extendido bilingüe si la tabla tiene columnas accion, modulo, detalle
-      {
-        company_id: effectiveCompanyId,
-        user_id: userId,
-        usuario_id: userId,
-        usuario_email: userEmail,
-        action: finalAction,
-        accion: finalAction,
-        module: moduleNormalized,
-        modulo: moduleNormalized,
-        entity_id: params.registro_id ? String(params.registro_id) : null,
-        registro_id: params.registro_id ? String(params.registro_id) : null,
-        new_values: finalNew,
-        detalle: finalNew,
-        old_values: finalOld,
-      },
-      // 4. Fallback sin user_id (por si user_id no existe en auth.users)
-      {
-        company_id: effectiveCompanyId,
-        action: finalAction,
-        module: moduleNormalized,
-        entity_id: params.registro_id ? String(params.registro_id) : null,
-        new_values: finalNew,
-        old_values: finalOld,
-      },
-      // 5. Fallback sin user_id y con INSERT
-      ...(finalAction === 'CREATE' ? [
-        {
-          company_id: effectiveCompanyId,
-          action: 'INSERT',
-          module: moduleNormalized,
-          entity_id: params.registro_id ? String(params.registro_id) : null,
-          new_values: finalNew,
-          old_values: finalOld,
-        }
-      ] : []),
+    // 2. Un solo payload canónico basado exactamente en las columnas reales de audit_logs:
+    // (company_id, user_id, store_id, action, module, entity_id, ip_address, old_values, new_values, created_at)
+    const canonicalPayload = {
+      company_id: effectiveCompanyId,
+      user_id: userId,
+      store_id: params.store_id || null,
+      action: finalAction,
+      module: moduleNormalized,
+      entity_id: params.registro_id ? String(params.registro_id) : null,
+      old_values: finalOld,
+      new_values: finalNew,
+    }
+
+    // Reintento alternativo solo con action='INSERT' si la acción es CREATE y existe CHECK constraint en base de datos
+    const payloads = [
+      canonicalPayload,
+      ...(finalAction === 'CREATE' ? [{ ...canonicalPayload, action: 'INSERT' }] : []),
     ]
 
     let lastError: any = null
 
-    // Probar con admin client primero
-    for (const p of payloadsToTry) {
+    // Intento 1: Con cliente admin (service_role si está configurado, o anon)
+    for (let i = 0; i < payloads.length; i++) {
+      const p = payloads[i]
       const res = await (admin.from('audit_logs') as any).insert(p)
       if (!res.error) {
+        console.log('[AUDITORIA SERVER] Evento registrado exitosamente: action=' + p.action + ', module=' + p.module)
         return { success: true }
       }
       lastError = res.error
     }
 
-    // Probar con userClient
-    for (const p of payloadsToTry) {
+    // Intento 2: Con cliente de usuario autenticado (aprovechando políticas RLS de authenticated)
+    for (let i = 0; i < payloads.length; i++) {
+      const p = payloads[i]
       const res = await (userClient.from('audit_logs') as any).insert(p)
       if (!res.error) {
+        console.log('[AUDITORIA SERVER] Evento registrado exitosamente: action=' + p.action + ', module=' + p.module)
         return { success: true }
       }
       lastError = res.error
     }
 
-    console.error('[AUDITORIA SERVER] Error al insertar audit_logs:', lastError)
-    return { success: false, error: lastError?.message || 'Error al registrar auditoría' }
+    const errorMsg = lastError?.message || lastError?.error_description || JSON.stringify(lastError) || 'Error desconocido al insertar en audit_logs'
+    console.error('[AUDITORIA SERVER] Error al insertar audit_logs:', errorMsg)
+    return { success: false, error: errorMsg }
   } catch (err: any) {
-    console.error('[AUDITORIA SERVER] Excepción al registrar auditoría:', err?.message)
-    return { success: false, error: err?.message }
+    const errorMsg = err?.message || String(err)
+    console.error('[AUDITORIA SERVER] Excepción al registrar auditoría:', errorMsg)
+    return { success: false, error: errorMsg }
   }
 }
