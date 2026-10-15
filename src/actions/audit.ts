@@ -34,7 +34,7 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams) {
 
     const effectiveCompanyId = params.companyId || 'c0000000-0000-0000-0000-000000000001'
 
-    const payload: Record<string, any> = {
+    const fullPayload: Record<string, any> = {
       company_id: effectiveCompanyId,
       usuario_id: userId,
       usuario_email: userEmail,
@@ -49,28 +49,41 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams) {
       new_values: params.detalle || null,
     }
 
-    const admin = getAdminClient()
-    let { error } = await admin.from('audit_logs').insert(payload)
+    const basePayload: Record<string, any> = {
+      company_id: effectiveCompanyId,
+      user_id: userId,
+      action: params.accion,
+      module: params.modulo,
+      entity_id: params.registro_id ? String(params.registro_id) : null,
+      new_values: params.detalle || null,
+    }
 
-    if (error) {
-      // Si adminClient falla o faltan columnas nuevas en DB, limpiar campos extendidos
-      const fallbackPayload = {
-        company_id: effectiveCompanyId,
-        user_id: userId,
-        action: params.accion,
-        module: params.modulo,
-        entity_id: params.registro_id ? String(params.registro_id) : null,
-        new_values: params.detalle || null,
-      }
-      const retry = await admin.from('audit_logs').insert(fallbackPayload)
-      if (retry.error) {
-        await userClient.from('audit_logs').insert(fallbackPayload)
-      }
+    const admin = getAdminClient()
+
+    // 1. Probar con cliente de usuario autenticado (cookies)
+    let userInsert = await userClient.from('audit_logs').insert(fullPayload)
+    if (userInsert.error) {
+      userInsert = await userClient.from('audit_logs').insert(basePayload)
+    }
+
+    if (!userInsert.error) {
+      return { success: true }
+    }
+
+    // 2. Probar con cliente admin
+    let adminInsert = await admin.from('audit_logs').insert(fullPayload)
+    if (adminInsert.error) {
+      adminInsert = await admin.from('audit_logs').insert(basePayload)
+    }
+
+    if (adminInsert.error) {
+      console.error('[AUDITORIA SERVER] Error crítico al insertar audit_logs:', adminInsert.error, userInsert.error)
+      return { success: false, error: adminInsert.error.message }
     }
 
     return { success: true }
   } catch (err: any) {
-    console.warn('Aviso en registrarAuditoria:', err?.message)
+    console.error('[AUDITORIA SERVER] Excepción al registrar auditoría:', err?.message)
     return { success: false, error: err?.message }
   }
 }

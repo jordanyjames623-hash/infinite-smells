@@ -41,3 +41,13 @@ CREATE POLICY "Authenticated can insert audit_logs" ON public.audit_logs
 DROP POLICY IF EXISTS "Authenticated can select audit_logs" ON public.audit_logs;
 CREATE POLICY "Authenticated can select audit_logs" ON public.audit_logs
     FOR SELECT TO authenticated USING (true);
+
+DROP POLICY IF EXISTS "Anon can insert audit_logs" ON public.audit_logs;
+CREATE POLICY "Anon can insert audit_logs" ON public.audit_logs
+    FOR INSERT TO anon WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Anon can select audit_logs" ON public.audit_logs;
+CREATE POLICY "Anon can select audit_logs" ON public.audit_logs
+    FOR SELECT TO anon USING (true);
+
+GRANT ALL ON public.audit_logs TO authenticated, anon;

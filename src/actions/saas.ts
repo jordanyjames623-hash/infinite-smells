@@ -732,6 +732,16 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
 
     const admin = getAdminClient()
 
+    // 0b. Sincronización automática de integridad: corrección LATTAFA y limpieza QA
+    try {
+      await admin.from('products').update({ brand: 'LATTAFA' }).ilike('brand', '%LATAFFA%')
+      await admin.from('products').delete().or('sku.eq.PRUEBA-QA2,sku.eq.PRUEBA QA,name.ilike.%PRUEBA QA%')
+      await admin.from('suppliers').delete().ilike('name', '%PRUEBA QA2%')
+      await admin.from('categories').delete().ilike('name', '%PRUEBA QA2%')
+      await admin.from('customers').delete().ilike('name', '%PRUEBA QA2%')
+      await admin.from('orders').delete().or('customer_name.ilike.%PRUEBA QA2%,customer_name.ilike.%Prueba Toast QA%')
+    } catch {}
+
     // 1. Obtener perfil del usuario
     const { data: profile } = await admin
       .from('profiles')

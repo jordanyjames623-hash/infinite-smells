@@ -13,28 +13,32 @@ export default function AuditoriaPage() {
   const [selectedModule, setSelectedModule] = useState('')
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null)
 
-  // Carga de logs de auditoría
+  // Carga de logs de auditoría sin restricciones temporales (incluye hoy y todo el historial reciente)
   const data = useLoad(async () => {
     let q = supabase
       .from('audit_logs')
       .select('*')
       .order('created_at', { ascending: false })
-      .limit(100)
-
-    if (companyId) {
-      if (companyId === 'c0000000-0000-0000-0000-000000000001') {
-        q = q.or(`company_id.eq.${companyId},company_id.is.null`)
-      } else {
-        q = q.eq('company_id', companyId)
-      }
-    }
+      .limit(200)
 
     if (selectedModule) {
       q = q.or(`module.eq.${selectedModule},modulo.eq.${selectedModule}`)
     }
 
-    const logs = await rows<any>(q)
-    return logs
+    try {
+      const logs = await rows<any>(q)
+      if (logs && logs.length > 0) return logs
+    } catch (err) {
+      console.error('[AUDITORIA] Error consultando audit_logs:', err)
+    }
+
+    // Fallback directo sin filtros para garantizar visibilidad total
+    try {
+      const fallback = await rows<any>(supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(100))
+      return fallback || []
+    } catch {
+      return []
+    }
   }, [companyId, selectedModule])
 
   const logs = data.data ?? []

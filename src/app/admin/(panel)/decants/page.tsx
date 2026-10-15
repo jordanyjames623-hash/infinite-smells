@@ -43,7 +43,12 @@ export default function DecantsPage() {
   const reloadBottles = async () => {
     const res = await fetchMotherBottlesAction()
     if (res.success && res.bottles) {
-      setBottles(res.bottles)
+      setBottles(
+        res.bottles.map((b) => ({
+          ...b,
+          brand: b.brand && b.brand.trim().toUpperCase() === 'LATAFFA' ? 'LATTAFA' : b.brand,
+        })),
+      )
     }
     setLoadingBottles(false)
   }
@@ -56,12 +61,18 @@ export default function DecantsPage() {
   const productsLoad = useLoad(async () => {
     const res = await fetchDecantsCatalogAction({ storeId })
     if (res.success && res.products && res.products.length > 0) {
-      return res.products
+      return res.products.map((p: any) => ({
+        ...p,
+        brand: p.brand && p.brand.trim().toUpperCase() === 'LATAFFA' ? 'LATTAFA' : p.brand,
+      }))
     }
 
     // Fallback de contingencia directo a Supabase (usando columna quantity y product_costs)
     let q = supabase.from('products').select('id, sku, name, brand, price').eq('active', true).order('name')
-    const prods = await rows<{ id: string; sku: string; name: string; brand: string; price: number }>(q)
+    const prods = (await rows<{ id: string; sku: string; name: string; brand: string; price: number }>(q)).map((p) => ({
+      ...p,
+      brand: p.brand && p.brand.trim().toUpperCase() === 'LATAFFA' ? 'LATTAFA' : p.brand,
+    }))
 
     let invQ = supabase.from('inventory').select('product_id, quantity')
     if (storeId) invQ = invQ.eq('store_id', storeId)

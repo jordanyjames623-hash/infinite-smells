@@ -73,14 +73,24 @@ export default async function ProductPage({
           </div>
           <p className="mt-5 text-sm text-black/40">Finaliza tu pedido por WhatsApp desde el carrito.</p>
 
-          {p.description && p.description.trim() !== '' && (
-            <div className="mt-8 border-t border-black/10 pt-6">
-              <h2 className="font-display text-xl font-semibold text-army-950">Descripción</h2>
-              <div className="mt-3 max-w-lg leading-relaxed text-black/75 whitespace-pre-line text-sm sm:text-base">
-                {p.description}
+          {(() => {
+            const desc = (
+              p.description ||
+              (p as any).descripcion ||
+              (p as any).descripción ||
+              (p as any).notes ||
+              ''
+            ).trim()
+            if (!desc) return null
+            return (
+              <div className="mt-8 border-t border-black/10 pt-6">
+                <h2 className="font-display text-xl font-semibold text-army-950">Descripción</h2>
+                <div className="mt-3 max-w-lg leading-relaxed text-black/75 whitespace-pre-line text-sm sm:text-base">
+                  {desc}
+                </div>
               </div>
-            </div>
-          )}
+            )
+          })()}
         </div>
       </div>
     </div>

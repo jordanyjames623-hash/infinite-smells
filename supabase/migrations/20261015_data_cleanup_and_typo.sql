@@ -1,17 +1,19 @@
 -- Migration: 20261015_data_cleanup_and_typo.sql
 -- Infinite Smells QA Data Cleanup & Typo Fix
 
--- 1. Eliminar cotización #3 del cliente "PRUEBA QA2" (y sus items asociados)
+-- 1. Eliminar cotizaciones #3 y #4 ("PRUEBA QA2" y "Prueba Toast QA") con sus items asociados
 DELETE FROM order_items
 WHERE order_id IN (
   SELECT id FROM orders
-  WHERE (order_number = 3 OR customer_name ILIKE '%PRUEBA QA2%')
-    AND (notes ILIKE '%[COTIZACION%' OR customer_name ILIKE '%PRUEBA QA2%')
+  WHERE order_number IN (3, 4)
+     OR customer_name ILIKE '%PRUEBA QA2%'
+     OR customer_name ILIKE '%Prueba Toast QA%'
 );
 
 DELETE FROM orders
-WHERE (order_number = 3 OR customer_name ILIKE '%PRUEBA QA2%')
-  AND (notes ILIKE '%[COTIZACION%' OR customer_name ILIKE '%PRUEBA QA2%');
+WHERE order_number IN (3, 4)
+   OR customer_name ILIKE '%PRUEBA QA2%'
+   OR customer_name ILIKE '%Prueba Toast QA%';
 
 -- 2. Eliminar productos "PRUEBA QA2" (SKU PRUEBA-QA2) y "PRUEBA QA" (y dependencias de inventario/costos)
 DELETE FROM inventory
@@ -34,6 +36,11 @@ DELETE FROM suppliers
 WHERE name ILIKE '%PRUEBA QA2%' OR contact_name ILIKE '%PRUEBA QA2%';
 
 -- 4. Eliminar cliente "PRUEBA QA2"
+DELETE FROM customer_codes
+WHERE customer_id IN (
+  SELECT id FROM customers WHERE name ILIKE '%PRUEBA QA2%' OR email ILIKE '%PRUEBA QA2%'
+);
+
 DELETE FROM customers
 WHERE name ILIKE '%PRUEBA QA2%' OR email ILIKE '%PRUEBA QA2%';
 
@@ -41,8 +48,7 @@ WHERE name ILIKE '%PRUEBA QA2%' OR email ILIKE '%PRUEBA QA2%';
 DELETE FROM categories
 WHERE name ILIKE '%PRUEBA QA2%' OR slug ILIKE '%prueba-qa2%';
 
--- 6. Corregir typo en producto "Al fursan blanco": marca LATAFFA -> LATTAFA
+-- 6. Corregir typo en todos los productos: marca LATAFFA -> LATTAFA
 UPDATE products
 SET brand = 'LATTAFA'
-WHERE (name ILIKE '%Al fursan blanco%' OR name ILIKE '%Al Fursan%')
-  AND (brand ILIKE '%LATAFFA%' OR brand = 'LATAFFA');
+WHERE brand ILIKE '%LATAFFA%' OR brand = 'LATAFFA';

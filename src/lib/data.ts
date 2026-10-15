@@ -249,8 +249,15 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
 
     const wPrice = wholesaleMap[p.id] ? Number(wholesaleMap[p.id]) : p.wholesale_price ? Number(p.wholesale_price) : null
 
+    const rawBrand = p.brand ? p.brand.trim() : null
+    const normalizedBrand =
+      rawBrand && (rawBrand.toUpperCase() === 'LATAFFA' || rawBrand.toUpperCase() === 'LATTAFA')
+        ? 'LATTAFA'
+        : rawBrand
+
     return {
       ...p,
+      brand: normalizedBrand,
       price: Number(p.price),
       wholesale_price: wPrice && wPrice > 0 ? wPrice : null,
       original_price: p.original_price ? Number(p.original_price) : null,
@@ -284,12 +291,30 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
   const { data } = await query.maybeSingle()
   if (!data) return null
 
-  // Asegurar descripción completa desde la tabla de productos si la vista no la proyecta
-  if (data && (!data.description || String(data.description).trim() === '')) {
-    const { data: prodData } = await db.from('products').select('description').eq('id', data.id).maybeSingle()
-    if (prodData?.description) {
-      data.description = prodData.description
+  // Asegurar descripción completa y marca normalizada desde la tabla de productos
+  try {
+    const { data: prodData } = await db.from('products').select('*').eq('id', data.id).maybeSingle()
+    const foundDesc =
+      prodData?.description ||
+      prodData?.descripcion ||
+      prodData?.descripción ||
+      prodData?.notes ||
+      data.description ||
+      (data as any).descripcion ||
+      (data as any).descripción ||
+      (data as any).notes
+
+    if (foundDesc) {
+      data.description = String(foundDesc).trim()
+      ;(data as any).descripcion = data.description
     }
+
+    const currentBrand = prodData?.brand || data.brand
+    if (currentBrand && (currentBrand.trim().toUpperCase() === 'LATAFFA' || currentBrand.trim().toUpperCase() === 'LATTAFA')) {
+      data.brand = 'LATTAFA'
+    }
+  } catch (err) {
+    console.error('Error sincronizando detalles de producto:', err)
   }
 
   // Sincronizar inventario real

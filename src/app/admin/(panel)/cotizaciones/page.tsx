@@ -28,6 +28,7 @@ import { fmtDate, money, waLink } from '@/lib/format'
 import { printReceipt } from '@/lib/receipt'
 import { buildQuotationMessage } from '@/lib/whatsapp'
 import { createQuotationOrder, type QuotationItemInput } from '@/actions/sales'
+import { registrarAuditoria } from '@/lib/audit'
 
 interface ProductCatalogItem {
   id: string
@@ -94,6 +95,23 @@ export default function CotizacionesPage() {
     total: number
     notes?: string
   } | null>(null)
+
+  // Cotización recién creada (para notificación y botón de ver ticket sin bloquear pantalla)
+  const [lastGeneratedQuote, setLastGeneratedQuote] = useState<{
+    orderNumber: number | string
+    date: string
+    time: string
+    customerName: string
+    customerPhone?: string
+    items: { name: string; sku?: string; qty: number; price: number; total: number }[]
+    subtotal: number
+    discount: number
+    total: number
+    notes?: string
+  } | null>(null)
+
+  // Cotización seleccionada para confirmar eliminación
+  const [quotationToDelete, setQuotationToDelete] = useState<SavedQuotationOrder | null>(null)
 
   const [copied, setCopied] = useState(false)
 
@@ -286,13 +304,22 @@ export default function CotizacionesPage() {
         return toast(res.error || 'Error al generar la cotización', 'err')
       }
 
+      // Registrar evento de auditoría
+      await registrarAuditoria({
+        companyId,
+        modulo: 'cotizaciones',
+        accion: 'crear cotización',
+        registro_id: String(res.quotation.order_number),
+        detalle: { customer_name: finalClientName, total },
+      })
+
       toast(`¡Cotización #${res.quotation.order_number} generada con éxito!`)
 
       const now = new Date()
       const dStr = now.toLocaleDateString('es-DO', { day: '2-digit', month: '2-digit', year: 'numeric' })
       const tStr = now.toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' })
 
-      setActiveQuotation({
+      const newQuoteData = {
         orderNumber: res.quotation.order_number,
         date: dStr,
         time: tStr,
@@ -309,13 +336,47 @@ export default function CotizacionesPage() {
         discount: discountNum,
         total,
         notes: notes.trim() || undefined,
-      })
+      }
+
+      // Guardar cotización reciente para acceso rápido pero SIN abrir el modal automáticamente
+      setLastGeneratedQuote(newQuoteData)
+      setActiveQuotation(null)
 
       clearQuote()
       quotationOrders.reload()
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e)
       toast(msg, 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Eliminar cotización física de la base de datos
+  async function handleConfirmDeleteQuotation() {
+    if (!quotationToDelete) return
+    setBusy(true)
+    try {
+      await supabase.from('order_items').delete().eq('order_id', quotationToDelete.id)
+      const { error } = await supabase.from('orders').delete().eq('id', quotationToDelete.id)
+      if (error) {
+        toast(error.message || 'Error al eliminar cotización', 'err')
+        setQuotationToDelete(null)
+        return
+      }
+      await registrarAuditoria({
+        companyId,
+        modulo: 'cotizaciones',
+        accion: 'eliminar cotización',
+        registro_id: String(quotationToDelete.order_number),
+        detalle: { order_number: quotationToDelete.order_number, customer_name: quotationToDelete.customer_name },
+      })
+      toast('Cotización eliminada con éxito')
+      setQuotationToDelete(null)
+      quotationOrders.reload()
+    } catch (e: any) {
+      toast(e?.message || 'Error al eliminar cotización', 'err')
+      setQuotationToDelete(null)
     } finally {
       setBusy(false)
     }
@@ -678,6 +739,27 @@ export default function CotizacionesPage() {
               </div>
             </div>
 
+            {/* Banner de acceso rápido a la última cotización sin bloquear pantalla */}
+            {lastGeneratedQuote && (
+              <div className="rounded-2xl border border-amber-500/40 bg-amber-950/40 p-3.5 flex items-center justify-between text-xs animate-fade-in shadow-sm">
+                <div>
+                  <span className="font-bold text-amber-300 flex items-center gap-1.5">
+                    <Check size={14} className="text-emerald-400" /> Cotización #{lastGeneratedQuote.orderNumber} lista
+                  </span>
+                  <p className="text-[11px] text-sand-200/70 mt-0.5 font-medium">
+                    {lastGeneratedQuote.customerName} · {money(lastGeneratedQuote.total)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveQuotation(lastGeneratedQuote)}
+                  className="rounded-xl bg-amber-500 hover:bg-amber-400 text-black px-3.5 py-1.5 font-bold text-xs shadow transition active:scale-95 cursor-pointer"
+                >
+                  Ver ticket
+                </button>
+              </div>
+            )}
+
             {/* Botón Principal: Generar Cotización */}
             <button
               type="button"
@@ -744,7 +826,7 @@ export default function CotizacionesPage() {
                       {money(o.total)}
                     </td>
                     <td className={`${td} text-center`}>
-                      <div className="flex justify-center">
+                      <div className="flex justify-center items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => openHistoricalQuote(o)}
@@ -752,6 +834,15 @@ export default function CotizacionesPage() {
                         >
                           <Printer size={13} className="text-amber-400" />
                           <span>Ver Factura</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setQuotationToDelete(o)}
+                          className="inline-flex items-center gap-1 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 px-2.5 py-1.5 text-xs font-semibold text-rose-300 transition active:scale-95 cursor-pointer shadow-sm"
+                          title="Eliminar cotización"
+                        >
+                          <Trash2 size={13} />
+                          <span>Eliminar</span>
                         </button>
                       </div>
                     </td>
@@ -770,10 +861,16 @@ export default function CotizacionesPage() {
         </div>
       )}
 
-      {/* MODAL: FACTURA / TICKET DE COTIZACIÓN */}
+      {/* MODAL: FACTURA / TICKET DE COTIZACIÓN (Backdrop click-outside habilitado) */}
       {activeQuotation && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md animate-fade-in">
-          <div className="w-full max-w-md rounded-[32px] border border-white/15 bg-[#07130b] p-6 shadow-2xl space-y-5 animate-sheet-in">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md animate-fade-in"
+          onClick={() => setActiveQuotation(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-[32px] border border-white/15 bg-[#07130b] p-6 shadow-2xl space-y-5 animate-sheet-in"
+            onClick={(e) => e.stopPropagation()}
+          >
             {/* Cabecera del Modal */}
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2 text-amber-300">
@@ -982,6 +1079,38 @@ export default function CotizacionesPage() {
             </button>
           </div>
         </div>
+      )}
+
+      {/* MODAL DE CONFIRMACIÓN DE ELIMINACIÓN DE COTIZACIÓN */}
+      {quotationToDelete && (
+        <Modal
+          title="Confirmar eliminación"
+          onClose={() => !busy && setQuotationToDelete(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => setQuotationToDelete(null)}
+                disabled={busy}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn-danger btn-sm font-bold shadow-lift cursor-pointer"
+                disabled={busy}
+                onClick={handleConfirmDeleteQuotation}
+              >
+                {busy ? 'Eliminando…' : 'Eliminar'}
+              </button>
+            </>
+          }
+        >
+          <p className="text-sm text-sand-200">
+            ¿Seguro que quieres eliminar este registro? Esta acción no se puede deshacer.
+          </p>
+        </Modal>
       )}
     </>
   )

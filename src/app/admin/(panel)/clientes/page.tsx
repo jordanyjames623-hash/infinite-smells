@@ -59,6 +59,7 @@ export default function ClientesPage() {
   const [q, setQ] = useState('')
   const [edit, setEdit] = useState<Editing | null>(null)
   const [busy, setBusy] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
 
   const data = useLoad(async () => {
     let q = supabase.from('customers').select('*, customer_codes(*)').order('name')
@@ -283,6 +284,36 @@ export default function ClientesPage() {
     }
   }
 
+  async function handleConfirmDelete() {
+    if (!edit?.id) return
+    setBusy(true)
+    try {
+      await supabase.from('customer_codes').delete().eq('customer_id', edit.id)
+      const { error } = await supabase.from('customers').delete().eq('id', edit.id)
+      if (error) {
+        toast(error.message || 'Error al eliminar cliente', 'err')
+        setConfirmDelete(false)
+        return
+      }
+      await registrarAuditoria({
+        companyId,
+        modulo: 'clientes',
+        accion: 'eliminar cliente',
+        registro_id: edit.id,
+        detalle: { name: edit.name, phone: edit.phone },
+      })
+      toast('Cliente eliminado')
+      setConfirmDelete(false)
+      setEdit(null)
+      data.reload()
+    } catch (e: any) {
+      toast(errMsg(e), 'err')
+      setConfirmDelete(false)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const ro = !isManager
 
   return (
@@ -399,24 +430,39 @@ export default function ClientesPage() {
           onClose={() => setEdit(null)}
           wide
           footer={
-            <div className="flex items-center justify-center gap-3 w-full">
-              <button
-                type="button"
-                className="rounded-full border border-white/10 px-4 py-2 text-xs font-semibold text-sand-200 hover:bg-white/10"
-                onClick={() => setEdit(null)}
-              >
-                {ro ? 'Cerrar' : 'Cancelar'}
-              </button>
-              {!ro && (
+            <div className="flex items-center justify-between w-full">
+              {edit.id && !ro ? (
                 <button
                   type="button"
-                  className="rounded-full bg-army-700 px-5 py-2 text-xs font-semibold text-sand-50 shadow-md hover:bg-army-600"
+                  className="btn-danger btn-sm font-bold shadow-lift cursor-pointer"
+                  onClick={() => setConfirmDelete(true)}
                   disabled={busy}
-                  onClick={save}
                 >
-                  {busy ? 'Guardando…' : 'Guardar Cliente'}
+                  Eliminar cliente
                 </button>
+              ) : (
+                <div />
               )}
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  className="rounded-full border border-white/10 px-4 py-2 text-xs font-semibold text-sand-200 hover:bg-white/10"
+                  onClick={() => setEdit(null)}
+                  disabled={busy}
+                >
+                  {ro ? 'Cerrar' : 'Cancelar'}
+                </button>
+                {!ro && (
+                  <button
+                    type="button"
+                    className="rounded-full bg-army-700 px-5 py-2 text-xs font-semibold text-sand-50 shadow-md hover:bg-army-600"
+                    disabled={busy}
+                    onClick={save}
+                  >
+                    {busy ? 'Guardando…' : 'Guardar Cliente'}
+                  </button>
+                )}
+              </div>
             </div>
           }
         >
@@ -727,6 +773,38 @@ export default function ClientesPage() {
               </ul>
             </div>
           )}
+        </Modal>
+      )}
+
+      {/* MODAL DE CONFIRMACIÓN DE ELIMINACIÓN DE CLIENTE */}
+      {confirmDelete && (
+        <Modal
+          title="Confirmar eliminación"
+          onClose={() => !busy && setConfirmDelete(false)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => setConfirmDelete(false)}
+                disabled={busy}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn-danger btn-sm font-bold shadow-lift cursor-pointer"
+                disabled={busy}
+                onClick={handleConfirmDelete}
+              >
+                {busy ? 'Eliminando…' : 'Eliminar'}
+              </button>
+            </>
+          }
+        >
+          <p className="text-sm text-sand-200">
+            ¿Seguro que quieres eliminar este registro? Esta acción no se puede deshacer.
+          </p>
         </Modal>
       )}
     </div>
