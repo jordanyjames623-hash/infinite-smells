@@ -45,16 +45,18 @@ import {
   type PurchaseOrderItemInput,
 } from '@/actions/purchases'
 import { printPurchaseOrder } from '@/lib/purchaseOrderDoc'
+import { registrarAuditoria } from '@/lib/audit'
 
 const COMMON_SIZES = ['100ml', '105ml', '200ml', '50ml', '75ml', '125ml', '150ml', 'Tester', '30ml']
 
 export default function ComprasPage() {
-  const { companyId, storeId, stores, toast } = useAdmin()
+  const { supabase, companyId, storeId, stores, toast } = useAdmin()
   const [tab, setTab] = useState<'orders' | 'suppliers'>('orders')
   const [search, setSearch] = useState('')
 
   // ================= MODAL PROVEEDOR =================
   const [modalSupplier, setModalSupplier] = useState(false)
+  const [supplierToDelete, setSupplierToDelete] = useState<Supplier | null>(null)
   const [isSavingSupplier, setIsSavingSupplier] = useState(false)
   const [supplierForm, setSupplierForm] = useState({
     name: '',
@@ -303,6 +305,13 @@ export default function ComprasPage() {
         return toast(res.error || 'Error al guardar proveedor', 'err')
       }
 
+      await registrarAuditoria({
+        companyId,
+        modulo: 'proveedores',
+        accion: 'crear proveedor',
+        registro_id: res.supplier?.id || null,
+        detalle: { name: supplierForm.name, phone: supplierForm.phone },
+      })
       toast('Proveedor registrado con éxito en el directorio')
       setModalSupplier(false)
       setSupplierForm({ name: '', rnc: '', contact_name: '', phone: '', email: '', address: '', notes: '' })
@@ -454,12 +463,27 @@ export default function ComprasPage() {
   }
 
   // Eliminar proveedor
-  async function handleDeleteSupplier(supplier: Supplier) {
-    if (!confirm(`¿Estás seguro de eliminar el proveedor "${supplier.name}" del directorio?`)) return
+  async function confirmDeleteSupplier() {
+    if (!supplierToDelete) return
+    const id = supplierToDelete.id
     try {
-      const res = await deleteSupplierAction(supplier.id)
-      if (!res.success) return toast(res.error || 'Error al eliminar proveedor', 'err')
+      const { error } = await supabase.from('suppliers').delete().eq('id', id)
+      if (error) {
+        const res = await deleteSupplierAction(id)
+        if (!res.success) {
+          toast(res.error || error.message || 'Error al eliminar proveedor', 'err')
+          return
+        }
+      }
+      await registrarAuditoria({
+        companyId,
+        modulo: 'proveedores',
+        accion: 'eliminar proveedor',
+        registro_id: id,
+        detalle: { name: supplierToDelete.name },
+      })
       toast('Proveedor eliminado correctamente')
+      setSupplierToDelete(null)
       data.reload()
     } catch (e: any) {
       toast(e?.message || 'Error al eliminar proveedor', 'err')
@@ -802,8 +826,8 @@ Favor confirmar disponibilidad y tarifas de envío.`
                       <td className={`${td} text-right`}>
                         <button
                           type="button"
-                          onClick={() => handleDeleteSupplier(s)}
-                          className="p-1.5 text-sand-200/50 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition"
+                          onClick={() => setSupplierToDelete(s)}
+                          className="p-1.5 text-sand-200/50 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition cursor-pointer"
                           title="Eliminar proveedor del directorio"
                         >
                           <Trash2 size={14} />
@@ -2040,6 +2064,36 @@ Favor confirmar disponibilidad y tarifas de envío.`
               </table>
             </div>
           </div>
+        </Modal>
+      )}
+
+      {/* Modal de confirmación para eliminar proveedor */}
+      {supplierToDelete && (
+        <Modal
+          title="Confirmar eliminación"
+          onClose={() => setSupplierToDelete(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => setSupplierToDelete(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn-danger btn-sm font-bold shadow-lift cursor-pointer"
+                onClick={confirmDeleteSupplier}
+              >
+                Eliminar
+              </button>
+            </>
+          }
+        >
+          <p className="text-sm text-sand-200">
+            ¿Seguro que quieres eliminar este registro? Esta acción no se puede deshacer.
+          </p>
         </Modal>
       )}
     </div>

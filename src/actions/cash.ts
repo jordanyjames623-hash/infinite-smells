@@ -2,6 +2,7 @@
 
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
+import { registrarAuditoria } from '@/actions/audit'
 
 export interface OpenShiftInput {
   companyId?: string | null
@@ -131,6 +132,16 @@ export async function openCashShiftAction(params: OpenShiftInput) {
       console.error('Error abriendo turno de caja:', error)
       return { success: false, error: error.message }
     }
+
+    try {
+      await registrarAuditoria({
+        companyId: effectiveCompanyId,
+        modulo: 'caja',
+        accion: 'apertura de caja',
+        registro_id: shift?.id || null,
+        detalle: { store_id: params.storeId, initial_cash: init, cashier: cashierName },
+      })
+    } catch {}
 
     return { success: true, shift }
   } catch (err: any) {
@@ -372,6 +383,16 @@ export async function closeCashShiftAction(params: CloseShiftInput) {
     if (error) {
       return { success: false, error: error.message }
     }
+
+    try {
+      await registrarAuditoria({
+        companyId: shift?.company_id,
+        modulo: 'caja',
+        accion: 'cierre de caja',
+        registro_id: shift?.id || null,
+        detalle: { actual_cash: actual, expected_cash: params.calculatedExpected, difference: diff },
+      })
+    } catch {}
 
     return { success: true, shift, difference: diff }
   } catch (err: any) {

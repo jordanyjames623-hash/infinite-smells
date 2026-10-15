@@ -18,28 +18,37 @@ export default function AuditoriaPage() {
     let q = supabase
       .from('audit_logs')
       .select('*')
-      .eq('company_id', companyId)
       .order('created_at', { ascending: false })
       .limit(100)
 
-    if (selectedModule) {
-      q = q.eq('module', selectedModule)
+    if (companyId) {
+      if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+        q = q.or(`company_id.eq.${companyId},company_id.is.null`)
+      } else {
+        q = q.eq('company_id', companyId)
+      }
     }
 
-    const logs = await rows<AuditLog>(q)
+    if (selectedModule) {
+      q = q.or(`module.eq.${selectedModule},modulo.eq.${selectedModule}`)
+    }
+
+    const logs = await rows<any>(q)
     return logs
   }, [companyId, selectedModule])
 
   const logs = data.data ?? []
 
-  const filteredLogs = logs.filter(
-    (l) =>
-      l.action.toLowerCase().includes(search.toLowerCase()) ||
-      l.module.toLowerCase().includes(search.toLowerCase()) ||
-      l.user_id?.toLowerCase().includes(search.toLowerCase()),
-  )
+  const filteredLogs = logs.filter((l: any) => {
+    const act = (l.accion || l.action || '').toLowerCase()
+    const mod = (l.modulo || l.module || '').toLowerCase()
+    const usr = (l.usuario_email || l.usuario_id || l.user_id || '').toLowerCase()
+    const reg = (l.registro_id || l.entity_id || '').toLowerCase()
+    const q = search.toLowerCase()
+    return act.includes(q) || mod.includes(q) || usr.includes(q) || reg.includes(q)
+  })
 
-  const modules = Array.from(new Set(logs.map((l) => l.module)))
+  const modules = Array.from(new Set(logs.map((l: any) => l.modulo || l.module).filter(Boolean)))
 
   return (
     <div className="space-y-8">
@@ -97,9 +106,9 @@ export default function AuditoriaPage() {
               <thead>
                 <tr className="border-b border-white/[0.08]">
                   <th className={th}>FECHA & HORA</th>
+                  <th className={th}>USUARIO</th>
                   <th className={th}>MÓDULO</th>
                   <th className={th}>ACCIÓN REALIZADA</th>
-                  <th className={th}>IP ORIGEN</th>
                   <th className={`${th} text-right`}>DETALLE</th>
                 </tr>
               </thead>
@@ -111,7 +120,7 @@ export default function AuditoriaPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredLogs.map((log) => (
+                  filteredLogs.map((log: any) => (
                     <tr key={log.id} className="hover:bg-white/[0.02] transition">
                       <td className={`${td} text-xs text-sand-200/60 font-mono`}>
                         {new Date(log.created_at).toLocaleDateString('es-DO', {
@@ -122,18 +131,20 @@ export default function AuditoriaPage() {
                           second: '2-digit',
                         })}
                       </td>
-                      <td className={td}>
-                        <Badge tone="blue">{log.module}</Badge>
+                      <td className={`${td} text-xs font-mono text-sand-200/70 truncate max-w-[140px]`}>
+                        {log.usuario_email || log.usuario_id || log.user_id || 'Personal Admin'}
                       </td>
-                      <td className={`${td} font-medium text-sand-50`}>{log.action}</td>
-                      <td className={`${td} text-xs font-mono text-sand-200/50`}>{log.ip_address || '—'}</td>
+                      <td className={td}>
+                        <Badge tone="blue">{log.modulo || log.module}</Badge>
+                      </td>
+                      <td className={`${td} font-medium text-sand-50`}>{log.accion || log.action}</td>
                       <td className={`${td} text-right`}>
                         <button
                           type="button"
                           onClick={() => setSelectedLog(log)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1 text-xs text-sand-200/70 hover:bg-white/10 hover:text-white transition"
+                          className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1 text-xs text-sand-200/70 hover:bg-white/10 hover:text-white transition cursor-pointer"
                         >
-                          <Eye size={12} /> Ver diff
+                          <Eye size={12} /> Ver detalle
                         </button>
                       </td>
                     </tr>
@@ -162,14 +173,18 @@ export default function AuditoriaPage() {
           }
         >
           <div className="space-y-4 text-xs">
-            <div className="grid grid-cols-2 gap-4 rounded-2xl border border-white/10 bg-white/[0.02] p-4">
+            <div className="grid grid-cols-3 gap-4 rounded-2xl border border-white/10 bg-white/[0.02] p-4">
               <div>
                 <span className="text-sand-200/50 uppercase tracking-wider block font-semibold">Acción</span>
-                <p className="text-sm font-bold text-sand-50 mt-0.5">{selectedLog.action}</p>
+                <p className="text-sm font-bold text-sand-50 mt-0.5">{(selectedLog as any).accion || selectedLog.action}</p>
               </div>
               <div>
                 <span className="text-sand-200/50 uppercase tracking-wider block font-semibold">Módulo</span>
-                <p className="text-sm font-bold text-sand-50 mt-0.5">{selectedLog.module}</p>
+                <p className="text-sm font-bold text-sand-50 mt-0.5">{(selectedLog as any).modulo || selectedLog.module}</p>
+              </div>
+              <div>
+                <span className="text-sand-200/50 uppercase tracking-wider block font-semibold">Usuario</span>
+                <p className="text-sm font-mono text-sand-50 mt-0.5 truncate">{(selectedLog as any).usuario_email || (selectedLog as any).usuario_id || selectedLog.user_id || 'Personal Admin'}</p>
               </div>
             </div>
 
@@ -177,20 +192,24 @@ export default function AuditoriaPage() {
               {/* Valores Anteriores */}
               <div className="rounded-2xl border border-white/10 bg-black/40 p-4">
                 <span className="text-rose-300 font-semibold uppercase tracking-wider block mb-2">
-                  Estado Anterior (Old Values)
+                  Estado Anterior
                 </span>
                 <pre className="overflow-x-auto font-mono text-[11px] text-sand-200/70 p-2 rounded bg-black/30">
                   {selectedLog.old_values ? JSON.stringify(selectedLog.old_values, null, 2) : '— Ninguno —'}
                 </pre>
               </div>
 
-              {/* Valores Nuevos */}
+              {/* Valores Nuevos / Detalle */}
               <div className="rounded-2xl border border-white/10 bg-black/40 p-4">
                 <span className="text-emerald-300 font-semibold uppercase tracking-wider block mb-2">
-                  Estado Nuevo (New Values)
+                  Datos Nuevos / Detalle
                 </span>
                 <pre className="overflow-x-auto font-mono text-[11px] text-sand-200/70 p-2 rounded bg-black/30">
-                  {selectedLog.new_values ? JSON.stringify(selectedLog.new_values, null, 2) : '— Ninguno —'}
+                  {(selectedLog as any).detalle
+                    ? JSON.stringify((selectedLog as any).detalle, null, 2)
+                    : selectedLog.new_values
+                    ? JSON.stringify(selectedLog.new_values, null, 2)
+                    : '— Ninguno —'}
                 </pre>
               </div>
             </div>

@@ -28,6 +28,7 @@ import { compressImage, compressImageWithStats } from '@/lib/image'
 import type { Category, Product } from '@/lib/types'
 import { saveProductWholesalePriceAction } from '@/actions/wholesale'
 import { createProductAction } from '@/actions/products'
+import { registrarAuditoria } from '@/lib/audit'
 
 interface Editing {
   notes: string
@@ -75,6 +76,7 @@ export default function ProductosPage() {
   const [q, setQ] = useState('')
   const [edit, setEdit] = useState<Editing | null>(null)
   const [busy, setBusy] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
 
   // Vistas y filtros de organización (Cuadros, En fila, Tabla)
   const [viewMode, setViewMode] = useState<'grid' | 'list' | 'table'>('grid')
@@ -358,6 +360,13 @@ export default function ProductosPage() {
       if (id) {
         await saveProductWholesalePriceAction(id, edit.wholesale_price.trim() !== '' ? Number(edit.wholesale_price) : null)
       }
+      await registrarAuditoria({
+        companyId,
+        modulo: 'productos',
+        accion: edit.id ? 'editar producto' : 'crear producto',
+        registro_id: id,
+        detalle: { name: payload.name, price: payload.price, sku: payload.sku },
+      })
       toast('Producto guardado')
       setEdit(null)
       data.reload()
@@ -368,16 +377,34 @@ export default function ProductosPage() {
     }
   }
 
-  async function remove() {
-    if (!edit?.id || !isAdmin) return
-    if (!window.confirm('¿Eliminar este producto? Los pedidos anteriores se conservan. Para ocultarlo sin borrarlo, desactívalo.')) return
+  async function handleConfirmDelete() {
+    if (!edit?.id) return
+    setBusy(true)
     try {
-      await run(supabase.from('products').delete().eq('id', edit.id))
+      await supabase.from('inventory').delete().eq('product_id', edit.id)
+      await supabase.from('product_costs').delete().eq('product_id', edit.id)
+      const { error } = await supabase.from('products').delete().eq('id', edit.id)
+      if (error) {
+        toast(error.message || 'Error al eliminar producto', 'err')
+        setConfirmDelete(false)
+        return
+      }
+      await registrarAuditoria({
+        companyId,
+        modulo: 'productos',
+        accion: 'eliminar producto',
+        registro_id: edit.id,
+        detalle: { name: edit.name, sku: edit.sku },
+      })
       toast('Producto eliminado')
+      setConfirmDelete(false)
       setEdit(null)
       data.reload()
-    } catch (e) {
+    } catch (e: any) {
       toast(errMsg(e), 'err')
+      setConfirmDelete(false)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -901,8 +928,13 @@ export default function ProductosPage() {
           footer={
             <div className="flex items-center justify-between w-full gap-2">
               <div>
-                {edit.id && isAdmin && (
-                  <button type="button" className="btn-danger btn-sm" onClick={remove}>
+                {edit.id && (
+                  <button
+                    type="button"
+                    className="btn-danger btn-sm"
+                    onClick={() => setConfirmDelete(true)}
+                    disabled={busy}
+                  >
                     <Trash2 size={14} /> <span className="hidden sm:inline">Eliminar</span>
                   </button>
                 )}
@@ -1390,11 +1422,12 @@ export default function ProductosPage() {
               </label>
             </div>
 
-            {edit.id && isAdmin && (
+            {edit.id && (
               <button
                 type="button"
-                className="w-full py-2.5 rounded-xl border border-rose-500/30 bg-rose-950/20 text-rose-300 text-xs font-semibold flex items-center justify-center gap-1.5"
-                onClick={remove}
+                className="w-full py-2.5 rounded-xl border border-rose-500/30 bg-rose-950/20 text-rose-300 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                onClick={() => setConfirmDelete(true)}
+                disabled={busy}
               >
                 <Trash2 size={14} /> Eliminar este producto
               </button>
@@ -1420,6 +1453,38 @@ export default function ProductosPage() {
             </button>
           </div>
         </div>
+      )}
+
+      {/* Modal de confirmación para eliminar producto */}
+      {confirmDelete && (
+        <Modal
+          title="Confirmar eliminación"
+          onClose={() => !busy && setConfirmDelete(false)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => setConfirmDelete(false)}
+                disabled={busy}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn-danger btn-sm font-bold shadow-lift"
+                disabled={busy}
+                onClick={handleConfirmDelete}
+              >
+                {busy ? 'Eliminando…' : 'Eliminar'}
+              </button>
+            </>
+          }
+        >
+          <p className="text-sm text-sand-200">
+            ¿Seguro que quieres eliminar este registro? Esta acción no se puede deshacer.
+          </p>
+        </Modal>
       )}
     </>
   )

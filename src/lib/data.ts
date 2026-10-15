@@ -284,6 +284,14 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
   const { data } = await query.maybeSingle()
   if (!data) return null
 
+  // Asegurar descripción completa desde la tabla de productos si la vista no la proyecta
+  if (data && (!data.description || String(data.description).trim() === '')) {
+    const { data: prodData } = await db.from('products').select('description').eq('id', data.id).maybeSingle()
+    if (prodData?.description) {
+      data.description = prodData.description
+    }
+  }
+
   // Sincronizar inventario real
   let storesQuery = db.from('stores').select('id, name, is_online, active')
   if (isMaster) {

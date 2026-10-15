@@ -6,6 +6,7 @@ import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, Loading, Modal, PageTitle, th, td } from '@/components/admin/ui'
 import { errMsg, rows, run, useLoad } from '@/components/admin/hooks'
 import { slugify } from '@/lib/format'
+import { registrarAuditoria } from '@/lib/audit'
 import type { Category } from '@/lib/types'
 
 interface Editing {
@@ -20,6 +21,7 @@ export default function CategoriasPage() {
   const { supabase, isAdmin, toast, companyId } = useAdmin()
   const [edit, setEdit] = useState<Editing | null>(null)
   const [busy, setBusy] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
 
   const data = useLoad(() => {
     let q = supabase.from('categories').select('*').order('sort_order')
@@ -39,6 +41,13 @@ export default function CategoriasPage() {
       const payload = { company_id: companyId, name: edit.name.trim(), slug: edit.slug.trim() || slugify(edit.name), sort_order: Number(edit.sort_order) || 0, active: edit.active }
       if (edit.id) await run(supabase.from('categories').update(payload).eq('id', edit.id))
       else await run(supabase.from('categories').insert(payload))
+      await registrarAuditoria({
+        companyId,
+        modulo: 'categorias',
+        accion: edit.id ? 'editar categoría' : 'crear categoría',
+        registro_id: edit.id || null,
+        detalle: { name: payload.name, slug: payload.slug },
+      })
       toast('Categoría guardada')
       setEdit(null)
       data.reload()
@@ -49,16 +58,37 @@ export default function CategoriasPage() {
     }
   }
 
-  async function remove() {
+  async function handleConfirmDelete() {
     if (!edit?.id) return
-    if (!window.confirm('¿Eliminar esta categoría? Los productos quedarán sin categoría.')) return
+    setBusy(true)
     try {
-      await run(supabase.from('categories').delete().eq('id', edit.id))
+      const { error } = await supabase.from('categories').delete().eq('id', edit.id)
+      if (error) {
+        toast(error.message || 'Error al eliminar categoría', 'err')
+        setConfirmDelete(false)
+        return
+      }
+      await registrarAuditoria({
+        companyId,
+        modulo: 'categorias',
+        accion: 'eliminar categoría',
+        registro_id: edit.id,
+        detalle: { name: edit.name, slug: edit.slug },
+      })
+      await registrarAuditoria({
+        companyId,
+        modulo: 'categorias',
+        accion: 'eliminar categoría',
+        registro_id: edit.id,
+        detalle: { name: edit.name },
+      })
       toast('Categoría eliminada')
+      setConfirmDelete(false)
       setEdit(null)
       data.reload()
-    } catch (e) {
+    } catch (e: any) {
       toast(errMsg(e), 'err')
+      setConfirmDelete(false)
     } finally {
       setBusy(false)
     }
@@ -110,8 +140,13 @@ export default function CategoriasPage() {
           onClose={() => setEdit(null)}
           footer={
             <>
-              {edit.id && isAdmin && (
-                <button type="button" className="btn-danger btn-sm mr-auto" onClick={remove}>
+              {edit.id && (
+                <button
+                  type="button"
+                  className="btn-danger btn-sm mr-auto"
+                  onClick={() => setConfirmDelete(true)}
+                  disabled={busy}
+                >
                   <Trash2 size={14} /> Eliminar
                 </button>
               )}
@@ -139,6 +174,38 @@ export default function CategoriasPage() {
               Visible en el catálogo
             </label>
           </div>
+        </Modal>
+      )}
+
+      {/* Modal de confirmación para eliminar categoría */}
+      {confirmDelete && (
+        <Modal
+          title="Confirmar eliminación"
+          onClose={() => !busy && setConfirmDelete(false)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => setConfirmDelete(false)}
+                disabled={busy}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn-danger btn-sm font-bold shadow-lift"
+                disabled={busy}
+                onClick={handleConfirmDelete}
+              >
+                {busy ? 'Eliminando…' : 'Eliminar'}
+              </button>
+            </>
+          }
+        >
+          <p className="text-sm text-sand-200">
+            ¿Seguro que quieres eliminar este registro? Esta acción no se puede deshacer.
+          </p>
         </Modal>
       )}
     </>

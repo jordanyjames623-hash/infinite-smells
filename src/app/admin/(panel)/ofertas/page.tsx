@@ -7,6 +7,7 @@ import { Badge, Field, Loading, PageTitle, Modal } from '@/components/admin/ui'
 import { errMsg, rows, run, useLoad } from '@/components/admin/hooks'
 import { money } from '@/lib/format'
 import type { Product } from '@/lib/types'
+import { registrarAuditoria } from '@/lib/audit'
 
 export default function OfertasPage() {
   const { supabase, toast } = useAdmin()
@@ -76,6 +77,12 @@ export default function OfertasPage() {
           })
           .eq("id", selectedProduct.id)
       );
+      await registrarAuditoria({
+        modulo: 'ofertas',
+        accion: 'aplicar oferta a producto',
+        registro_id: selectedProduct.id,
+        detalle: { name: selectedProduct.name, discount_percent: validPercent, final_price: finalPrice },
+      });
       toast(`Oferta de ${validPercent}% aplicada a ${selectedProduct.name}`);
       setSelectedProduct(null);
       products.reload();
@@ -99,6 +106,12 @@ export default function OfertasPage() {
           })
           .eq("id", prod.id)
       );
+      await registrarAuditoria({
+        modulo: 'ofertas',
+        accion: 'remover oferta de producto',
+        registro_id: prod.id,
+        detalle: { name: prod.name },
+      });
       toast(`Oferta removida de ${prod.name}`);
       if (selectedProduct?.id === prod.id) setSelectedProduct(null);
       products.reload();

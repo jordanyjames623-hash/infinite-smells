@@ -3,6 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { registerCommission } from '@/actions/checkout'
+import { registrarAuditoria } from '@/actions/audit'
 import type { OrderStatus } from '@/lib/types'
 
 export interface UpdateOrderStatusParams {
@@ -180,6 +181,21 @@ export async function updateOrderStatusAction({
         // Ignorar si no está disponible
       }
     }
+
+    try {
+      await registrarAuditoria({
+        companyId: order.company_id,
+        modulo: 'pedidos',
+        accion: `cambio de estado de pedido a ${nextStatus}`,
+        registro_id: order.id,
+        detalle: {
+          order_number: order.order_number,
+          previous_status: previousStatus,
+          next_status: nextStatus,
+          customer_name: order.customer_name,
+        },
+      })
+    } catch {}
 
     return { success: true }
   } catch (err: any) {

@@ -6,6 +6,7 @@ import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Loading, PageTitle, th, td } from '@/components/admin/ui'
 import { errMsg, rows, run, useLoad } from '@/components/admin/hooks'
 import type { CustomerCode } from '@/lib/types'
+import { registrarAuditoria } from '@/lib/audit'
 
 interface CodeWithCustomer extends CustomerCode {
   customers: { name: string; active: boolean } | null
@@ -71,6 +72,12 @@ export default function DescuentosPage() {
           })
           .eq('id', c.id),
       )
+      await registrarAuditoria({
+        modulo: 'cupones',
+        accion: 'actualizar cupón de descuento',
+        registro_id: c.id,
+        detalle: { code: c.code, percent: pct, fixed: Number(d.fixed) || 0, active: d.active },
+      })
       toast('Descuento actualizado')
       data.reload()
     } catch (e) {

@@ -71,7 +71,7 @@ export default function GananciaPage() {
     return list
   }, [])
 
-  const [gananciaOpen, setGananciaOpen] = useState(true)
+  const [gananciaOpen, setGananciaOpen] = useState(false)
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     cash: false,
     card: false,
@@ -463,7 +463,9 @@ export default function GananciaPage() {
           onClick={() => setGananciaOpen((prev) => !prev)}
           className="flex w-full items-center justify-between text-left cursor-pointer active:scale-[0.99] transition-transform"
         >
-          <span className="font-display text-lg font-bold text-sand-50">Desglose de Ganancia</span>
+          <span className="font-display text-lg font-bold text-sand-50">
+            {gananciaOpen ? 'Ocultar desglose' : 'Desglose de Ganancia'}
+          </span>
           <div className="grid h-7 w-7 place-items-center rounded-full bg-white/[0.04]">
             {gananciaOpen ? (
               <ChevronUp size={16} className="text-sand-200/70" />
@@ -474,35 +476,38 @@ export default function GananciaPage() {
         </button>
 
         {gananciaOpen && (
-          <div className="mt-4 space-y-3 pt-2 text-xs border-t border-white/[0.08] animate-fade-in">
+          <div className="mt-4 space-y-3 pt-3 text-xs border-t border-white/[0.08] animate-fade-in">
             <p className="text-sand-200/60 leading-relaxed">
-              En ventas regulares se deduce el costo de inventario propio. En ventas flash solo se computa la ganancia neta sin inflar el costo.
+              Desglose contable detallado del período seleccionado:
             </p>
 
-            <div className="flex items-center justify-between pt-2">
-              <span className="text-sand-200/80">Ventas regulares (tienda física & web)</span>
-              <span className="font-semibold text-sand-50 tabular-nums">{money(ventasRegulares)}</span>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <span className="text-sand-200/80">Costo de productos que vendiste (inventario propio)</span>
-              <span className="font-semibold text-rose-400 tabular-nums">-{money(costoTotal)}</span>
-            </div>
-
-            {flashCount > 0 && (
-              <div className="flex items-center justify-between text-amber-300">
-                <span className="flex items-center gap-1 font-medium">
-                  <Zap size={12} className="fill-amber-400 text-amber-400" /> (+) Ganancia neta Venta Flash ({flashCount})
-                </span>
-                <span className="font-semibold font-mono tabular-nums text-emerald-300">+{money(flashGananciaTotal)}</span>
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center justify-between py-1.5 border-b border-white/[0.04]">
+                <span className="text-sand-200/80">Ingresos totales</span>
+                <span className="font-semibold text-emerald-400 tabular-nums">+{money(ventasTotal)}</span>
               </div>
-            )}
 
-            <div className="flex items-center justify-between border-t border-white/10 pt-3 text-sm">
-              <span className="font-bold text-sand-50">Ganancia neta estimada</span>
-              <span className="font-display font-extrabold text-base text-emerald-300 tabular-nums">
-                {money(gananciaEstimada)}
-              </span>
+              <div className="flex items-center justify-between py-1.5 border-b border-white/[0.04]">
+                <span className="text-sand-200/80">Costo de productos vendidos</span>
+                <span className="font-semibold text-rose-400 tabular-nums">-{money(costoTotal)}</span>
+              </div>
+
+              <div className="flex items-center justify-between py-1.5 border-b border-white/[0.04]">
+                <span className="text-sand-100 font-bold">Ganancia bruta</span>
+                <span className="font-bold text-sand-50 tabular-nums">{money(ventasTotal - costoTotal)}</span>
+              </div>
+
+              <div className="flex items-center justify-between py-1.5 border-b border-white/[0.04]">
+                <span className="text-sand-200/80">Gastos operativos</span>
+                <span className="font-semibold text-rose-400 tabular-nums">-{money(egresosTotal)}</span>
+              </div>
+
+              <div className="flex items-center justify-between pt-3 text-sm border-t border-white/10 font-bold">
+                <span className="text-sand-50">Ganancia neta</span>
+                <span className={`font-display font-extrabold text-base tabular-nums ${(ventasTotal - costoTotal - egresosTotal) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {money(ventasTotal - costoTotal - egresosTotal)}
+                </span>
+              </div>
             </div>
           </div>
         )}

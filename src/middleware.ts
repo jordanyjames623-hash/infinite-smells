@@ -42,7 +42,15 @@ export async function middleware(request: NextRequest) {
         setAll(list: CookieToSet[]) {
           list.forEach(({ name, value }) => request.cookies.set(name, value))
           response = NextResponse.next({ request })
-          list.forEach(({ name, value, options }) => response.cookies.set(name, value, options as never))
+          list.forEach(({ name, value, options }) =>
+            response.cookies.set(name, value, {
+              ...options,
+              httpOnly: true,
+              secure: process.env.NODE_ENV === 'production',
+              sameSite: 'lax',
+              path: '/',
+            } as never),
+          )
         },
       },
     },

@@ -546,9 +546,18 @@ export function CartView({
     )
   }
 
-  if (ready && lines.length === 0) {
+  if (!ready) {
     return (
-      <div className="glass-soft mx-auto max-w-xl rounded-[32px] px-8 py-16 text-center">
+      <div className="glass-soft mx-auto max-w-xl rounded-[32px] p-12 text-center space-y-4 animate-fade-in">
+        <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-army-800 border-t-transparent" />
+        <p className="text-sm font-medium text-black/60">Cargando carrito…</p>
+      </div>
+    )
+  }
+
+  if (lines.length === 0) {
+    return (
+      <div className="glass-soft mx-auto max-w-xl rounded-[32px] px-8 py-16 text-center animate-fade-in">
         <p className="font-display text-4xl text-army-950">Tu carrito está vacío</p>
         <p className="mt-2 text-sm text-black/55">Explora la colección y agrega tus fragancias favoritas.</p>
         <Link href="/catalogo" className="btn-primary mt-7">
@@ -625,9 +634,11 @@ export function CartView({
             <Link href="/catalogo" className="text-army-700 underline-offset-4 hover:underline">
               ← Continuar comprando
             </Link>
-            <button type="button" onClick={clear} className="text-black/45 underline-offset-4 hover:text-red-700 hover:underline">
-              Vaciar carrito
-            </button>
+            {lines.length > 0 && (
+              <button type="button" onClick={clear} className="text-black/45 underline-offset-4 hover:text-red-700 hover:underline">
+                Vaciar carrito
+              </button>
+            )}
           </div>
         </section>
 

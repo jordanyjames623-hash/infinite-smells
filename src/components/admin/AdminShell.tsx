@@ -49,6 +49,7 @@ import { AdminContext, type AdminCtx } from './AdminContext'
 import type { Company, Profile, Role, RolePermission, Store } from '@/lib/types'
 import { loadAdminShellDataAction, confirmTenantEmailAction } from '@/actions/saas'
 import { signOutServerAction } from '@/actions/auth'
+import { registrarAuditoria } from '@/lib/audit'
 
 const RANK: Record<Role, number> = { employee: 0, manager: 1, admin: 2 }
 
@@ -436,6 +437,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   async function signOut() {
     try {
+      await registrarAuditoria({ modulo: 'seguridad', accion: 'logout admin', detalle: { email: profile?.email || email } })
+    } catch {}
+    try {
       await supabase.auth.signOut()
     } catch {}
     try {
@@ -692,6 +696,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                   <Link
                     key={href}
                     href={href}
+                    prefetch={true}
                     className={`flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-sm transition-all duration-200 ${
                       isActive(href)
                         ? 'bg-white/[0.08] font-medium text-sand-50 shadow-sm border border-white/15 backdrop-blur-xl'
@@ -1142,19 +1147,21 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      {/* Toast Notification */}
-      {toastMsg && (
-        <div
-          role="status"
-          className={`fixed bottom-6 left-1/2 z-[70] -translate-x-1/2 animate-sheet-in rounded-full border px-5 py-3 text-sm font-medium shadow-lift backdrop-blur-2xl ${
-            toastMsg.kind === 'err'
-              ? 'border-rose-500/30 bg-rose-950/90 text-rose-100'
-              : 'border-white/15 bg-army-900/90 text-sand-50'
-          }`}
-        >
-          {toastMsg.msg}
-        </div>
-      )}
+      {/* Toast Notification Container (Abajo a la derecha, pointer-events: none en contenedor para no bloquear clics) */}
+      <div className="fixed bottom-6 right-6 z-[100] pointer-events-none flex flex-col items-end">
+        {toastMsg && (
+          <div
+            role="status"
+            className={`pointer-events-auto max-w-sm animate-sheet-in rounded-2xl border px-5 py-3 text-sm font-medium shadow-lift backdrop-blur-2xl ${
+              toastMsg.kind === 'err'
+                ? 'border-rose-500/30 bg-rose-950/90 text-rose-100'
+                : 'border-white/15 bg-army-900/95 text-sand-50'
+            }`}
+          >
+            {toastMsg.msg}
+          </div>
+        )}
+      </div>
     </AdminContext.Provider>
   )
 }

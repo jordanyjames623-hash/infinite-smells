@@ -68,11 +68,19 @@ export default async function ProductPage({
           ) : (
             <p className="mt-6 font-display text-5xl font-semibold text-army-800">{money(p.price)}</p>
           )}
-          {p.description && <p className="mt-6 max-w-lg leading-relaxed text-black/65">{p.description}</p>}
           <div className="mt-9 max-w-md">
             <AddWithQuantity id={p.id} disabled={!p.in_stock} />
           </div>
           <p className="mt-5 text-sm text-black/40">Finaliza tu pedido por WhatsApp desde el carrito.</p>
+
+          {p.description && p.description.trim() !== '' && (
+            <div className="mt-8 border-t border-black/10 pt-6">
+              <h2 className="font-display text-xl font-semibold text-army-950">Descripción</h2>
+              <div className="mt-3 max-w-lg leading-relaxed text-black/75 whitespace-pre-line text-sm sm:text-base">
+                {p.description}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

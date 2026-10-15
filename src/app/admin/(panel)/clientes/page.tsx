@@ -8,6 +8,7 @@ import { Badge, Field, LiquidCard, Loading, Modal, PageTitle, statusTone, th, td
 import { errMsg, one, rows, run, useLoad } from '@/components/admin/hooks'
 import { fmtDate, money } from '@/lib/format'
 import { STATUS_LABEL, type Customer, type CustomerCode, type OrderStatus } from '@/lib/types'
+import { registrarAuditoria } from '@/lib/audit'
 
 interface CodeRow {
   id?: string
@@ -264,6 +265,13 @@ export default function ClientesPage() {
         if (c.id) await run(supabase.from('customer_codes').update(row).eq('id', c.id))
         else await run(supabase.from('customer_codes').insert(row))
       }
+      await registrarAuditoria({
+        companyId,
+        modulo: 'clientes',
+        accion: edit.id ? 'editar cliente' : 'crear cliente',
+        registro_id: id,
+        detalle: { name: edit.name, phone: edit.phone, credit_enabled: edit.credit_enabled },
+      })
       toast('Cliente guardado')
       setEdit(null)
       data.reload()

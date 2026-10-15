@@ -171,7 +171,8 @@ export function Header() {
               <Search size={19} />
             </button>
             <Link
-              href={cartHref}
+              href="/carrito"
+              onClick={() => router.push('/carrito')}
               aria-label={`Carrito, ${count} artículos`}
               className={`relative grid h-10 w-10 place-items-center rounded-full transition active:scale-95 ${
                 dark ? 'hover:bg-white/10' : 'hover:bg-white/50'
@@ -264,8 +265,11 @@ export function Header() {
               </Link>
             ))}
             <Link
-              href={cartHref}
-              onClick={() => setOpen(false)}
+              href="/carrito"
+              onClick={() => {
+                setOpen(false)
+                router.push('/carrito')
+              }}
               style={{ animationDelay: '300ms' }}
               className="animate-fade-up py-5 font-display text-4xl font-medium text-sand-200"
             >

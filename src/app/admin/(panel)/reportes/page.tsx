@@ -20,7 +20,7 @@ import { fetchFinancialOverviewAction } from '@/actions/sales'
 type PeriodPreset = 'all' | 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'year' | 'custom_day' | 'custom_range'
 
 export default function ReportesPage() {
-  const { companyId, storeId, canViewFinancials, company } = useAdmin()
+  const { companyId, storeId, canViewFinancials, company, toast } = useAdmin()
   const [tab, setTab] = useState<'financials' | 'sales' | 'expenses'>('financials')
 
   const activeCompanyId = companyId || company?.id
@@ -200,25 +200,73 @@ export default function ReportesPage() {
   const netEarnings = totalEffectiveIncome - totalExpenses - totalCommissions
   const profitMargin = totalEffectiveIncome > 0 ? ((netEarnings / totalEffectiveIncome) * 100).toFixed(1) : '0'
 
-  function exportCSV() {
-    const dateRangeLabel = from && to ? (from === to ? `Día ${from}` : `${from} al ${to}`) : 'Todo el Historial'
-    const csvContent = [
-      ['Reporte Financiero', dateRangeLabel].join(','),
-      ['Tipo', 'Concepto', 'Total (RD$)'].join(','),
-      ['Ingreso', 'Ventas Regulares Facturadas', regularSalesTotal],
-      ['Ingreso', 'Ganancia Neta Venta Flash', flashProfitsTotal],
-      ['Ingreso Total', 'Ingresos Netos Reales', totalEffectiveIncome],
-      ['Egreso', 'Gastos Operativos', totalExpenses],
-      ['Egreso', 'Comisiones Colaboradores', totalCommissions],
-      ['Balance', 'Utilidad Neta del Período', netEarnings],
-    ].join('\n')
+  function exportarCSV() {
+    let rows: string[][] = []
 
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+    if (tab === 'sales') {
+      if (filteredOrders.length === 0) {
+        return toast('No hay datos para exportar', 'err')
+      }
+      rows.push(['Fecha', 'Cliente / Concepto', 'Origen / Canal', 'Forma de Pago', 'Monto Computado (RD$)'])
+      filteredOrders.forEach((o) => {
+        const isFlash = o.notes?.includes('[VENTA_FLASH:')
+        const match = o.notes?.match(/\[VENTA_FLASH:inv=([\d.]+):sale=([\d.]+):profit=([\d.]+)/)
+        const flashProfit = match ? Number(match[3]) || 0 : Number(o.total || 0)
+        const canal = isFlash ? 'Venta Flash' : o.source === 'pos' ? 'Punto de Venta (POS)' : 'Catálogo Web'
+        const monto = isFlash ? flashProfit : Number(o.total || 0)
+        rows.push([
+          fmtDate(o.created_at),
+          o.customer_name || 'Cliente general',
+          canal,
+          o.payment_method || 'efectivo',
+          String(monto),
+        ])
+      })
+    } else if (tab === 'expenses') {
+      if (filteredExpenses.length === 0) {
+        return toast('No hay datos para exportar', 'err')
+      }
+      rows.push(['Fecha', 'Concepto / Motivo', 'Categoría', 'Forma de Pago', 'Monto (RD$)'])
+      filteredExpenses.forEach((e) => {
+        rows.push([
+          fmtDate(e.created_at),
+          e.concept || '',
+          e.category || '',
+          e.payment_method || 'efectivo',
+          String(e.amount || 0),
+        ])
+      })
+    } else {
+      if (filteredOrders.length === 0 && filteredExpenses.length === 0) {
+        return toast('No hay datos para exportar', 'err')
+      }
+      rows.push(['Tipo', 'Concepto', 'Total (RD$)'])
+      rows.push(['Ingreso', `Facturación Regular (${filteredOrders.length - flashCount} pedidos)`, String(regularSalesTotal)])
+      rows.push(['Ingreso', `Ganancia Neta Venta Flash (${flashCount} ventas)`, String(flashProfitsTotal)])
+      rows.push(['Ingreso Total', 'Ingresos Netos Reales', String(totalEffectiveIncome)])
+      rows.push(['Egreso', `Gastos Operativos (${filteredExpenses.length} egresos)`, String(totalExpenses)])
+      rows.push(['Egreso', 'Comisiones Liquidadas a Colaboradores', String(totalCommissions)])
+      rows.push(['Balance', 'Utilidad Neta del Período', String(netEarnings)])
+    }
+
+    const escapeVal = (v: any) => {
+      const str = String(v ?? '')
+      if (str.includes(';') || str.includes('\n') || str.includes('"')) {
+        return `"${str.replace(/"/g, '""')}"`
+      }
+      return str
+    }
+
+    const csv = rows.map((r) => r.map(escapeVal).join(';')).join('\r\n')
+    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `reporte-financiero-${from || 'inicio'}-a-${to || 'fin'}.csv`
+    a.download = 'reporte-financiero.csv'
+    document.body.appendChild(a)
     a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
   }
 
   return (
@@ -229,7 +277,7 @@ export default function ReportesPage() {
         actions={
           <button
             type="button"
-            onClick={exportCSV}
+            onClick={exportarCSV}
             className="rounded-full border border-white/15 bg-white/[0.04] px-4 py-2 text-xs font-semibold text-sand-200 hover:bg-white/10 active:scale-95 transition flex items-center gap-1.5 cursor-pointer"
           >
             <Download size={14} /> Exportar CSV

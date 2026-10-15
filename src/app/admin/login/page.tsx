@@ -7,6 +7,8 @@ import { getSupabase } from '@/lib/supabase/client'
 import { LogoMark } from '@/components/site/Logo'
 import { resolveLoginIdentifierAction } from '@/actions/employees'
 import { confirmTenantEmailAction } from '@/actions/saas'
+import { checkLoginRateLimitAction } from '@/actions/auth'
+import { registrarAuditoria } from '@/lib/audit'
 import { CheckCircle2 } from 'lucide-react'
 
 // Acceso EXCLUSIVO del personal. Esta página no está enlazada desde el sitio público.
@@ -50,36 +52,57 @@ export default function LoginPage() {
     setErr('')
     setBusy(true)
 
-    let loginEmail = identifier.trim()
-
-    // Si el usuario ingresó un ID único de empleado (sin '@', ej: IS-101)
-    if (!loginEmail.includes('@')) {
-      try {
-        const res = await resolveLoginIdentifierAction(loginEmail)
-        if (!res.success || !res.email) {
-          setBusy(false)
-          return setErr(res.error || 'Código de empleado no encontrado. Verifica tu ID.')
-        }
-        loginEmail = res.email
-      } catch {
+    try {
+      const rateRes = await checkLoginRateLimitAction()
+      if (!rateRes.success) {
         setBusy(false)
-        return setErr('Error al verificar el ID de empleado')
+        return setErr(rateRes.error || 'Demasiados intentos de acceso fallidos. Espera un minuto.')
       }
-    }
 
-    const { error } = await supabase.auth.signInWithPassword({ email: loginEmail, password })
-    setBusy(false)
-    if (error) {
-      if (
-        error.message.toLowerCase().includes('email not confirmed') ||
-        error.message.toLowerCase().includes('not confirmed')
-      ) {
-        setUnconfirmedEmail(loginEmail)
-        return setErr('Tu correo no ha sido verificado aún. Ingresa el código de 6 dígitos enviado a tu correo:')
+      let loginEmail = identifier.trim()
+
+      // Si el usuario ingresó un ID único de empleado (sin '@', ej: IS-101)
+      if (!loginEmail.includes('@')) {
+        try {
+          const res = await resolveLoginIdentifierAction(loginEmail)
+          if (!res.success || !res.email) {
+            setBusy(false)
+            return setErr('Credenciales inválidas')
+          }
+          loginEmail = res.email
+        } catch {
+          setBusy(false)
+          return setErr('Credenciales inválidas')
+        }
       }
-      return setErr('ID/Correo o contraseña incorrectos.')
+
+      const { error } = await supabase.auth.signInWithPassword({ email: loginEmail, password })
+      if (error) {
+        setBusy(false)
+        if (
+          error.message.toLowerCase().includes('email not confirmed') ||
+          error.message.toLowerCase().includes('not confirmed')
+        ) {
+          setUnconfirmedEmail(loginEmail)
+          return setErr('Tu correo no ha sido verificado aún. Ingresa el código de 6 dígitos enviado a tu correo:')
+        }
+        return setErr('Credenciales inválidas')
+      }
+
+      try {
+        await registrarAuditoria({
+          modulo: 'seguridad',
+          accion: 'login admin',
+          detalle: { email: loginEmail },
+        })
+      } catch {}
+
+      router.replace('/admin')
+    } catch {
+      setErr('Credenciales inválidas')
+    } finally {
+      setBusy(false)
     }
-    router.replace('/admin')
   }
 
   async function handleVerifyOtp(e: FormEvent) {
@@ -298,7 +321,10 @@ export default function LoginPage() {
                 placeholder="ID de Empleado (ej: IS-101) o Correo"
                 autoComplete="username"
                 value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
+                onChange={(e) => {
+                  setIdentifier(e.target.value)
+                  if (err) setErr('')
+                }}
                 required
               />
               <span className="block text-[10px] text-sand-200/40 mt-1 pl-1">
@@ -312,7 +338,10 @@ export default function LoginPage() {
               placeholder="Contraseña"
               autoComplete="current-password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value)
+                if (err) setErr('')
+              }}
               required
             />
             <button type="submit" disabled={busy} className="btn-light w-full !py-3.5 cursor-pointer">
