@@ -25,20 +25,12 @@ export default function AuditoriaPage() {
       q = q.or(`module.eq.${selectedModule},modulo.eq.${selectedModule}`)
     }
 
-    try {
-      const logs = await rows<any>(q)
-      if (logs && logs.length > 0) return logs
-    } catch (err) {
-      console.error('[AUDITORIA] Error consultando audit_logs:', err)
+    const { data: logs, error } = await q
+    if (error) {
+      console.error('[AUDITORIA] Error consultando audit_logs:', error)
+      throw new Error(error.message)
     }
-
-    // Fallback directo sin filtros para garantizar visibilidad total
-    try {
-      const fallback = await rows<any>(supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(100))
-      return fallback || []
-    } catch {
-      return []
-    }
+    return logs || []
   }, [companyId, selectedModule])
 
   const logs = data.data ?? []
@@ -99,6 +91,17 @@ export default function AuditoriaPage() {
           />
         </div>
       </div>
+
+      {/* Alerta visible si hay error en Supabase / RLS */}
+      {data.error && (
+        <div className="rounded-2xl border border-rose-500/40 bg-rose-950/40 p-4 text-xs text-rose-200 animate-fade-in">
+          <p className="font-bold text-rose-300">Aviso de Auditoría en Supabase:</p>
+          <p className="font-mono mt-1 text-[11px]">{data.error}</p>
+          <p className="mt-2 text-sand-200/70">
+            Ejecuta el script SQL de auditoría en el SQL Editor de tu proyecto Supabase para habilitar la tabla y sus permisos RLS.
+          </p>
+        </div>
+      )}
 
       {/* Tabla de Logs */}
       {data.loading && !data.data ? (

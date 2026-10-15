@@ -203,3 +203,31 @@ export async function updateOrderStatusAction({
     return { success: false, error: err?.message || 'Error al actualizar estado del pedido' }
   }
 }
+
+/**
+ * Elimina una cotización u orden en Supabase limpiando items de pedido y la orden
+ */
+export async function deleteOrderAction(orderId: string) {
+  try {
+    const admin = getAdminClient()
+    const userClient = createSupabaseServer()
+
+    // 1. Eliminar primero los items de la orden para evitar violaciones de clave foránea
+    await admin.from('order_items').delete().eq('order_id', orderId)
+    await userClient.from('order_items').delete().eq('order_id', orderId)
+
+    // 2. Eliminar la orden
+    let res = await admin.from('orders').delete().eq('id', orderId)
+    if (res.error) {
+      res = await userClient.from('orders').delete().eq('id', orderId)
+    }
+
+    if (res.error) {
+      return { success: false, error: res.error.message }
+    }
+
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Error al eliminar cotización' }
+  }
+}

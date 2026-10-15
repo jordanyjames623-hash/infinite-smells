@@ -437,13 +437,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   async function signOut() {
     try {
-      await registrarAuditoria({ modulo: 'seguridad', accion: 'logout admin', detalle: { email: profile?.email || email } })
-    } catch {}
-    try {
+      void registrarAuditoria({ modulo: 'seguridad', accion: 'logout admin', detalle: { email: profile?.email || email } })
+      void signOutServerAction()
       await supabase.auth.signOut()
-    } catch {}
-    try {
-      await signOutServerAction()
     } catch {}
     router.replace('/admin/login')
   }

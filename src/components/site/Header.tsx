@@ -172,9 +172,8 @@ export function Header() {
             </button>
             <Link
               href="/carrito"
-              onClick={() => router.push('/carrito')}
               aria-label={`Carrito, ${count} artículos`}
-              className={`relative grid h-10 w-10 place-items-center rounded-full transition active:scale-95 ${
+              className={`relative grid h-10 w-10 place-items-center rounded-full transition active:scale-95 cursor-pointer ${
                 dark ? 'hover:bg-white/10' : 'hover:bg-white/50'
               }`}
             >
@@ -266,12 +265,9 @@ export function Header() {
             ))}
             <Link
               href="/carrito"
-              onClick={() => {
-                setOpen(false)
-                router.push('/carrito')
-              }}
+              onClick={() => setOpen(false)}
               style={{ animationDelay: '300ms' }}
-              className="animate-fade-up py-5 font-display text-4xl font-medium text-sand-200"
+              className="animate-fade-up py-5 font-display text-4xl font-medium text-sand-200 cursor-pointer"
             >
               Carrito{count > 0 ? ` (${count})` : ''}
             </Link>

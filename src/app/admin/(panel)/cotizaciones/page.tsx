@@ -29,6 +29,7 @@ import { printReceipt } from '@/lib/receipt'
 import { buildQuotationMessage } from '@/lib/whatsapp'
 import { createQuotationOrder, type QuotationItemInput } from '@/actions/sales'
 import { registrarAuditoria } from '@/lib/audit'
+import { deleteOrderAction } from '@/actions/orders'
 
 interface ProductCatalogItem {
   id: string
@@ -357,13 +358,19 @@ export default function CotizacionesPage() {
     if (!quotationToDelete) return
     setBusy(true)
     try {
-      await supabase.from('order_items').delete().eq('order_id', quotationToDelete.id)
-      const { error } = await supabase.from('orders').delete().eq('id', quotationToDelete.id)
-      if (error) {
-        toast(error.message || 'Error al eliminar cotización', 'err')
-        setQuotationToDelete(null)
-        return
+      // 1. Probar eliminación mediante Server Action con bypass seguro
+      const srvRes = await deleteOrderAction(quotationToDelete.id)
+      if (!srvRes.success) {
+        // Fallback directo en cliente
+        await supabase.from('order_items').delete().eq('order_id', quotationToDelete.id)
+        const { error } = await supabase.from('orders').delete().eq('id', quotationToDelete.id)
+        if (error) {
+          toast(srvRes.error || error.message || 'Error al eliminar cotización', 'err')
+          setQuotationToDelete(null)
+          return
+        }
       }
+
       await registrarAuditoria({
         companyId,
         modulo: 'cotizaciones',
