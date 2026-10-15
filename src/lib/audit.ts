@@ -19,6 +19,8 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams) {
       } = await supabase.auth.getUser()
       const effectiveCompanyId = params.companyId || 'c0000000-0000-0000-0000-000000000001'
 
+      const isDelete = params.accion.toLowerCase().includes('eliminar') || params.accion.toLowerCase().includes('delete')
+
       // Intento 1: esquema extendido (columnas en español y en inglés)
       const fullPayload = {
         company_id: effectiveCompanyId,
@@ -33,6 +35,7 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams) {
         registro_id: params.registro_id ? String(params.registro_id) : null,
         new_values: params.detalle || null,
         detalle: params.detalle || null,
+        old_values: isDelete ? params.detalle : null,
       }
 
       let res = await supabase.from('audit_logs').insert(fullPayload)
@@ -46,6 +49,7 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams) {
           module: params.modulo,
           entity_id: params.registro_id ? String(params.registro_id) : null,
           new_values: params.detalle || null,
+          old_values: isDelete ? params.detalle : null,
         }
         res = await supabase.from('audit_logs').insert(basePayload)
       }

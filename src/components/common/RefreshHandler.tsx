@@ -25,20 +25,8 @@ export function RefreshHandler() {
         ? navEntries[0].type === 'reload'
         : (performance as unknown as { navigation?: { type: number } }).navigation?.type === 1
 
-    if (isReload) {
-      const currentPath = window.location.pathname
-      // IMPORTANTE: En el catálogo público, tiendas de clientes (/catalogo/[slug]), productos y carrito,
-      // NUNCA se debe redirigir al inicio al hacer refresh para no expulsar al cliente de la tienda activa.
-      if (
-        currentPath.startsWith('/admin') &&
-        !currentPath.startsWith('/admin/login') &&
-        !currentPath.startsWith('/admin/registro')
-      ) {
-        if (currentPath !== '/admin') {
-          router.replace('/admin')
-        }
-      }
-    }
+    // En recargas de página (F5 / Cmd+R), conservar siempre la ruta actual del usuario
+    // sin redirigir al dashboard para no interrumpir el flujo de trabajo en subpáginas administrativas.
   }, [router])
 
   return null

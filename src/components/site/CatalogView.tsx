@@ -95,6 +95,28 @@ export function CatalogView({
     })
   }, [baseProducts, q, cat, onlyStock, showSales])
 
+  const regularCategories = useMemo(() => {
+    const seen = new Set<string>()
+    return (categories || []).filter((c) => {
+      const slug = (c.slug || '').toLowerCase()
+      const name = (c.name || '').toLowerCase()
+      if (slug.includes('decant') || name.includes('decant')) return false
+      if (
+        slug.includes('oferta') ||
+        name.includes('oferta') ||
+        slug.includes('promocion') ||
+        name.includes('promocion') ||
+        slug.includes('sale')
+      ) {
+        return false
+      }
+      if (seen.has(slug) || seen.has(name)) return false
+      seen.add(slug)
+      seen.add(name)
+      return true
+    })
+  }, [categories])
+
   async function handleVerifyCode(e: React.FormEvent) {
     e.preventDefault()
     const clean = wholesaleCodeInput.trim().toUpperCase()
@@ -207,9 +229,7 @@ export function CatalogView({
           Todo
         </button>
 
-        {categories
-          .filter((c) => c.slug !== 'decants' && c.slug !== 'decant')
-          .map((c) => (
+        {regularCategories.map((c) => (
             <button
               key={c.id}
               type="button"

@@ -465,28 +465,52 @@ export default function ComprasPage() {
   // Eliminar proveedor
   async function confirmDeleteSupplier() {
     if (!supplierToDelete) return
-    const id = supplierToDelete.id
+    const targetSupplier = {
+      id: supplierToDelete.id,
+      name: supplierToDelete.name,
+      rnc: supplierToDelete.rnc,
+      phone: supplierToDelete.phone,
+    }
+    const id = targetSupplier.id
     try {
-      const { error } = await supabase.from('suppliers').delete().eq('id', id)
-      if (error) {
-        const res = await deleteSupplierAction(id)
-        if (!res.success) {
-          toast(res.error || error.message || 'Error al eliminar proveedor', 'err')
+      let deleteOk = false
+      const { data: deletedRows, error: clientErr } = await supabase.from('suppliers').delete().eq('id', id).select()
+
+      if (!clientErr && deletedRows && deletedRows.length > 0) {
+        deleteOk = true
+      } else {
+        const srvRes = await deleteSupplierAction(id)
+        if (!srvRes.success) {
+          const errMsg = srvRes.error || clientErr?.message || 'Error al eliminar proveedor'
+          console.error('[PROVEEDORES] Error al eliminar proveedor:', errMsg)
+          toast(errMsg, 'err')
+          setSupplierToDelete(null)
           return
         }
+        deleteOk = true
       }
+
+      if (!deleteOk) {
+        toast('No se pudo confirmar la eliminación del proveedor', 'err')
+        setSupplierToDelete(null)
+        return
+      }
+
       await registrarAuditoria({
         companyId,
         modulo: 'proveedores',
         accion: 'eliminar proveedor',
         registro_id: id,
-        detalle: { name: supplierToDelete.name },
+        detalle: targetSupplier,
       })
+
       toast('Proveedor eliminado correctamente')
       setSupplierToDelete(null)
-      data.reload()
+      await data.reload()
     } catch (e: any) {
+      console.error('[PROVEEDORES] Excepción al eliminar proveedor:', e)
       toast(e?.message || 'Error al eliminar proveedor', 'err')
+      setSupplierToDelete(null)
     }
   }
 

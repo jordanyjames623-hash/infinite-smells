@@ -3,6 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { verifyServerTenantAccess } from '@/lib/serverAuth'
 import { checkCompanyPlanLimit } from './saas'
+import { registrarAuditoria } from '@/actions/audit'
 
 export interface CreateProductInput {
   companyId?: string | null
@@ -57,6 +58,25 @@ export async function createProductAction(input: CreateProductInput) {
 
     if (insErr) {
       return { success: false, error: insErr.message }
+    }
+
+    // Registrar auditoría formal en creación de producto
+    try {
+      await registrarAuditoria({
+        companyId: auth.effectiveCompanyId,
+        modulo: 'productos',
+        accion: 'crear producto',
+        registro_id: prod.id,
+        detalle: {
+          id: prod.id,
+          name: input.name.trim(),
+          brand: input.brand?.trim() || null,
+          sku: input.sku.trim(),
+          price: input.price,
+        },
+      })
+    } catch (auditErr: any) {
+      console.error('[AUDITORIA] Error registrando creación de producto:', auditErr?.message)
     }
 
     return { success: true, id: prod.id }

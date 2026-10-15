@@ -7,6 +7,34 @@ import { rows, useLoad } from '@/components/admin/hooks'
 import { Activity, Eye, Filter, Lock, Search, ShieldCheck } from 'lucide-react'
 import type { AuditLog } from '@/lib/types'
 
+function getLogModule(log: any): string {
+  if (log?.modulo && String(log.modulo).trim()) return log.modulo
+  if (log?.module && String(log.module).trim()) return log.module
+  if (log?.table_name) return log.table_name
+  const act = (log?.accion || log?.action || '').toLowerCase()
+  if (act.includes('producto') || act.includes('product')) return 'productos'
+  if (act.includes('proveedor') || act.includes('supplier')) return 'proveedores'
+  if (act.includes('cliente') || act.includes('customer')) return 'clientes'
+  if (act.includes('categor') || act.includes('category')) return 'categorías'
+  if (act.includes('cotiza') || act.includes('quote')) return 'cotizaciones'
+  if (act.includes('orden') || act.includes('order')) return 'pedidos'
+  if (act.includes('login') || act.includes('logout') || act.includes('auth')) return 'seguridad'
+  const sample = log?.detalle || log?.new_values || log?.old_values
+  if (sample) {
+    if (sample.sku || sample.price || sample.brand) return 'productos'
+    if (sample.rnc || sample.contact_name) return 'proveedores'
+    if (sample.customer_name || sample.order_number) return 'cotizaciones'
+  }
+  return 'general'
+}
+
+function getLogDetail(log: any): any {
+  if (log?.detalle && Object.keys(log.detalle).length > 0) return log.detalle
+  if (log?.new_values && Object.keys(log.new_values).length > 0) return log.new_values
+  if (log?.old_values && Object.keys(log.old_values).length > 0) return log.old_values
+  return null
+}
+
 export default function AuditoriaPage() {
   const { supabase, companyId } = useAdmin()
   const [search, setSearch] = useState('')
@@ -21,30 +49,28 @@ export default function AuditoriaPage() {
       .order('created_at', { ascending: false })
       .limit(200)
 
-    if (selectedModule) {
-      q = q.or(`module.eq.${selectedModule},modulo.eq.${selectedModule}`)
-    }
-
     const { data: logs, error } = await q
     if (error) {
       console.error('[AUDITORIA] Error consultando audit_logs:', error)
       throw new Error(error.message)
     }
     return logs || []
-  }, [companyId, selectedModule])
+  }, [companyId])
 
   const logs = data.data ?? []
 
   const filteredLogs = logs.filter((l: any) => {
     const act = (l.accion || l.action || '').toLowerCase()
-    const mod = (l.modulo || l.module || '').toLowerCase()
+    const mod = getLogModule(l).toLowerCase()
     const usr = (l.usuario_email || l.usuario_id || l.user_id || '').toLowerCase()
     const reg = (l.registro_id || l.entity_id || '').toLowerCase()
-    const q = search.toLowerCase()
-    return act.includes(q) || mod.includes(q) || usr.includes(q) || reg.includes(q)
+    const qTerm = search.toLowerCase()
+    const matchesSearch = !qTerm || act.includes(qTerm) || mod.includes(qTerm) || usr.includes(qTerm) || reg.includes(qTerm)
+    const matchesModule = !selectedModule || mod === selectedModule.toLowerCase()
+    return matchesSearch && matchesModule
   })
 
-  const modules = Array.from(new Set(logs.map((l: any) => l.modulo || l.module).filter(Boolean)))
+  const modules = Array.from(new Set(logs.map((l: any) => getLogModule(l)).filter(Boolean)))
 
   return (
     <div className="space-y-8">
@@ -142,9 +168,9 @@ export default function AuditoriaPage() {
                         {log.usuario_email || log.usuario_id || log.user_id || 'Personal Admin'}
                       </td>
                       <td className={td}>
-                        <Badge tone="blue">{log.modulo || log.module}</Badge>
+                        <Badge tone="blue">{getLogModule(log)}</Badge>
                       </td>
-                      <td className={`${td} font-medium text-sand-50`}>{log.accion || log.action}</td>
+                      <td className={`${td} font-medium text-sand-50`}>{log.accion || log.action || 'Evento'}</td>
                       <td className={`${td} text-right`}>
                         <button
                           type="button"
@@ -183,11 +209,11 @@ export default function AuditoriaPage() {
             <div className="grid grid-cols-3 gap-4 rounded-2xl border border-white/10 bg-white/[0.02] p-4">
               <div>
                 <span className="text-sand-200/50 uppercase tracking-wider block font-semibold">Acción</span>
-                <p className="text-sm font-bold text-sand-50 mt-0.5">{(selectedLog as any).accion || selectedLog.action}</p>
+                <p className="text-sm font-bold text-sand-50 mt-0.5">{(selectedLog as any).accion || selectedLog.action || 'Evento'}</p>
               </div>
               <div>
                 <span className="text-sand-200/50 uppercase tracking-wider block font-semibold">Módulo</span>
-                <p className="text-sm font-bold text-sand-50 mt-0.5">{(selectedLog as any).modulo || selectedLog.module}</p>
+                <p className="text-sm font-bold text-sand-50 mt-0.5">{getLogModule(selectedLog)}</p>
               </div>
               <div>
                 <span className="text-sand-200/50 uppercase tracking-wider block font-semibold">Usuario</span>
@@ -202,7 +228,11 @@ export default function AuditoriaPage() {
                   Estado Anterior
                 </span>
                 <pre className="overflow-x-auto font-mono text-[11px] text-sand-200/70 p-2 rounded bg-black/30">
-                  {selectedLog.old_values ? JSON.stringify(selectedLog.old_values, null, 2) : '— Ninguno —'}
+                  {selectedLog.old_values
+                    ? JSON.stringify(selectedLog.old_values, null, 2)
+                    : (selectedLog.action?.toLowerCase().includes('delete') || (selectedLog as any).accion?.toLowerCase().includes('eliminar'))
+                    ? JSON.stringify((selectedLog as any).detalle || selectedLog.new_values || '— Ninguno —', null, 2)
+                    : '— Ninguno —'}
                 </pre>
               </div>
 
@@ -212,10 +242,8 @@ export default function AuditoriaPage() {
                   Datos Nuevos / Detalle
                 </span>
                 <pre className="overflow-x-auto font-mono text-[11px] text-sand-200/70 p-2 rounded bg-black/30">
-                  {(selectedLog as any).detalle
-                    ? JSON.stringify((selectedLog as any).detalle, null, 2)
-                    : selectedLog.new_values
-                    ? JSON.stringify(selectedLog.new_values, null, 2)
+                  {getLogDetail(selectedLog)
+                    ? JSON.stringify(getLogDetail(selectedLog), null, 2)
                     : '— Ninguno —'}
                 </pre>
               </div>

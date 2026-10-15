@@ -3,6 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { verifyServerTenantAccess } from '@/lib/serverAuth'
+import { registrarAuditoria } from '@/actions/audit'
 
 export interface FlashSaleInput {
   storeId: string
@@ -770,6 +771,19 @@ export async function createQuotationOrder(params: QuotationInput) {
     const { error: itemsErr } = await admin.from('order_items').insert(itemsPayload)
     if (itemsErr) {
       console.warn('Aviso: error insertando items de cotización:', itemsErr.message)
+    }
+
+    // Registrar auditoría formal en creación de cotización
+    try {
+      await registrarAuditoria({
+        companyId: companyId,
+        modulo: 'cotizaciones',
+        accion: 'crear cotización',
+        registro_id: String(order.order_number),
+        detalle: { order_number: order.order_number, customer_name: order.customer_name, total: order.total },
+      })
+    } catch (auditErr: any) {
+      console.error('[AUDITORIA] Error registrando creación de cotización:', auditErr?.message)
     }
 
     return {

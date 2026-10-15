@@ -379,11 +379,18 @@ export default function ProductosPage() {
 
   async function handleConfirmDelete() {
     if (!edit?.id) return
+    const targetProduct = {
+      id: edit.id,
+      name: edit.name,
+      sku: edit.sku,
+      brand: edit.brand,
+      price: edit.price,
+    }
     setBusy(true)
     try {
-      await supabase.from('inventory').delete().eq('product_id', edit.id)
-      await supabase.from('product_costs').delete().eq('product_id', edit.id)
-      const { error } = await supabase.from('products').delete().eq('id', edit.id)
+      await supabase.from('inventory').delete().eq('product_id', targetProduct.id)
+      await supabase.from('product_costs').delete().eq('product_id', targetProduct.id)
+      const { error } = await supabase.from('products').delete().eq('id', targetProduct.id)
       if (error) {
         toast(error.message || 'Error al eliminar producto', 'err')
         setConfirmDelete(false)
@@ -393,8 +400,8 @@ export default function ProductosPage() {
         companyId,
         modulo: 'productos',
         accion: 'eliminar producto',
-        registro_id: edit.id,
-        detalle: { name: edit.name, sku: edit.sku },
+        registro_id: targetProduct.id,
+        detalle: targetProduct,
       })
       toast('Producto eliminado')
       setConfirmDelete(false)

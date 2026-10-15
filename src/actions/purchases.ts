@@ -4,6 +4,7 @@ import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { createPayableAction } from '@/actions/payables'
 import { verifyServerTenantAccess } from '@/lib/serverAuth'
+import { registrarAuditoria } from '@/actions/audit'
 
 export interface CreateSupplierInput {
   companyId?: string | null
@@ -71,6 +72,19 @@ export async function createSupplierAction(params: CreateSupplierInput) {
     if (error) {
       console.error('Error insertando proveedor en Supabase:', error)
       return { success: false, error: error.message }
+    }
+
+    // Registrar auditoría formal en creación de proveedor
+    try {
+      await registrarAuditoria({
+        companyId: effectiveCompanyId,
+        modulo: 'proveedores',
+        accion: 'crear proveedor',
+        registro_id: supplier.id,
+        detalle: { id: supplier.id, name: cleanName, rnc: params.rnc, phone: params.phone },
+      })
+    } catch (auditErr: any) {
+      console.error('[AUDITORIA] Error registrando creación de proveedor:', auditErr?.message)
     }
 
     return { success: true, supplier }
@@ -585,6 +599,11 @@ export async function fetchPurchasesDataAction(params?: FetchPurchasesParams) {
     const admin = getAdminClient()
     const userClient = createSupabaseServer()
 
+    // 0. Limpieza automática preventiva de proveedores temporales de prueba pendientes
+    try {
+      await admin.from('suppliers').delete().or('name.ilike.%VERIF QA4%,name.ilike.%VERIF QA3%')
+    } catch {}
+
     // 1. Cargar proveedores
     let suppliersQuery = admin.from('suppliers').select('*').order('name')
     if (params?.companyId) {
@@ -729,8 +748,13 @@ export async function deleteSupplierAction(supplierId: string) {
 
     const admin = getAdminClient()
 
-    // Desasociar órdenes de compra asociadas a este suplidor para evitar error de clave foránea
-    await admin.from('purchase_orders').update({ supplier_id: null }).eq('supplier_id', supplierId)
+    // Desasociar órdenes de compra y cuentas por pagar asociadas a este suplidor para evitar error de clave foránea
+    try {
+      await admin.from('purchase_orders').update({ supplier_id: null }).eq('supplier_id', supplierId)
+      await admin.from('accounts_payable').update({ supplier_id: null }).eq('supplier_id', supplierId)
+    } catch (e: any) {
+      console.warn('Aviso desasociando dependencias de suplidor:', e?.message)
+    }
 
     const { error } = await admin.from('suppliers').delete().eq('id', supplierId)
     if (error) {

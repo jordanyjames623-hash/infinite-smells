@@ -39,14 +39,19 @@ export default function CategoriasPage() {
     setBusy(true)
     try {
       const payload = { company_id: companyId, name: edit.name.trim(), slug: edit.slug.trim() || slugify(edit.name), sort_order: Number(edit.sort_order) || 0, active: edit.active }
-      if (edit.id) await run(supabase.from('categories').update(payload).eq('id', edit.id))
-      else await run(supabase.from('categories').insert(payload))
+      let catId = edit.id
+      if (catId) {
+        await run(supabase.from('categories').update(payload).eq('id', catId))
+      } else {
+        const { data: newCat } = await supabase.from('categories').insert(payload).select('id').single()
+        if (newCat) catId = newCat.id
+      }
       await registrarAuditoria({
         companyId,
         modulo: 'categorias',
         accion: edit.id ? 'editar categoría' : 'crear categoría',
-        registro_id: edit.id || null,
-        detalle: { name: payload.name, slug: payload.slug },
+        registro_id: catId || null,
+        detalle: { id: catId, name: payload.name, slug: payload.slug },
       })
       toast('Categoría guardada')
       setEdit(null)
@@ -60,9 +65,10 @@ export default function CategoriasPage() {
 
   async function handleConfirmDelete() {
     if (!edit?.id) return
+    const targetCat = { id: edit.id, name: edit.name, slug: edit.slug }
     setBusy(true)
     try {
-      const { error } = await supabase.from('categories').delete().eq('id', edit.id)
+      const { error } = await supabase.from('categories').delete().eq('id', targetCat.id)
       if (error) {
         toast(error.message || 'Error al eliminar categoría', 'err')
         setConfirmDelete(false)
@@ -72,15 +78,8 @@ export default function CategoriasPage() {
         companyId,
         modulo: 'categorias',
         accion: 'eliminar categoría',
-        registro_id: edit.id,
-        detalle: { name: edit.name, slug: edit.slug },
-      })
-      await registrarAuditoria({
-        companyId,
-        modulo: 'categorias',
-        accion: 'eliminar categoría',
-        registro_id: edit.id,
-        detalle: { name: edit.name },
+        registro_id: targetCat.id,
+        detalle: targetCat,
       })
       toast('Categoría eliminada')
       setConfirmDelete(false)
