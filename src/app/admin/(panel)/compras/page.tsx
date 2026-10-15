@@ -305,13 +305,17 @@ export default function ComprasPage() {
         return toast(res.error || 'Error al guardar proveedor', 'err')
       }
 
-      await registrarAuditoria({
-        companyId,
-        modulo: 'proveedores',
-        accion: 'CREATE',
-        registro_id: res.supplier?.id || null,
-        detalle: { id: res.supplier?.id, nombre: supplierForm.name, telefono: supplierForm.phone, rnc: supplierForm.rnc },
-      })
+      try {
+        await registrarAuditoria({
+          companyId,
+          modulo: 'proveedores',
+          accion: 'CREATE',
+          registro_id: res.supplier?.id || null,
+          detalle: { id: res.supplier?.id, nombre: supplierForm.name, telefono: supplierForm.phone, rnc: supplierForm.rnc },
+        })
+      } catch (auditErr: any) {
+        console.error('AUDIT FAILED:', auditErr)
+      }
       toast('Proveedor registrado con éxito en el directorio')
       setModalSupplier(false)
       setSupplierForm({ name: '', rnc: '', contact_name: '', phone: '', email: '', address: '', notes: '' })
@@ -496,18 +500,22 @@ export default function ComprasPage() {
         return
       }
 
-      await registrarAuditoria({
-        companyId,
-        modulo: 'proveedores',
-        accion: 'DELETE',
-        registro_id: id,
-        detalle: {
-          id: targetSupplier.id,
-          nombre: targetSupplier.name,
-          telefono: targetSupplier.phone,
-          rnc: targetSupplier.rnc,
-        },
-      })
+      try {
+        await registrarAuditoria({
+          companyId,
+          modulo: 'proveedores',
+          accion: 'DELETE',
+          registro_id: id,
+          detalle: {
+            id: targetSupplier.id,
+            nombre: targetSupplier.name,
+            telefono: targetSupplier.phone,
+            rnc: targetSupplier.rnc,
+          },
+        })
+      } catch (auditErr: any) {
+        console.error('AUDIT FAILED:', auditErr)
+      }
 
       toast('Proveedor eliminado correctamente')
       setSupplierToDelete(null)

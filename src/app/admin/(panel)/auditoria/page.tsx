@@ -90,8 +90,10 @@ export default function AuditoriaPage() {
     const matchesModule =
       !selectedModule ||
       mod === selectedModule.toLowerCase() ||
-      (selectedModule.toLowerCase() === 'pedidos' && mod === 'orders') ||
-      (selectedModule.toLowerCase() === 'cotizaciones' && mod === 'orders')
+      (selectedModule.toLowerCase() === 'pedidos' && (mod === 'orders' || mod === 'pedido')) ||
+      (selectedModule.toLowerCase() === 'cotizaciones' && (mod === 'orders' || mod === 'cotizacion')) ||
+      (selectedModule.toLowerCase() === 'productos' && (mod === 'products' || mod === 'producto')) ||
+      (selectedModule.toLowerCase() === 'proveedores' && (mod === 'suppliers' || mod === 'proveedor'))
     return matchesSearch && matchesModule
   })
 

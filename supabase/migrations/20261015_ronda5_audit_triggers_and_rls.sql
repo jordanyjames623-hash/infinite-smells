@@ -78,7 +78,7 @@ BEGIN
     ELSIF v_module = 'orders' THEN v_module := 'orders';
     END IF;
 
-    -- Extraer ID y company_id
+    -- Extraer ID y company_id garantizado
     IF TG_OP = 'DELETE' THEN
         v_entity_id := OLD.id::text;
         BEGIN
@@ -100,6 +100,9 @@ BEGIN
         END IF;
     END IF;
 
+    -- Si company_id es nulo, asignar el id principal de Infinite Smells para no violar NOT NULL
+    v_company_id := COALESCE(v_company_id, 'c0000000-0000-0000-0000-000000000001'::uuid);
+
     -- Obtener usuario autenticado si existe en el contexto
     BEGIN
         v_user_id := auth.uid();
@@ -107,34 +110,54 @@ BEGIN
         v_user_id := NULL;
     END;
 
-    -- Insertar log de auditoría
-    INSERT INTO public.audit_logs (
-        company_id,
-        user_id,
-        usuario_id,
-        action,
-        accion,
-        module,
-        modulo,
-        entity_id,
-        registro_id,
-        old_values,
-        new_values,
-        detalle
-    ) VALUES (
-        v_company_id,
-        v_user_id,
-        v_user_id,
-        v_op,
-        v_op,
-        v_module,
-        v_module,
-        v_entity_id,
-        v_entity_id,
-        v_old,
-        COALESCE(v_new, v_old),
-        COALESCE(v_new, v_old)
-    );
+    -- Insertar log de auditoría (intenta primero con columnas bilingües y luego estándar)
+    BEGIN
+        INSERT INTO public.audit_logs (
+            company_id,
+            user_id,
+            usuario_id,
+            action,
+            accion,
+            module,
+            modulo,
+            entity_id,
+            registro_id,
+            old_values,
+            new_values,
+            detalle
+        ) VALUES (
+            v_company_id,
+            v_user_id,
+            v_user_id,
+            v_op,
+            v_op,
+            v_module,
+            v_module,
+            v_entity_id,
+            v_entity_id,
+            v_old,
+            COALESCE(v_new, v_old),
+            COALESCE(v_new, v_old)
+        );
+    EXCEPTION WHEN OTHERS THEN
+        INSERT INTO public.audit_logs (
+            company_id,
+            user_id,
+            action,
+            module,
+            entity_id,
+            old_values,
+            new_values
+        ) VALUES (
+            v_company_id,
+            v_user_id,
+            v_op,
+            v_module,
+            v_entity_id,
+            v_old,
+            COALESCE(v_new, v_old)
+        );
+    END;
 
     IF TG_OP = 'DELETE' THEN
         RETURN OLD;

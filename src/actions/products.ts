@@ -76,7 +76,7 @@ export async function createProductAction(input: CreateProductInput) {
         },
       })
     } catch (auditErr: any) {
-      console.error('[AUDITORIA] Error registrando creación de producto:', auditErr?.message)
+      console.error('AUDIT FAILED:', auditErr)
     }
 
     return { success: true, id: prod.id }

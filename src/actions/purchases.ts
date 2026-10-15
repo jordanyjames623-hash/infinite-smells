@@ -84,7 +84,7 @@ export async function createSupplierAction(params: CreateSupplierInput) {
         detalle: { id: supplier.id, nombre: cleanName, rnc: params.rnc, telefono: params.phone },
       })
     } catch (auditErr: any) {
-      console.error('[AUDITORIA] Error registrando creación de proveedor:', auditErr?.message)
+      console.error('AUDIT FAILED:', auditErr)
     }
 
     return { success: true, supplier }

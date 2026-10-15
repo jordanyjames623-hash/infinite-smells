@@ -361,38 +361,44 @@ export default function ProductosPage() {
         await saveProductWholesalePriceAction(id, edit.wholesale_price.trim() !== '' ? Number(edit.wholesale_price) : null)
       }
       if (edit.id) {
-        await registrarAuditoria({
-          companyId,
-          modulo: 'productos',
-          accion: 'UPDATE',
-          registro_id: id,
-          detalle: {
-            id,
-            nombre: payload.name,
-            sku: payload.sku,
-            precio: payload.price,
-            marca: payload.brand,
-            cambios: {
-              precio_anterior: edit.price,
-              precio_nuevo: payload.price,
-              activo: payload.active,
+        try {
+          await registrarAuditoria({
+            companyId,
+            modulo: 'productos',
+            accion: 'UPDATE',
+            registro_id: id,
+            detalle: {
+              id,
+              nombre: payload.name,
+              sku: payload.sku,
+              cambios: {
+                precio_anterior: edit.price,
+                precio_nuevo: payload.price,
+                activo: payload.active,
+              },
             },
-          },
-        })
+          })
+        } catch (auditErr: any) {
+          console.error('AUDIT FAILED:', auditErr)
+        }
       } else {
-        await registrarAuditoria({
-          companyId,
-          modulo: 'productos',
-          accion: 'CREATE',
-          registro_id: id,
-          detalle: {
-            id,
-            nombre: payload.name,
-            sku: payload.sku,
-            precio: payload.price,
-            marca: payload.brand,
-          },
-        })
+        try {
+          await registrarAuditoria({
+            companyId,
+            modulo: 'productos',
+            accion: 'CREATE',
+            registro_id: id,
+            detalle: {
+              id,
+              nombre: payload.name,
+              sku: payload.sku,
+              precio: payload.price,
+              marca: payload.brand,
+            },
+          })
+        } catch (auditErr: any) {
+          console.error('AUDIT FAILED:', auditErr)
+        }
       }
       toast('Producto guardado')
       setEdit(null)
@@ -423,19 +429,23 @@ export default function ProductosPage() {
         setConfirmDelete(false)
         return
       }
-      await registrarAuditoria({
-        companyId,
-        modulo: 'productos',
-        accion: 'DELETE',
-        registro_id: targetProduct.id,
-        detalle: {
-          id: targetProduct.id,
-          nombre: targetProduct.name,
-          sku: targetProduct.sku,
-          precio: targetProduct.price,
-          marca: targetProduct.brand,
-        },
-      })
+      try {
+        await registrarAuditoria({
+          companyId,
+          modulo: 'productos',
+          accion: 'DELETE',
+          registro_id: targetProduct.id,
+          detalle: {
+            id: targetProduct.id,
+            nombre: targetProduct.name,
+            sku: targetProduct.sku,
+            precio: targetProduct.price,
+            marca: targetProduct.brand,
+          },
+        })
+      } catch (auditErr: any) {
+        console.error('AUDIT FAILED:', auditErr)
+      }
       toast('Producto eliminado')
       setConfirmDelete(false)
       setEdit(null)
