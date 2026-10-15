@@ -18,11 +18,11 @@ const isValidUuid = (val: any): boolean =>
 
 /**
  * Registra un evento de trazabilidad inmutable en la tabla audit_logs de Supabase.
- * Esquema canónico real de producción: (action, module, entity_id, user_id, old_values, new_values, created_at)
+ * Soporta el esquema en español (modulo, accion, registro_id, detalle, usuario_id)
+ * y el esquema en inglés (action, module, entity_id, user_id, new_values).
  * Nota: La tabla audit_logs en producción NO posee columna company_id.
  */
 export async function registrarAuditoria(params: RegistrarAuditoriaParams): Promise<{ success: boolean; error?: string }> {
-  // Advertir si falta la clave de servicio en el entorno de servidor
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
     console.error('[AUDITORIA] FALTA SUPABASE_SERVICE_ROLE_KEY en el entorno')
   }
@@ -66,48 +66,76 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams): Prom
     const finalOld = isDelete ? (safeDetail || safeOld) : safeOld
     const finalNew = safeDetail
 
-    // Payload canónico estricto usando ÚNICAMENTE las columnas reales de audit_logs:
-    // (action, module, entity_id, user_id, old_values, new_values)
-    const canonicalPayload = {
-      user_id: userId,
-      action: finalAction,
-      module: moduleNormalized,
-      entity_id: params.registro_id ? String(params.registro_id) : null,
-      old_values: finalOld,
-      new_values: finalNew,
-    }
-
-    // Reintento alternativo solo con action='INSERT' si la acción es CREATE y existe CHECK constraint en base de datos
+    // Intentos ordenados según las columnas existentes en producción
     const payloads = [
-      canonicalPayload,
-      ...(finalAction === 'CREATE' ? [{ ...canonicalPayload, action: 'INSERT' }] : []),
+      // 1. Esquema real en español (confirmado por PostgreSQL HINT modulo)
+      {
+        usuario_id: userId,
+        user_id: userId,
+        accion: finalAction,
+        action: finalAction,
+        modulo: moduleNormalized,
+        module: moduleNormalized,
+        registro_id: params.registro_id ? String(params.registro_id) : null,
+        entity_id: params.registro_id ? String(params.registro_id) : null,
+        detalle: finalNew,
+        new_values: finalNew,
+        old_values: finalOld,
+      },
+      // 2. Solo columnas en español
+      {
+        usuario_id: userId,
+        accion: finalAction,
+        modulo: moduleNormalized,
+        registro_id: params.registro_id ? String(params.registro_id) : null,
+        detalle: finalNew,
+      },
+      // 3. Solo columnas en inglés
+      {
+        user_id: userId,
+        action: finalAction,
+        module: moduleNormalized,
+        entity_id: params.registro_id ? String(params.registro_id) : null,
+        new_values: finalNew,
+        old_values: finalOld,
+      },
+      // 4. Fallback con INSERT si hay CHECK constraint
+      ...(finalAction === 'CREATE' ? [
+        {
+          usuario_id: userId,
+          accion: 'INSERT',
+          modulo: moduleNormalized,
+          registro_id: params.registro_id ? String(params.registro_id) : null,
+          detalle: finalNew,
+        }
+      ] : []),
     ]
 
     let lastError: any = null
 
-    // Intento 1: Con cliente admin (service_role si está configurado, o anon)
+    // Intento 1: Con cliente admin
     for (let i = 0; i < payloads.length; i++) {
       const p = payloads[i]
       const res = await (admin.from('audit_logs') as any).insert(p)
       if (!res.error) {
-        console.log(`[AUDITORIA SERVER] Evento registrado exitosamente: action=${p.action}, module=${p.module}`)
+        console.log(`[AUDITORIA SERVER] Evento registrado con éxito en intento ${i + 1}`)
         return { success: true }
       }
       lastError = res.error
     }
 
-    // Intento 2: Con cliente de usuario autenticado (aprovechando políticas RLS de authenticated)
+    // Intento 2: Con cliente de usuario autenticado
     for (let i = 0; i < payloads.length; i++) {
       const p = payloads[i]
       const res = await (userClient.from('audit_logs') as any).insert(p)
       if (!res.error) {
-        console.log(`[AUDITORIA SERVER] Evento registrado exitosamente: action=${p.action}, module=${p.module}`)
+        console.log(`[AUDITORIA SERVER] Evento registrado con éxito en userClient intento ${i + 1}`)
         return { success: true }
       }
       lastError = res.error
     }
 
-    const errorMsg = lastError?.message || lastError?.error_description || JSON.stringify(lastError) || 'Error desconocido al insertar en audit_logs'
+    const errorMsg = lastError?.message || lastError?.error_description || JSON.stringify(lastError) || 'Error al insertar en audit_logs'
     console.error('[AUDITORIA SERVER] Error al insertar audit_logs:', errorMsg)
     return { success: false, error: errorMsg }
   } catch (err: any) {

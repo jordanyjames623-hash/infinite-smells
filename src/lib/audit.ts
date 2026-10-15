@@ -58,19 +58,32 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams): Prom
       const finalOld = isDelete ? (safeDetail || safeOld) : safeOld
       const finalNew = safeDetail
 
-      // Payload canónico estricto (SIN company_id)
-      const canonicalPayload = {
-        user_id: user?.id || null,
-        action: finalAction,
-        module: moduleNormalized,
-        entity_id: params.registro_id ? String(params.registro_id) : null,
-        old_values: finalOld,
-        new_values: finalNew,
-      }
-
+      // Intentos cliente: español primero (esquema real de DB) y luego inglés
       const payloads = [
-        canonicalPayload,
-        ...(finalAction === 'CREATE' ? [{ ...canonicalPayload, action: 'INSERT' }] : []),
+        {
+          usuario_id: user?.id || null,
+          accion: finalAction,
+          modulo: moduleNormalized,
+          registro_id: params.registro_id ? String(params.registro_id) : null,
+          detalle: finalNew,
+        },
+        {
+          user_id: user?.id || null,
+          action: finalAction,
+          module: moduleNormalized,
+          entity_id: params.registro_id ? String(params.registro_id) : null,
+          old_values: finalOld,
+          new_values: finalNew,
+        },
+        ...(finalAction === 'CREATE' ? [
+          {
+            usuario_id: user?.id || null,
+            accion: 'INSERT',
+            modulo: moduleNormalized,
+            registro_id: params.registro_id ? String(params.registro_id) : null,
+            detalle: finalNew,
+          }
+        ] : []),
       ]
 
       for (const p of payloads) {
