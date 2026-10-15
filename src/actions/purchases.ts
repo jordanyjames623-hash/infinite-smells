@@ -79,9 +79,9 @@ export async function createSupplierAction(params: CreateSupplierInput) {
       await registrarAuditoria({
         companyId: effectiveCompanyId,
         modulo: 'proveedores',
-        accion: 'crear proveedor',
+        accion: 'CREATE',
         registro_id: supplier.id,
-        detalle: { id: supplier.id, name: cleanName, rnc: params.rnc, phone: params.phone },
+        detalle: { id: supplier.id, nombre: cleanName, rnc: params.rnc, telefono: params.phone },
       })
     } catch (auditErr: any) {
       console.error('[AUDITORIA] Error registrando creación de proveedor:', auditErr?.message)

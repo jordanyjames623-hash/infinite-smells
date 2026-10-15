@@ -308,9 +308,9 @@ export default function ComprasPage() {
       await registrarAuditoria({
         companyId,
         modulo: 'proveedores',
-        accion: 'crear proveedor',
+        accion: 'CREATE',
         registro_id: res.supplier?.id || null,
-        detalle: { name: supplierForm.name, phone: supplierForm.phone },
+        detalle: { id: res.supplier?.id, nombre: supplierForm.name, telefono: supplierForm.phone, rnc: supplierForm.rnc },
       })
       toast('Proveedor registrado con éxito en el directorio')
       setModalSupplier(false)
@@ -499,9 +499,14 @@ export default function ComprasPage() {
       await registrarAuditoria({
         companyId,
         modulo: 'proveedores',
-        accion: 'eliminar proveedor',
+        accion: 'DELETE',
         registro_id: id,
-        detalle: targetSupplier,
+        detalle: {
+          id: targetSupplier.id,
+          nombre: targetSupplier.name,
+          telefono: targetSupplier.phone,
+          rnc: targetSupplier.rnc,
+        },
       })
 
       toast('Proveedor eliminado correctamente')

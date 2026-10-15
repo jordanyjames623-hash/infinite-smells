@@ -186,13 +186,14 @@ export async function updateOrderStatusAction({
       await registrarAuditoria({
         companyId: order.company_id,
         modulo: 'pedidos',
-        accion: `cambio de estado de pedido a ${nextStatus}`,
+        accion: 'UPDATE',
         registro_id: order.id,
         detalle: {
+          id: order.id,
           order_number: order.order_number,
-          previous_status: previousStatus,
-          next_status: nextStatus,
-          customer_name: order.customer_name,
+          estado_anterior: previousStatus,
+          estado_nuevo: nextStatus,
+          cliente: order.customer_name,
         },
       })
     } catch {}
@@ -212,6 +213,13 @@ export async function deleteOrderAction(orderId: string) {
     const admin = getAdminClient()
     const userClient = createSupabaseServer()
 
+    // 0. Capturar orden antes de eliminar para auditoría
+    const { data: orderToDelete } = await admin
+      .from('orders')
+      .select('id, order_number, customer_name, company_id')
+      .eq('id', orderId)
+      .maybeSingle()
+
     // 1. Eliminar primero los items de la orden para evitar violaciones de clave foránea
     await admin.from('order_items').delete().eq('order_id', orderId)
     await userClient.from('order_items').delete().eq('order_id', orderId)
@@ -224,6 +232,22 @@ export async function deleteOrderAction(orderId: string) {
 
     if (res.error) {
       return { success: false, error: res.error.message }
+    }
+
+    if (orderToDelete) {
+      try {
+        await registrarAuditoria({
+          companyId: orderToDelete.company_id,
+          modulo: 'pedidos',
+          accion: 'DELETE',
+          registro_id: orderToDelete.id,
+          detalle: {
+            id: orderToDelete.id,
+            order_number: orderToDelete.order_number,
+            cliente: orderToDelete.customer_name,
+          },
+        })
+      } catch {}
     }
 
     return { success: true }

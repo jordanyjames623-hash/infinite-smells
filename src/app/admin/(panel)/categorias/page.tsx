@@ -46,13 +46,23 @@ export default function CategoriasPage() {
         const { data: newCat } = await supabase.from('categories').insert(payload).select('id').single()
         if (newCat) catId = newCat.id
       }
-      await registrarAuditoria({
-        companyId,
-        modulo: 'categorias',
-        accion: edit.id ? 'editar categoría' : 'crear categoría',
-        registro_id: catId || null,
-        detalle: { id: catId, name: payload.name, slug: payload.slug },
-      })
+      if (edit.id) {
+        await registrarAuditoria({
+          companyId,
+          modulo: 'categorias',
+          accion: 'UPDATE',
+          registro_id: catId,
+          detalle: { id: catId, nombre: payload.name, slug: payload.slug },
+        })
+      } else {
+        await registrarAuditoria({
+          companyId,
+          modulo: 'categorias',
+          accion: 'CREATE',
+          registro_id: catId,
+          detalle: { id: catId, nombre: payload.name, slug: payload.slug },
+        })
+      }
       toast('Categoría guardada')
       setEdit(null)
       data.reload()
@@ -77,9 +87,9 @@ export default function CategoriasPage() {
       await registrarAuditoria({
         companyId,
         modulo: 'categorias',
-        accion: 'eliminar categoría',
+        accion: 'DELETE',
         registro_id: targetCat.id,
-        detalle: targetCat,
+        detalle: { id: targetCat.id, nombre: targetCat.name, slug: targetCat.slug },
       })
       toast('Categoría eliminada')
       setConfirmDelete(false)

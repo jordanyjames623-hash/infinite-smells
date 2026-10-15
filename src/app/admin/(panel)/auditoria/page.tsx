@@ -59,6 +59,27 @@ export default function AuditoriaPage() {
 
   const logs = data.data ?? []
 
+  const FIXED_MODULES = [
+    'productos',
+    'proveedores',
+    'clientes',
+    'categorias',
+    'cotizaciones',
+    'pedidos',
+    'ofertas',
+    'cupones',
+    'empleados',
+    'caja',
+    'seguridad',
+  ]
+
+  const modules = Array.from(
+    new Set([
+      ...FIXED_MODULES,
+      ...logs.map((l: any) => getLogModule(l)).filter(Boolean),
+    ])
+  ).sort()
+
   const filteredLogs = logs.filter((l: any) => {
     const act = (l.accion || l.action || '').toLowerCase()
     const mod = getLogModule(l).toLowerCase()
@@ -66,11 +87,13 @@ export default function AuditoriaPage() {
     const reg = (l.registro_id || l.entity_id || '').toLowerCase()
     const qTerm = search.toLowerCase()
     const matchesSearch = !qTerm || act.includes(qTerm) || mod.includes(qTerm) || usr.includes(qTerm) || reg.includes(qTerm)
-    const matchesModule = !selectedModule || mod === selectedModule.toLowerCase()
+    const matchesModule =
+      !selectedModule ||
+      mod === selectedModule.toLowerCase() ||
+      (selectedModule.toLowerCase() === 'pedidos' && mod === 'orders') ||
+      (selectedModule.toLowerCase() === 'cotizaciones' && mod === 'orders')
     return matchesSearch && matchesModule
   })
-
-  const modules = Array.from(new Set(logs.map((l: any) => getLogModule(l)).filter(Boolean)))
 
   return (
     <div className="space-y-8">

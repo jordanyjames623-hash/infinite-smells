@@ -266,13 +266,33 @@ export default function ClientesPage() {
         if (c.id) await run(supabase.from('customer_codes').update(row).eq('id', c.id))
         else await run(supabase.from('customer_codes').insert(row))
       }
-      await registrarAuditoria({
-        companyId,
-        modulo: 'clientes',
-        accion: edit.id ? 'editar cliente' : 'crear cliente',
-        registro_id: id,
-        detalle: { name: edit.name, phone: edit.phone, credit_enabled: edit.credit_enabled },
-      })
+      if (edit.id) {
+        await registrarAuditoria({
+          companyId,
+          modulo: 'clientes',
+          accion: 'UPDATE',
+          registro_id: id,
+          detalle: {
+            id,
+            nombre: edit.name,
+            telefono: edit.phone,
+            credit_enabled: edit.credit_enabled,
+          },
+        })
+      } else {
+        await registrarAuditoria({
+          companyId,
+          modulo: 'clientes',
+          accion: 'CREATE',
+          registro_id: id,
+          detalle: {
+            id,
+            nombre: edit.name,
+            telefono: edit.phone,
+            credit_enabled: edit.credit_enabled,
+          },
+        })
+      }
       toast('Cliente guardado')
       setEdit(null)
       data.reload()
@@ -286,10 +306,15 @@ export default function ClientesPage() {
 
   async function handleConfirmDelete() {
     if (!edit?.id) return
+    const targetCustomer = {
+      id: edit.id,
+      nombre: edit.name,
+      telefono: edit.phone,
+    }
     setBusy(true)
     try {
-      await supabase.from('customer_codes').delete().eq('customer_id', edit.id)
-      const { error } = await supabase.from('customers').delete().eq('id', edit.id)
+      await supabase.from('customer_codes').delete().eq('customer_id', targetCustomer.id)
+      const { error } = await supabase.from('customers').delete().eq('id', targetCustomer.id)
       if (error) {
         toast(error.message || 'Error al eliminar cliente', 'err')
         setConfirmDelete(false)
@@ -298,9 +323,9 @@ export default function ClientesPage() {
       await registrarAuditoria({
         companyId,
         modulo: 'clientes',
-        accion: 'eliminar cliente',
-        registro_id: edit.id,
-        detalle: { name: edit.name, phone: edit.phone },
+        accion: 'DELETE',
+        registro_id: targetCustomer.id,
+        detalle: targetCustomer,
       })
       toast('Cliente eliminado')
       setConfirmDelete(false)

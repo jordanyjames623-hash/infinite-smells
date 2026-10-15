@@ -360,13 +360,40 @@ export default function ProductosPage() {
       if (id) {
         await saveProductWholesalePriceAction(id, edit.wholesale_price.trim() !== '' ? Number(edit.wholesale_price) : null)
       }
-      await registrarAuditoria({
-        companyId,
-        modulo: 'productos',
-        accion: edit.id ? 'editar producto' : 'crear producto',
-        registro_id: id,
-        detalle: { name: payload.name, price: payload.price, sku: payload.sku },
-      })
+      if (edit.id) {
+        await registrarAuditoria({
+          companyId,
+          modulo: 'productos',
+          accion: 'UPDATE',
+          registro_id: id,
+          detalle: {
+            id,
+            nombre: payload.name,
+            sku: payload.sku,
+            precio: payload.price,
+            marca: payload.brand,
+            cambios: {
+              precio_anterior: edit.price,
+              precio_nuevo: payload.price,
+              activo: payload.active,
+            },
+          },
+        })
+      } else {
+        await registrarAuditoria({
+          companyId,
+          modulo: 'productos',
+          accion: 'CREATE',
+          registro_id: id,
+          detalle: {
+            id,
+            nombre: payload.name,
+            sku: payload.sku,
+            precio: payload.price,
+            marca: payload.brand,
+          },
+        })
+      }
       toast('Producto guardado')
       setEdit(null)
       data.reload()
@@ -399,9 +426,15 @@ export default function ProductosPage() {
       await registrarAuditoria({
         companyId,
         modulo: 'productos',
-        accion: 'eliminar producto',
+        accion: 'DELETE',
         registro_id: targetProduct.id,
-        detalle: targetProduct,
+        detalle: {
+          id: targetProduct.id,
+          nombre: targetProduct.name,
+          sku: targetProduct.sku,
+          precio: targetProduct.price,
+          marca: targetProduct.brand,
+        },
       })
       toast('Producto eliminado')
       setConfirmDelete(false)

@@ -65,14 +65,14 @@ export async function createProductAction(input: CreateProductInput) {
       await registrarAuditoria({
         companyId: auth.effectiveCompanyId,
         modulo: 'productos',
-        accion: 'crear producto',
+        accion: 'CREATE',
         registro_id: prod.id,
         detalle: {
           id: prod.id,
-          name: input.name.trim(),
-          brand: input.brand?.trim() || null,
+          nombre: input.name.trim(),
           sku: input.sku.trim(),
-          price: input.price,
+          precio: input.price,
+          marca: input.brand?.trim() || null,
         },
       })
     } catch (auditErr: any) {

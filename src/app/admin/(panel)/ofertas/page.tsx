@@ -10,7 +10,7 @@ import type { Product } from '@/lib/types'
 import { registrarAuditoria } from '@/lib/audit'
 
 export default function OfertasPage() {
-  const { supabase, toast } = useAdmin()
+  const { supabase, toast, companyId } = useAdmin()
   const [q, setQ] = useState('')
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
   const [percent, setPercent] = useState<number | ''>(15)
@@ -58,61 +58,63 @@ export default function OfertasPage() {
   const discountAmount = Math.round((basePrice * validPercent) / 100)
   const finalPrice = Math.max(0, basePrice - discountAmount)
 
-    async function applyDiscount() {
-    if (!selectedProduct) return;
+  async function applyDiscount() {
+    if (!selectedProduct) return
     if (!validPercent) {
-      toast("Ingresa un porcentaje de descuento válido", "err");
-      return;
+      toast('Ingresa un porcentaje de descuento válido', 'err')
+      return
     }
 
-    setBusy(true);
+    setBusy(true)
     try {
       await run(
         supabase
-          .from("products")
+          .from('products')
           .update({
             original_price: basePrice,
             price: finalPrice,
             discount_percent: validPercent,
           })
-          .eq("id", selectedProduct.id)
-      );
+          .eq('id', selectedProduct.id)
+      )
       await registrarAuditoria({
+        companyId,
         modulo: 'ofertas',
-        accion: 'aplicar oferta a producto',
+        accion: 'UPDATE',
         registro_id: selectedProduct.id,
-        detalle: { name: selectedProduct.name, discount_percent: validPercent, final_price: finalPrice },
-      });
-      toast(`Oferta de ${validPercent}% aplicada a ${selectedProduct.name}`);
-      setSelectedProduct(null);
-      products.reload();
+        detalle: { id: selectedProduct.id, nombre: selectedProduct.name, descuento_porcentaje: validPercent, precio_final: finalPrice },
+      })
+      toast(`Oferta de ${validPercent}% aplicada a ${selectedProduct.name}`)
+      setSelectedProduct(null)
+      products.reload()
     } catch (e: any) {
-      toast(errMsg(e), "err");
+      toast(errMsg(e), 'err')
     } finally {
-      setBusy(false);
+      setBusy(false)
     }
   }
 
-    async function removeDiscount(prod: Product) {
-    const orig = prod.original_price || prod.price;
-    setBusy(true);
+  async function removeDiscount(prod: Product) {
+    const orig = prod.original_price || prod.price
+    setBusy(true)
     try {
       await run(
         supabase
-          .from("products")
+          .from('products')
           .update({
             price: orig,
             discount_percent: 0,
           })
-          .eq("id", prod.id)
-      );
+          .eq('id', prod.id)
+      )
       await registrarAuditoria({
+        companyId,
         modulo: 'ofertas',
-        accion: 'remover oferta de producto',
+        accion: 'DELETE',
         registro_id: prod.id,
-        detalle: { name: prod.name },
-      });
-      toast(`Oferta removida de ${prod.name}`);
+        detalle: { id: prod.id, nombre: prod.name, precio_restaurado: orig },
+      })
+      toast(`Oferta removida de ${prod.name}`)
       if (selectedProduct?.id === prod.id) setSelectedProduct(null);
       products.reload();
     } catch (e: any) {

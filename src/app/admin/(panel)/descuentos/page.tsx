@@ -26,7 +26,7 @@ const toDraft = (c: CodeWithCustomer): Draft => ({
 })
 
 export default function DescuentosPage() {
-  const { supabase, toast } = useAdmin()
+  const { supabase, toast, companyId } = useAdmin()
   const [draft, setDraft] = useState<Record<string, Draft>>({})
   const [saving, setSaving] = useState('')
 
@@ -73,10 +73,11 @@ export default function DescuentosPage() {
           .eq('id', c.id),
       )
       await registrarAuditoria({
+        companyId,
         modulo: 'cupones',
-        accion: 'actualizar cupón de descuento',
+        accion: 'UPDATE',
         registro_id: c.id,
-        detalle: { code: c.code, percent: pct, fixed: Number(d.fixed) || 0, active: d.active },
+        detalle: { id: c.id, codigo: c.code, porcentaje: pct, fijo: Number(d.fixed) || 0, activo: d.active },
       })
       toast('Descuento actualizado')
       data.reload()

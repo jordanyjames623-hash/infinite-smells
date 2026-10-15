@@ -778,9 +778,9 @@ export async function createQuotationOrder(params: QuotationInput) {
       await registrarAuditoria({
         companyId: companyId,
         modulo: 'cotizaciones',
-        accion: 'crear cotización',
+        accion: 'CREATE',
         registro_id: String(order.order_number),
-        detalle: { order_number: order.order_number, customer_name: order.customer_name, total: order.total },
+        detalle: { id: order.id, order_number: order.order_number, cliente: order.customer_name, total: order.total },
       })
     } catch (auditErr: any) {
       console.error('[AUDITORIA] Error registrando creación de cotización:', auditErr?.message)

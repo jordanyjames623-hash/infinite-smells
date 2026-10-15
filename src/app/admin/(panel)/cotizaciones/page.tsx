@@ -309,9 +309,9 @@ export default function CotizacionesPage() {
       await registrarAuditoria({
         companyId,
         modulo: 'cotizaciones',
-        accion: 'crear cotización',
+        accion: 'CREATE',
         registro_id: String(res.quotation.order_number),
-        detalle: { customer_name: finalClientName, total },
+        detalle: { id: res.quotation.id, order_number: res.quotation.order_number, cliente: finalClientName, total },
       })
 
       toast(`¡Cotización #${res.quotation.order_number} generada con éxito!`)
@@ -374,9 +374,9 @@ export default function CotizacionesPage() {
       await registrarAuditoria({
         companyId,
         modulo: 'cotizaciones',
-        accion: 'eliminar cotización',
+        accion: 'DELETE',
         registro_id: String(quotationToDelete.order_number),
-        detalle: { order_number: quotationToDelete.order_number, customer_name: quotationToDelete.customer_name },
+        detalle: { id: quotationToDelete.id, order_number: quotationToDelete.order_number, cliente: quotationToDelete.customer_name },
       })
       toast('Cotización eliminada con éxito')
       setQuotationToDelete(null)

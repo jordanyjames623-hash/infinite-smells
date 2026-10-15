@@ -4,6 +4,7 @@ import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { checkCompanyPlanLimit } from './saas'
 import { verifyServerTenantAccess } from '@/lib/serverAuth'
+import { registrarAuditoria } from '@/actions/audit'
 
 export interface CreateEmployeeInput {
   companyId: string
@@ -498,6 +499,18 @@ export async function createEmployeeAction(input: CreateEmployeeInput) {
 
     const storeNames = (assignedStores || []).map((s) => s.name).join(', ') || 'Todas las sucursales'
 
+    try {
+      await registrarAuditoria({
+        companyId: input.companyId,
+        modulo: 'empleados',
+        accion: 'CREATE',
+        registro_id: newUserId,
+        detalle: { id: newUserId, nombre: fullName, codigo: code, rol: roleDisplayName },
+      })
+    } catch (auditErr: any) {
+      console.warn('[AUDITORIA] Aviso registrando empleado:', auditErr?.message)
+    }
+
     return {
       success: true,
       employee: {
@@ -588,6 +601,16 @@ export async function updateEmployeeAction(input: UpdateEmployeeInput) {
       })
     }
 
+    try {
+      await registrarAuditoria({
+        companyId: input.companyId,
+        modulo: 'empleados',
+        accion: 'UPDATE',
+        registro_id: input.userId,
+        detalle: { id: input.userId, nombre: input.fullName, telefono: input.phone },
+      })
+    } catch {}
+
     return { success: true, message: 'Datos del empleado actualizados con éxito' }
   } catch (err: any) {
     console.error('Error en updateEmployeeAction:', err)
@@ -606,6 +629,16 @@ export async function toggleEmployeeStatusAction(userId: string, companyId: stri
       admin.from('profiles').update({ active }).eq('id', userId),
       admin.from('user_company_access').update({ active }).eq('user_id', userId).eq('company_id', companyId),
     ])
+
+    try {
+      await registrarAuditoria({
+        companyId,
+        modulo: 'empleados',
+        accion: 'UPDATE',
+        registro_id: userId,
+        detalle: { id: userId, activo: active },
+      })
+    } catch {}
 
     return { success: true, active }
   } catch (err: any) {

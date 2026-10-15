@@ -8,10 +8,35 @@ export type { RegistrarAuditoriaParams }
  * Soporta ejecución tanto en cliente (browser con JWT autenticado) como en servidor.
  */
 export async function registrarAuditoria(params: RegistrarAuditoriaParams) {
-  let insertedOnClient = false
+  let inserted = false
 
-  // 1. Si estamos en el navegador, insertar directamente con el cliente autenticado
-  if (typeof window !== 'undefined') {
+  // Normalizar acción a estándar UPPERCASE: 'CREATE' | 'UPDATE' | 'DELETE'
+  const actRaw = String(params.accion || 'CREATE').toUpperCase()
+  const isDelete = actRaw.includes('DELETE') || actRaw.includes('ELIMIN')
+  const finalAction = isDelete
+    ? 'DELETE'
+    : (actRaw.includes('UPDATE') || actRaw.includes('EDIT') || actRaw.includes('ACTUALIZ'))
+    ? 'UPDATE'
+    : 'CREATE'
+
+  const moduleNormalized = String(params.modulo || 'general').toLowerCase()
+
+  // 1. Invocar Server Action como método primario con credenciales seguras
+  try {
+    const srvRes = await registrarAuditoriaAction({
+      ...params,
+      accion: finalAction,
+      modulo: moduleNormalized,
+    })
+    if (srvRes && srvRes.success) {
+      inserted = true
+    }
+  } catch (srvErr: any) {
+    console.warn('[AUDITORIA] Falló inserción mediante server action:', srvErr?.message)
+  }
+
+  // 2. Si estamos en el navegador y el server action no confirmó, intentar directo en cliente
+  if (typeof window !== 'undefined' && !inserted) {
     try {
       const supabase = getSupabase()
       const {
@@ -19,62 +44,52 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams) {
       } = await supabase.auth.getUser()
       const effectiveCompanyId = params.companyId || 'c0000000-0000-0000-0000-000000000001'
 
-      const isDelete = params.accion.toLowerCase().includes('eliminar') || params.accion.toLowerCase().includes('delete')
-
-      // Intento 1: esquema extendido (columnas en español y en inglés)
-      const fullPayload = {
-        company_id: effectiveCompanyId,
-        user_id: user?.id || null,
-        usuario_id: user?.id || null,
-        usuario_email: user?.email || null,
-        action: params.accion,
-        accion: params.accion,
-        module: params.modulo,
-        modulo: params.modulo,
-        entity_id: params.registro_id ? String(params.registro_id) : null,
-        registro_id: params.registro_id ? String(params.registro_id) : null,
-        new_values: params.detalle || null,
-        detalle: params.detalle || null,
-        old_values: isDelete ? params.detalle : null,
-      }
-
-      let res = await supabase.from('audit_logs').insert(fullPayload)
-
-      // Intento 2: si falla por columna inexistente, usar esquema base garantizado
-      if (res.error) {
-        const basePayload = {
+      const payloads = [
+        {
           company_id: effectiveCompanyId,
           user_id: user?.id || null,
-          action: params.accion,
-          module: params.modulo,
+          action: finalAction,
+          module: moduleNormalized,
           entity_id: params.registro_id ? String(params.registro_id) : null,
           new_values: params.detalle || null,
-          old_values: isDelete ? params.detalle : null,
+          old_values: isDelete ? (params.detalle || params.old_values || null) : (params.old_values || null),
+        },
+        {
+          company_id: effectiveCompanyId,
+          user_id: user?.id || null,
+          usuario_id: user?.id || null,
+          usuario_email: user?.email || null,
+          action: finalAction,
+          accion: finalAction,
+          module: moduleNormalized,
+          modulo: moduleNormalized,
+          entity_id: params.registro_id ? String(params.registro_id) : null,
+          registro_id: params.registro_id ? String(params.registro_id) : null,
+          new_values: params.detalle || null,
+          detalle: params.detalle || null,
+          old_values: isDelete ? (params.detalle || params.old_values || null) : (params.old_values || null),
+        },
+        {
+          user_id: user?.id || null,
+          action: finalAction,
+          module: moduleNormalized,
+          entity_id: params.registro_id ? String(params.registro_id) : null,
+          new_values: params.detalle || null,
+          old_values: isDelete ? (params.detalle || params.old_values || null) : (params.old_values || null),
+        },
+      ]
+
+      for (const p of payloads) {
+        const res = await (supabase.from('audit_logs') as any).insert(p)
+        if (!res.error) {
+          inserted = true
+          break
         }
-        res = await supabase.from('audit_logs').insert(basePayload)
       }
-
-      if (res.error) {
-        console.error('[AUDITORIA] Error al insertar en audit_logs desde cliente:', res.error)
-      } else {
-        insertedOnClient = true
-      }
-    } catch (clientErr) {
-      console.error('[AUDITORIA] Excepción en cliente al registrar auditoría:', clientErr)
+    } catch (clientErr: any) {
+      console.warn('[AUDITORIA] Excepción en cliente al registrar auditoría:', clientErr?.message)
     }
   }
 
-  // 2. Ejecutar también en el servidor para persistencia completa y trazabilidad
-  try {
-    const srvRes = await registrarAuditoriaAction(params)
-    if (!srvRes.success && !insertedOnClient) {
-      console.error('[AUDITORIA] Falló inserción en servidor:', srvRes.error)
-    }
-    return { success: insertedOnClient || srvRes.success }
-  } catch (err: any) {
-    if (!insertedOnClient) {
-      console.error('[AUDITORIA] Error registrando auditoría en servidor:', err)
-    }
-    return { success: insertedOnClient }
-  }
+  return { success: inserted }
 }
