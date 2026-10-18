@@ -1,8 +1,10 @@
 import { RefreshHandler } from '@/components/common/RefreshHandler'
 import { PwaRegister } from '@/components/common/PwaRegister'
+import { NextexChatWidget } from '@/components/common/NextexChatWidget'
 import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'
 import { Cormorant_Garamond, Inter } from 'next/font/google'
+import { headers } from 'next/headers'
 import './globals.css'
 
 const display = Cormorant_Garamond({
@@ -13,20 +15,40 @@ const display = Cormorant_Garamond({
 })
 const sans = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap' })
 
-export const metadata: Metadata = {
-  title: { default: 'Infinite Smells', template: '%s · Infinite Smells' },
-  description: 'Fragancias que dejan huella. Más que un aroma, es una esencia.',
-  metadataBase: new URL('https://infinite-smells.vercel.app'),
-  manifest: '/manifest.json',
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: 'black-translucent',
-    title: 'Infinite Smells',
-  },
-  icons: {
-    icon: '/logo.png',
-    apple: '/logo.png',
-  },
+export async function generateMetadata(): Promise<Metadata> {
+  let tenantName = 'Infinite Smells'
+  let isAdmin = false
+
+  try {
+    const h = headers()
+    isAdmin = h.get('x-is-admin-host') === '1'
+    if (isAdmin) {
+      tenantName = 'Infinite Smells Admin'
+    } else {
+      const headerName = h.get('x-company-name')
+      if (headerName) {
+        tenantName = headerName
+      }
+    }
+  } catch {}
+
+  return {
+    title: { default: tenantName, template: `%s · ${tenantName}` },
+    description: isAdmin
+      ? 'Panel de administración y gestión empresarial'
+      : 'Fragancias que dejan huella. Más que un aroma, es una esencia.',
+    metadataBase: new URL('https://infinite-smells.com'),
+    manifest: '/manifest.json',
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: 'black-translucent',
+      title: tenantName,
+    },
+    icons: {
+      icon: '/logo.png',
+      apple: '/logo.png',
+    },
+  }
 }
 
 export const viewport: Viewport = {
@@ -38,21 +60,13 @@ export const viewport: Viewport = {
 }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
-  const nextexWidgetKey = process.env.NEXT_PUBLIC_NEXTEX_WIDGET_KEY
-
   return (
     <html lang="es" className={`${display.variable} ${sans.variable}`}>
       <body className="font-sans antialiased">
         <PwaRegister />
         <RefreshHandler />
         {children}
-        {nextexWidgetKey ? (
-          <script
-            src="https://nextex-seven.vercel.app/widget/nextex-chat.js"
-            data-key={nextexWidgetKey}
-            defer
-          />
-        ) : null}
+        <NextexChatWidget />
       </body>
     </html>
   )

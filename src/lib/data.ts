@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { headers } from 'next/headers'
 import { getAdminClient } from '@/lib/supabase/admin'
 import { FALLBACK_WHATSAPP, BRAND } from './config'
 import type { CatalogProduct, Category, PublicSettings, DecantOption, Store, Company, BankAccount } from './types'
@@ -67,23 +68,52 @@ export async function resolveCompany(companyIdOrSlug?: string): Promise<{
   companyId: string
   isMaster: boolean
 }> {
-  if (!companyIdOrSlug || companyIdOrSlug === 'infinite-smells' || companyIdOrSlug === INFINITE_SMELLS_COMPANY_ID) {
-    const master = await getCompanyBySlugOrId(INFINITE_SMELLS_COMPANY_ID)
+  let target = companyIdOrSlug
+
+  // Si no se pasó explícitamente, intentar resolver desde los headers inyectados por el middleware
+  if (!target) {
+    try {
+      const h = headers()
+      const headerCompanyId = h.get('x-company-id')
+      const headerCompanySlug = h.get('x-company-slug')
+      if (headerCompanyId) {
+        target = headerCompanyId
+      } else if (headerCompanySlug) {
+        target = headerCompanySlug
+      }
+    } catch {
+      // Fuera del contexto de request en Next.js
+    }
+  }
+
+  if (!target || target === 'infinite-smells' || target === INFINITE_SMELLS_COMPANY_ID) {
+    // 1. Intentar resolver por INFINITE_SMELLS_COMPANY_ID
+    let master = await getCompanyBySlugOrId(INFINITE_SMELLS_COMPANY_ID)
+    // 2. Fallback dinámico si no coincide: buscar la empresa del dueño por slug 'infinite-smells'
+    if (!master) {
+      master = await getCompanyBySlugOrId('infinite-smells')
+    }
+    const resolvedId = master?.id || INFINITE_SMELLS_COMPANY_ID
     return {
       company: master,
-      companyId: INFINITE_SMELLS_COMPANY_ID,
+      companyId: resolvedId,
       isMaster: true,
     }
   }
 
-  const found = await getCompanyBySlugOrId(companyIdOrSlug)
+  const found = await getCompanyBySlugOrId(target)
   if (found) {
-    const isMaster = found.id === INFINITE_SMELLS_COMPANY_ID
+    const isMaster = found.id === INFINITE_SMELLS_COMPANY_ID || found.slug === 'infinite-smells'
     return { company: found, companyId: found.id, isMaster }
   }
 
-  const master = await getCompanyBySlugOrId(INFINITE_SMELLS_COMPANY_ID)
-  return { company: master, companyId: INFINITE_SMELLS_COMPANY_ID, isMaster: true }
+  // Fallback si no encuentra el target: retornar la empresa principal
+  let master = await getCompanyBySlugOrId(INFINITE_SMELLS_COMPANY_ID)
+  if (!master) {
+    master = await getCompanyBySlugOrId('infinite-smells')
+  }
+  const resolvedId = master?.id || INFINITE_SMELLS_COMPANY_ID
+  return { company: master, companyId: resolvedId, isMaster: true }
 }
 
 export async function getPublicMotherBottles(): Promise<MotherBottle[]> {

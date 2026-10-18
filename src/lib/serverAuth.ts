@@ -48,7 +48,11 @@ export async function verifyServerTenantAccess(
       return { authorized: false, error: 'Acceso denegado: Perfil de usuario inactivo o no encontrado.' }
     }
 
-    const isSuperAdmin = Boolean(profile.is_super_admin || user.email === 'admin@infinitesmells.com')
+    const isSuperAdmin = Boolean(
+      profile.is_super_admin ||
+      user.email === 'admin@infinitesmells.com' ||
+      user.email === 'jordanyjames623@gmail.com'
+    )
 
     // 2. Si es Super Admin de plataforma, tiene acceso a cualquier empresa solicitada o a la master
     if (isSuperAdmin) {
