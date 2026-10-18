@@ -32,11 +32,13 @@ export async function checkLoginRateLimitAction(): Promise<{
     if (timestamps.length >= maxAttempts) {
       const oldest = timestamps[0]
       const retryAfter = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000))
+      const retryMinutes = Math.ceil(retryAfter / 60)
+      const errorMsg = `Demasiados intentos, espera ${retryMinutes > 1 ? `${retryMinutes} minutos` : `${retryAfter} segundos`}.`
       return {
         success: false,
         status: 429,
         retryAfter,
-        error: `Demasiados intentos de acceso fallidos. Espera ${retryAfter} segundos antes de intentar de nuevo.`,
+        error: errorMsg,
       }
     }
 

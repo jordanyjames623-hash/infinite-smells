@@ -273,14 +273,7 @@ export async function middleware(request: NextRequest) {
   }
 
   const isPrivateArea = isProtectedAdmin || isProtectedSuperAdmin
-  return applySecurityHeaders(
-    NextResponse.next({
-      request: {
-        headers: requestHeaders,
-      },
-    }),
-    isPrivateArea
-  )
+  return applySecurityHeaders(response, isPrivateArea)
 }
 
 export const config = {

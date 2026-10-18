@@ -56,7 +56,7 @@ export default function LoginPage() {
       const rateRes = await checkLoginRateLimitAction()
       if (!rateRes.success) {
         setBusy(false)
-        return setErr(rateRes.error || 'Demasiados intentos de acceso fallidos. Espera un minuto.')
+        return setErr(rateRes.error || 'Demasiados intentos de acceso. Espera un minuto.')
       }
 
       let loginEmail = identifier.trim()
@@ -79,9 +79,17 @@ export default function LoginPage() {
       const { error } = await supabase.auth.signInWithPassword({ email: loginEmail, password })
       if (error) {
         setBusy(false)
+        const msg = error.message.toLowerCase()
         if (
-          error.message.toLowerCase().includes('email not confirmed') ||
-          error.message.toLowerCase().includes('not confirmed')
+          msg.includes('rate limit') ||
+          msg.includes('over_request_rate_limit') ||
+          (error as unknown as { status?: number })?.status === 429
+        ) {
+          return setErr('Demasiados intentos, espera 15 minutos o desbloquea la IP en el panel de Supabase.')
+        }
+        if (
+          msg.includes('email not confirmed') ||
+          msg.includes('not confirmed')
         ) {
           setUnconfirmedEmail(loginEmail)
           return setErr('Tu correo no ha sido verificado aún. Ingresa el código de 6 dígitos enviado a tu correo:')

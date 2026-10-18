@@ -18,8 +18,10 @@ export async function POST(req: NextRequest) {
   if (timestamps.length >= maxAttempts) {
     const oldest = timestamps[0]
     const retryAfter = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000))
+    const retryMinutes = Math.ceil(retryAfter / 60)
+    const errorMsg = `Demasiados intentos, espera ${retryMinutes > 1 ? `${retryMinutes} minutos` : `${retryAfter} segundos`}.`
     return new NextResponse(
-      JSON.stringify({ error: 'Demasiados intentos de acceso. Intenta más tarde.' }),
+      JSON.stringify({ error: errorMsg, retryAfter }),
       {
         status: 429,
         headers: {
