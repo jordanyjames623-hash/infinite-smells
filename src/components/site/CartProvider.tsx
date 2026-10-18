@@ -55,27 +55,28 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(KEY)
-      if (raw) {
-        const parsed = JSON.parse(raw) as CartLine[]
-        setLines(parsed.filter((l) => typeof l.id === 'string' && l.qty > 0).slice(0, 50))
-      }
-      setCodeState(localStorage.getItem(CODE_KEY) ?? '')
-
-      const rawWholesale = localStorage.getItem(WHOLESALE_KEY)
-      if (rawWholesale) {
-        const parsedWs = JSON.parse(rawWholesale)
-        if (parsedWs?.customer?.code) {
-          setWholesaleCustomer(parsedWs.customer)
-          if (parsedWs.settings) setWholesaleSettings(parsedWs.settings)
-        }
-      }
-    } catch {
-      // almacenamiento no disponible
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw) as CartLine[]
+      setLines(parsed.filter((l) => typeof l.id === 'string' && l.qty > 0).slice(0, 50))
     }
+    setCodeState(localStorage.getItem(CODE_KEY) ?? '')
+
+    const rawWholesale = localStorage.getItem(WHOLESALE_KEY)
+    if (rawWholesale) {
+      const parsedWs = JSON.parse(rawWholesale)
+      if (parsedWs?.customer?.code) {
+        setWholesaleCustomer(parsedWs.customer)
+        if (parsedWs.settings) setWholesaleSettings(parsedWs.settings)
+      }
+    }
+  } catch (err) {
+    console.error('[CART] Error leyendo localStorage:', err)
+  } finally {
     setReady(true)
-  }, [])
+  }
+}, [])
 
   useEffect(() => {
     if (!ready) return
