@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { CartProvider } from '@/components/site/CartProvider'
 import { Header } from '@/components/site/Header'
 import { Footer } from '@/components/site/Footer'
+import { NextexChatWidget } from '@/components/common/NextexChatWidget'
 import { getPublicSettings } from '@/lib/data'
 
 export const dynamic = 'force-dynamic';
@@ -23,9 +24,10 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
         />
       </div>
       <Header />
-      <main>{children}
-      <CatalogSettingsModal />
-    </main>
+      <main>
+        {children}
+        <CatalogSettingsModal />
+      </main>
       <Footer
         name={settings.name}
         whatsapp={settings.whatsapp}
@@ -33,6 +35,7 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
         tiktok={settings.tiktokUrl}
         facebook={settings.facebookUrl}
       />
+      <NextexChatWidget />
     </CartProvider>
   )
 }

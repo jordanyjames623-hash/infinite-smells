@@ -1,6 +1,5 @@
 import { RefreshHandler } from '@/components/common/RefreshHandler'
 import { PwaRegister } from '@/components/common/PwaRegister'
-import { NextexChatWidget } from '@/components/common/NextexChatWidget'
 import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'
 import { Cormorant_Garamond, Inter } from 'next/font/google'
@@ -66,7 +65,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <PwaRegister />
         <RefreshHandler />
         {children}
-        <NextexChatWidget />
       </body>
     </html>
   )

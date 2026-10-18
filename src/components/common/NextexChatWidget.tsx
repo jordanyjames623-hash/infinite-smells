@@ -4,9 +4,9 @@ import { resolveCompany } from '@/lib/data'
 /**
  * Widget de chat de atención al cliente (NexTex).
  * 
- * Reglas de arquitectura multi-tenant:
- * - Se renderiza ÚNICAMENTE en hostnames de catálogo (infinite-smells.com y subdominios de clientes).
- * - En admin.infinite-smells.com NO se renderiza bajo ninguna circunstancia (retorna null).
+ * Reglas de aislamiento estricto:
+ * - Se renderiza ÚNICAMENTE en el catálogo público / storefront de clientes y visitantes.
+ * - En el panel administrativo (/admin, /super-admin o hosts admin) NO se renderiza bajo ninguna circunstancia.
  * - Lee la clave específica del tenant (company.settings.nextex_widget_key),
  *   con fallback a NEXT_PUBLIC_NEXTEX_WIDGET_KEY.
  */
@@ -16,7 +16,7 @@ export async function NextexChatWidget() {
     const isAdminHost = h.get('x-is-admin-host') === '1'
     const host = (h.get('x-forwarded-host') || h.get('host') || '').toLowerCase().split(':')[0]
 
-    // 1. En hostnames administrativos (admin.infinite-smells.com o admin.localhost) no renderizar nada
+    // 1. En hostnames administrativos (admin.infinite-smells.com o admin.localhost) nunca renderizar
     if (isAdminHost || host.startsWith('admin.')) {
       return null
     }
@@ -43,14 +43,6 @@ export async function NextexChatWidget() {
       />
     )
   } catch {
-    const fallbackKey = process.env.NEXT_PUBLIC_NEXTEX_WIDGET_KEY
-    if (!fallbackKey) return null
-    return (
-      <script
-        src="https://nextex-seven.vercel.app/widget/nextex-chat.js"
-        data-key={fallbackKey.trim()}
-        defer
-      />
-    )
+    return null
   }
 }
