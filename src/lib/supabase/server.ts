@@ -1,6 +1,12 @@
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 
+interface CookieToSet {
+  name: string
+  value: string
+  options?: Record<string, unknown>
+}
+
 export function createClient() {
   const cookieStore = cookies()
 
@@ -18,7 +24,7 @@ export function createClient() {
       getAll() {
         return cookieStore.getAll()
       },
-      setAll(cookiesToSet) {
+      setAll(cookiesToSet: CookieToSet[]) {
         try {
           cookiesToSet.forEach(({ name, value, options }) =>
             cookieStore.set({
@@ -28,7 +34,7 @@ export function createClient() {
               secure: isProd,
               sameSite: 'lax',
               path: '/',
-            })
+            } as any)
           )
         } catch {
           // Server Component

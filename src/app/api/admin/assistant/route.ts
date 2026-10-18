@@ -438,15 +438,15 @@ export async function POST(req: Request) {
       const { name, args } = functionCallPart.functionCall
       const toolResult = await callTool(name, args || {}, effectiveCompanyId)
 
-      // Agregar respuesta del modelo y el resultado de la función al contexto
+      // Agregar respuesta del modelo y el resultado de la función al contexto con role: 'user'
       contents.push(content)
       contents.push({
-        role: 'function',
+        role: 'user',
         parts: [
           {
             functionResponse: {
               name,
-              response: toolResult,
+              response: toolResult && typeof toolResult === 'object' ? toolResult : { result: toolResult },
             },
           },
         ],
