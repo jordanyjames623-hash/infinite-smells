@@ -76,12 +76,12 @@ export function CatalogSettingsModal({ onResetFilters }: CatalogSettingsModalPro
 
   return (
     <>
-      {/* Botón flotante accesible en la esquina inferior */}
+      {/* Botón flotante accesible en la esquina superior */}
       <button
         type="button"
         onClick={() => setOpen(true)}
         title="Opciones e Información"
-        className="fixed top-4 right-20 sm:right-24 z-50 flex items-center gap-1.5 rounded-full bg-army-950/90 hover:bg-black px-3.5 py-1.5 text-xs font-medium text-sand-50 shadow-lg backdrop-blur-md transition-all duration-200 hover:scale-105 active:scale-95 border border-white/20 dark:bg-sand-50/95 dark:text-army-950 dark:hover:bg-white"
+        className="fixed top-3.5 right-3.5 sm:top-4 sm:right-6 z-50 flex items-center gap-1.5 rounded-full bg-white/70 hover:bg-white text-army-950 px-3.5 py-1.5 text-xs font-medium shadow-sm backdrop-blur-md transition-all duration-200 hover:scale-105 active:scale-95 border border-black/10 dark:bg-army-950/90 dark:text-sand-50 dark:border-white/20 dark:hover:bg-black cursor-pointer"
       >
         <SlidersHorizontal size={15} />
         <span>Opciones & Info</span>

@@ -40,28 +40,12 @@ export default async function TenantCatalogPage({
 
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-32 sm:pt-36">
-      {/* Banner Principal del Catálogo Centralizado */}
-      <div className="mb-10 flex flex-col items-center text-center max-w-2xl mx-auto border-b border-black/5 pb-8 animate-fade-in">
-        {settings.logoUrl ? (
-          <div className="relative mb-4 h-24 w-24 sm:h-28 sm:w-28 shrink-0 overflow-hidden rounded-full border-2 border-army-800/20 shadow-lg ring-4 ring-army-800/5">
-            <img
-              src={settings.logoUrl}
-              alt={company.name}
-              className="h-full w-full object-cover object-center"
-            />
-          </div>
-        ) : (
-          <div className="mb-4 flex h-24 w-24 sm:h-28 sm:w-28 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-emerald-600 to-army-800 text-white font-extrabold text-3xl shadow-lg ring-4 ring-emerald-500/10">
-            {company.name.slice(0, 2).toUpperCase()}
-          </div>
-        )}
-        <p className="eyebrow uppercase tracking-widest text-army-700/80">{settings.slogan || company.name}</p>
-        <h1 className="mt-1.5 font-display text-4xl sm:text-5xl font-semibold text-army-950">
+      {/* Cabecera del Catálogo */}
+      <div className="mb-8">
+        <p className="eyebrow uppercase tracking-widest text-army-700/80">Colección</p>
+        <h1 className="mt-2 font-display text-5xl font-semibold text-army-950 sm:text-6xl">
           {company.name}
         </h1>
-        <p className="mt-2 text-sm text-black/60 max-w-md mx-auto leading-relaxed">
-          Catálogo oficial de productos y fragancias disponibles. Haz tus pedidos directamente por WhatsApp.
-        </p>
       </div>
 
       {products.length === 0 ? (

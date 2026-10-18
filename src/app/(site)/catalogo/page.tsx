@@ -24,26 +24,12 @@ export default async function CatalogPage({
 
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-32 sm:pt-36">
-      {/* Banner Principal del Catálogo Centralizado */}
-      <div className="mb-10 flex flex-col items-center text-center max-w-2xl mx-auto border-b border-black/5 pb-8 animate-fade-in">
-        {settings.logoUrl ? (
-          <div className="relative mb-4 h-24 w-24 sm:h-28 sm:w-28 shrink-0 overflow-hidden rounded-full border-2 border-army-800/20 shadow-lg ring-4 ring-army-800/5">
-            <img
-              src={settings.logoUrl}
-              alt={company ? company.name : settings.name}
-              className="h-full w-full object-cover object-center"
-            />
-          </div>
-        ) : null}
-        <p className="eyebrow uppercase tracking-widest text-army-700/80">{settings.slogan || (company ? company.name : 'Colección Exclusiva')}</p>
-        <h1 className="mt-1.5 font-display text-4xl sm:text-5xl font-semibold text-army-950">
-          {company ? company.name : 'Catálogo'}
+      {/* Cabecera del Catálogo */}
+      <div className="mb-8">
+        <p className="eyebrow uppercase tracking-widest text-army-700/80">Colección</p>
+        <h1 className="mt-2 font-display text-5xl font-semibold text-army-950 sm:text-6xl">
+          {company && company.name !== 'Infinite Smells' ? company.name : 'Catálogo'}
         </h1>
-        <p className="mt-2 text-sm text-black/60 max-w-md mx-auto leading-relaxed">
-          {company
-            ? `Catálogo oficial de ${company.name}. Pide directamente por WhatsApp.`
-            : 'Explora nuestra colección exclusiva de fragancias 100% originales.'}
-        </p>
       </div>
 
       {products.length === 0 ? (
