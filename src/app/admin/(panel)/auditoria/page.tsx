@@ -28,10 +28,40 @@ function getLogModule(log: any): string {
   return 'general'
 }
 
+function formatLogUser(log: any): string {
+  if (log?.usuario_email && String(log.usuario_email).includes('@')) {
+    return log.usuario_email
+  }
+  if (log?.changed_by && String(log.changed_by).includes('@')) {
+    return log.changed_by
+  }
+  const u = log?.usuario_email || log?.changed_by || log?.usuario_id || log?.user_id
+  if (!u) return 'Personal Admin'
+  // Si es un UUID crudo de 36 caracteres, mostrar "Personal Admin"
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(u).trim())) {
+    return 'Personal Admin'
+  }
+  return String(u)
+}
+
+function getLogOldValues(log: any): any {
+  if (log?.old_data && typeof log.old_data === 'object' && Object.keys(log.old_data).length > 0) return log.old_data
+  if (log?.old_values && typeof log.old_values === 'object' && Object.keys(log.old_values).length > 0) return log.old_values
+  if (log?.detalle?.old_values) return log.detalle.old_values
+  if (log?.detalle?.cambios) return log.detalle.cambios
+  const act = (log?.action || log?.accion || '').toLowerCase()
+  if (act.includes('delete') || act.includes('eliminar')) {
+    return log?.old_data || log?.detalle || log?.old_values || null
+  }
+  return null
+}
+
 function getLogDetail(log: any): any {
-  if (log?.detalle && Object.keys(log.detalle).length > 0) return log.detalle
-  if (log?.new_values && Object.keys(log.new_values).length > 0) return log.new_values
-  if (log?.old_values && Object.keys(log.old_values).length > 0) return log.old_values
+  if (log?.new_data && typeof log.new_data === 'object' && Object.keys(log.new_data).length > 0) return log.new_data
+  if (log?.detalle && typeof log.detalle === 'object' && Object.keys(log.detalle).length > 0) return log.detalle
+  if (log?.new_values && typeof log.new_values === 'object' && Object.keys(log.new_values).length > 0) return log.new_values
+  if (log?.old_data && typeof log.old_data === 'object' && Object.keys(log.old_data).length > 0) return log.old_data
+  if (log?.old_values && typeof log.old_values === 'object' && Object.keys(log.old_values).length > 0) return log.old_values
   return null
 }
 
@@ -83,8 +113,8 @@ export default function AuditoriaPage() {
   const filteredLogs = logs.filter((l: any) => {
     const act = (l.accion || l.action || '').toLowerCase()
     const mod = getLogModule(l).toLowerCase()
-    const usr = (l.usuario_email || l.usuario_id || l.user_id || '').toLowerCase()
-    const reg = (l.registro_id || l.entity_id || '').toLowerCase()
+    const usr = formatLogUser(l).toLowerCase()
+    const reg = (l.registro_id || l.entity_id || l.record_id || '').toLowerCase()
     const qTerm = search.toLowerCase()
     const matchesSearch = !qTerm || act.includes(qTerm) || mod.includes(qTerm) || usr.includes(qTerm) || reg.includes(qTerm)
     const matchesModule =
@@ -190,7 +220,7 @@ export default function AuditoriaPage() {
                         })}
                       </td>
                       <td className={`${td} text-xs font-mono text-sand-200/70 truncate max-w-[140px]`}>
-                        {log.usuario_email || log.usuario_id || log.user_id || 'Personal Admin'}
+                        {formatLogUser(log)}
                       </td>
                       <td className={td}>
                         <Badge tone="blue">{getLogModule(log)}</Badge>
@@ -242,7 +272,7 @@ export default function AuditoriaPage() {
               </div>
               <div>
                 <span className="text-sand-200/50 uppercase tracking-wider block font-semibold">Usuario</span>
-                <p className="text-sm font-mono text-sand-50 mt-0.5 truncate">{(selectedLog as any).usuario_email || (selectedLog as any).usuario_id || selectedLog.user_id || 'Personal Admin'}</p>
+                <p className="text-sm font-mono text-sand-50 mt-0.5 truncate">{formatLogUser(selectedLog)}</p>
               </div>
             </div>
 
@@ -253,10 +283,8 @@ export default function AuditoriaPage() {
                   Estado Anterior
                 </span>
                 <pre className="overflow-x-auto font-mono text-[11px] text-sand-200/70 p-2 rounded bg-black/30">
-                  {selectedLog.old_values
-                    ? JSON.stringify(selectedLog.old_values, null, 2)
-                    : (selectedLog.action?.toLowerCase().includes('delete') || (selectedLog as any).accion?.toLowerCase().includes('eliminar'))
-                    ? JSON.stringify((selectedLog as any).detalle || selectedLog.new_values || '— Ninguno —', null, 2)
+                  {getLogOldValues(selectedLog)
+                    ? JSON.stringify(getLogOldValues(selectedLog), null, 2)
                     : '— Ninguno —'}
                 </pre>
               </div>
