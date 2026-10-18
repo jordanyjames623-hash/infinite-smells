@@ -388,7 +388,7 @@ export async function POST(req: Request) {
       parts: [{ text: message }],
     })
 
-    const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`
+    const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`
 
     // Primer llamado a Gemini con tools
     const payload = {
@@ -412,9 +412,9 @@ export async function POST(req: Request) {
 
     if (!res1.ok) {
       const errText = await res1.text()
-      console.error('[GEMINI API ERROR]', res1.status, errText)
+      console.error('[GEMINI API ERROR - STATUS]', res1.status, '[STATUS_TEXT]', res1.statusText, '[BODY]', errText)
       return NextResponse.json(
-        { error: `Error en la API de Gemini: ${res1.statusText}` },
+        { error: `Error en la API de Gemini (${res1.status}): ${errText || res1.statusText}` },
         { status: 502 }
       )
     }
@@ -460,9 +460,9 @@ export async function POST(req: Request) {
 
       if (!res2.ok) {
         const errText = await res2.text()
-        console.error('[GEMINI FUNCTION SYNTHESIS ERROR]', res2.status, errText)
+        console.error('[GEMINI FUNCTION SYNTHESIS ERROR - STATUS]', res2.status, '[STATUS_TEXT]', res2.statusText, '[BODY]', errText)
         return NextResponse.json(
-          { error: 'Error procesando los datos de la herramienta en Gemini.' },
+          { error: `Error procesando datos en Gemini (${res2.status}): ${errText || res2.statusText}` },
           { status: 502 }
         )
       }

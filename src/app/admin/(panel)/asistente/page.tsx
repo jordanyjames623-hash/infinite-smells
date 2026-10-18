@@ -132,7 +132,7 @@ export default function AsistenteIAPage() {
     <div className="mx-auto max-w-4xl space-y-5 pb-12 animate-fade-in">
       <PageTitle
         title="Asistente IA · Negocio en Vivo"
-        sub={`Consultas operativas y financieras con Gemini 2.0 Flash para ${company?.name || 'Infinite Smells'}`}
+        sub={`Consultas operativas y financieras con Gemini 1.5 Flash para ${company?.name || 'Infinite Smells'}`}
         actions={
           <button
             type="button"
@@ -162,7 +162,7 @@ export default function AsistenteIAPage() {
               <Sparkles size={16} />
             </div>
             <div>
-              <p className="font-semibold text-xs text-sand-50">Gemini 2.0 Flash · Asistente Ejecutivo</p>
+              <p className="font-semibold text-xs text-sand-50">Gemini 1.5 Flash · Asistente Ejecutivo</p>
               <p className="text-[10px] text-emerald-400 font-mono">Conectado a la base de datos en tiempo real</p>
             </div>
           </div>
