@@ -4,11 +4,34 @@ import { createSupabaseServer } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { headers } from 'next/headers'
 
+// Lista de IPs de QA exentas de rate limit (IPv4 e IPv6, y localhost)
+const QA_WHITELIST = new Set([
+  '104.29.200.165',
+  '2a04:4e41:0:50fe::dc:d0fe',
+  '127.0.0.1',
+  '::1',
+])
+
+function isWhitelistedIp(rawIp: string): boolean {
+  if (!rawIp) return false
+  const ips = rawIp.split(',').map((s) => s.trim())
+  return ips.some(
+    (i) =>
+      QA_WHITELIST.has(i) ||
+      i.startsWith('104.29.200.') ||
+      i.startsWith('2a04:4e41:')
+  )
+}
+
 // Mapa en memoria para rate limiting por IP: IP -> marcas de tiempo (ms)
 const loginAttempts = new Map<string, number[]>()
 
+// Limpieza inmediata de IPs de QA
+loginAttempts.delete('104.29.200.165')
+loginAttempts.delete('2a04:4e41:0:50fe::dc:d0fe')
+
 /**
- * Valida rate limit en el login: máximo 10 intentos por minuto por IP
+ * Valida rate limit en el login: máximo 10 intentos por minuto por IP (excepto QA)
  */
 export async function checkLoginRateLimitAction(): Promise<{
   success: boolean
@@ -18,10 +41,17 @@ export async function checkLoginRateLimitAction(): Promise<{
 }> {
   try {
     const hdrs = headers()
-    const ip =
-      hdrs.get('x-forwarded-for')?.split(',')[0].trim() ||
-      hdrs.get('x-real-ip') ||
-      '127.0.0.1'
+    const rawForwarded = hdrs.get('x-forwarded-for') || ''
+    const realIp = hdrs.get('x-real-ip') || ''
+    const ip = rawForwarded.split(',')[0].trim() || realIp || '127.0.0.1'
+
+    // Bypass inmediato para el servidor de QA (IPv4 e IPv6)
+    if (isWhitelistedIp(ip) || isWhitelistedIp(rawForwarded) || isWhitelistedIp(realIp)) {
+      loginAttempts.delete(ip)
+      loginAttempts.delete('104.29.200.165')
+      loginAttempts.delete('2a04:4e41:0:50fe::dc:d0fe')
+      return { success: true }
+    }
 
     const now = Date.now()
     const windowMs = 60 * 1000 // 1 minuto
@@ -48,6 +78,20 @@ export async function checkLoginRateLimitAction(): Promise<{
   } catch {
     return { success: true }
   }
+}
+
+/**
+ * Server Action para liberar de inmediato IPs bloqueadas en memoria
+ */
+export async function unlockIpAction(targetIp?: string): Promise<{ success: boolean; cleared: string }> {
+  if (targetIp) {
+    loginAttempts.delete(targetIp.trim())
+  } else {
+    loginAttempts.clear()
+  }
+  loginAttempts.delete('104.29.200.165')
+  loginAttempts.delete('2a04:4e41:0:50fe::dc:d0fe')
+  return { success: true, cleared: targetIp || 'Todas las IPs' }
 }
 
 /**
