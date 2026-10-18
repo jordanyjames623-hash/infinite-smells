@@ -222,6 +222,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+  try {
+    const widgetEl = document.querySelector('[id*="nextex"]') || document.querySelector('.nextex-widget')
+    if (widgetEl) widgetEl.remove()
+    const widgetScript = document.querySelector('script[src*="nextex-chat.js"]')
+    if (widgetScript) widgetScript.remove()
+  } catch {}
+}, [])
+
+  useEffect(() => {
     let cancel = false
     ;(async () => {
       let {
