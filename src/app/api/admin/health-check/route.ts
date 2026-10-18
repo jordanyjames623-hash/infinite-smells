@@ -4,6 +4,16 @@ import { verifyServerTenantAccess } from '@/lib/serverAuth'
 
 export const dynamic = 'force-dynamic'
 
+interface CheckedOrder {
+  id: string
+  company_id: string | null
+  customer_id: string | null
+  customer_name: string | null
+  total: number | string
+  created_at: string
+  status: string
+}
+
 /**
  * Endpoint de monitoreo automático del negocio (ADMIN-AI-2)
  * Ejecuta revisiones automáticas y registra alertas en public.system_alerts.
@@ -57,8 +67,9 @@ async function handleHealthCheck(req: NextRequest) {
       .not('customer_id', 'is', null)
       .order('created_at', { ascending: true })
 
-    const ordersByCustomer = new Map<string, typeof recentOrders>()
-    for (const ord of recentOrders ?? []) {
+    const validOrders: CheckedOrder[] = ((recentOrders ?? []) as unknown) as CheckedOrder[]
+    const ordersByCustomer = new Map<string, CheckedOrder[]>()
+    for (const ord of validOrders) {
       if (!ord.customer_id) continue
       const list = ordersByCustomer.get(ord.customer_id) ?? []
       list.push(ord)
@@ -66,11 +77,12 @@ async function handleHealthCheck(req: NextRequest) {
     }
 
     for (const [custId, ords] of ordersByCustomer.entries()) {
-      if (ords.length < 2) continue
+      if (!ords || ords.length < 2) continue
       for (let i = 0; i < ords.length; i++) {
         for (let j = i + 1; j < ords.length; j++) {
           const o1 = ords[i]
           const o2 = ords[j]
+          if (!o1 || !o2) continue
           if (Number(o1.total) === Number(o2.total)) {
             const timeDiffMs = Math.abs(new Date(o2.created_at).getTime() - new Date(o1.created_at).getTime())
             if (timeDiffMs <= 10 * 60 * 1000) {
@@ -114,7 +126,8 @@ async function handleHealthCheck(req: NextRequest) {
       .in('status', ['pending', 'processing'])
       .lt('created_at', sixHoursAgo)
 
-    for (const o of stuckOrders ?? []) {
+    for (const o of (stuckOrders ?? []) as any[]) {
+      if (!o) continue
       const lastChange = o.updated_at ? new Date(o.updated_at) : new Date(o.created_at)
       if (lastChange.getTime() < now.getTime() - 6 * 60 * 60 * 1000) {
         const { data: existingAlert } = await admin
@@ -154,7 +167,8 @@ async function handleHealthCheck(req: NextRequest) {
       .select('product_id, quantity, company_id')
 
     const stockTotals = new Map<string, { total: number; company_id: string | null }>()
-    for (const row of invRows ?? []) {
+    for (const row of (invRows ?? []) as any[]) {
+      if (!row || !row.product_id) continue
       const cur = stockTotals.get(row.product_id) ?? { total: 0, company_id: row.company_id }
       cur.total += Number(row.quantity || 0)
       stockTotals.set(row.product_id, cur)
@@ -173,7 +187,8 @@ async function handleHealthCheck(req: NextRequest) {
         .select('id, name, sku, company_id')
         .in('id', negativeProductIds)
 
-      for (const p of negProds ?? []) {
+      for (const p of (negProds ?? []) as any[]) {
+        if (!p) continue
         const stockQty = stockTotals.get(p.id)?.total ?? -1
         const { data: existingAlert } = await admin
           .from('system_alerts')
@@ -220,8 +235,8 @@ async function handleHealthCheck(req: NextRequest) {
         .neq('status', 'cancelled'),
     ])
 
-    const todaySales = (todayOrdersRes.data ?? []).reduce((acc, o) => acc + Number(o.total || 0), 0)
-    const past7DaysTotal = (past7DaysOrdersRes.data ?? []).reduce((acc, o) => acc + Number(o.total || 0), 0)
+    const todaySales = ((todayOrdersRes.data ?? []) as any[]).reduce((acc, o) => acc + Number(o?.total || 0), 0)
+    const past7DaysTotal = ((past7DaysOrdersRes.data ?? []) as any[]).reduce((acc, o) => acc + Number(o?.total || 0), 0)
     const avgDailySales = past7DaysTotal / 7
 
     // Solo se evalúa después de las 14:00 (2:00 PM) para evitar falsas alarmas en la madrugada o primera hora
@@ -265,7 +280,7 @@ async function handleHealthCheck(req: NextRequest) {
       success: true,
       timestamp: now.toISOString(),
       checks: {
-        duplicate_orders_evaluated: recentOrders?.length ?? 0,
+        duplicate_orders_evaluated: validOrders.length,
         stuck_orders_evaluated: stuckOrders?.length ?? 0,
         negative_stock_items: negativeProductIds.length,
         today_sales_rd: todaySales,
