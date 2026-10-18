@@ -42,6 +42,7 @@ import {
   X,
   MailCheck,
   LayoutGrid,
+  Sparkles,
 } from 'lucide-react'
 import { getSupabase } from '@/lib/supabase/client'
 import { LogoMark } from '@/components/site/Logo'
@@ -72,6 +73,7 @@ const NAV_GROUPS: NavGroup[] = [
   { title: "Principal",
     items: [
       { href: '/admin', label: 'Inicio', icon: LayoutDashboard, min: 'employee', module: 'dashboard' },
+      { href: '/admin/asistente', label: 'Asistente IA', icon: Sparkles, min: 'manager', module: 'assistant', badge: 'IA' },
       { href: '/admin/cartera', label: 'Cartera', icon: Wallet, min: 'employee', module: 'portfolio' },
       { href: '/admin/ganancias', label: 'Ganancia & Balance', icon: TrendingUp, min: 'manager', module: 'financials' },
       { href: '/admin/venta', label: 'Crear venta / Gasto', icon: ShoppingCart, min: 'employee', module: 'pos' },
