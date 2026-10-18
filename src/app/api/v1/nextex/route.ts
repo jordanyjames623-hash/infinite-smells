@@ -1,0 +1,186 @@
+import { NextResponse } from 'next/server'
+import { getAdminClient } from '@/lib/supabase/admin'
+
+export const dynamic = 'force-dynamic'
+
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, x-nextex-key',
+}
+
+export async function OPTIONS() {
+  return new NextResponse(null, {
+    status: 204,
+    headers: CORS_HEADERS,
+  })
+}
+
+export async function GET(req: Request) {
+  try {
+    // 1. Auth: Validar header x-nextex-key
+    const apiKey = req.headers.get('x-nextex-key')?.trim()
+    if (!apiKey) {
+      return NextResponse.json(
+        { error: 'No autorizado: header x-nextex-key ausente' },
+        { status: 401, headers: CORS_HEADERS }
+      )
+    }
+
+    const admin = getAdminClient()
+
+    // 2. Buscar cliente por nextex_api_key
+    const { data: customer, error: custErr } = await admin
+      .from('customers')
+      .select('*')
+      .eq('nextex_api_key', apiKey)
+      .maybeSingle()
+
+    if (custErr || !customer) {
+      return NextResponse.json(
+        { error: 'No autorizado: API key inválida' },
+        { status: 401, headers: CORS_HEADERS }
+      )
+    }
+
+    // 3. Obtener parámetro action
+    const { searchParams } = new URL(req.url)
+    const action = searchParams.get('action')?.trim().toLowerCase()
+
+    if (!action || !['catalog', 'customer', 'orders'].includes(action)) {
+      return NextResponse.json(
+        {
+          error:
+            'Acción inválida o no especificada. Acciones permitidas: catalog, customer, orders',
+        },
+        { status: 400, headers: CORS_HEADERS }
+      )
+    }
+
+    // 4. Procesar según la acción solicitada
+    if (action === 'catalog') {
+      // Lista de productos: [{ id, name, price, stock, category }]
+      const companyId = customer.company_id
+      const isMaster = !companyId || companyId === 'c0000000-0000-0000-0000-000000000001'
+
+      let prodsQuery = admin
+        .from('products')
+        .select('id, name, price, category_id, active')
+        .eq('active', true)
+        .order('name')
+
+      let catsQuery = admin.from('categories').select('id, name')
+
+      if (isMaster) {
+        prodsQuery = prodsQuery.or(
+          'company_id.eq.c0000000-0000-0000-0000-000000000001,company_id.is.null'
+        )
+        catsQuery = catsQuery.or(
+          'company_id.eq.c0000000-0000-0000-0000-000000000001,company_id.is.null'
+        )
+      } else {
+        prodsQuery = prodsQuery.eq('company_id', companyId)
+        catsQuery = catsQuery.eq('company_id', companyId)
+      }
+
+      const [prodsRes, catsRes, invRes] = await Promise.all([
+        prodsQuery,
+        catsQuery,
+        admin.from('inventory').select('product_id, quantity'),
+      ])
+
+      if (prodsRes.error) {
+        return NextResponse.json(
+          { error: `Error al consultar productos: ${prodsRes.error.message}` },
+          { status: 500, headers: CORS_HEADERS }
+        )
+      }
+
+      const categoryMap = new Map<string, string>()
+      for (const cat of catsRes.data ?? []) {
+        if (cat.id && cat.name) {
+          categoryMap.set(cat.id, cat.name)
+        }
+      }
+
+      const stockMap = new Map<string, number>()
+      for (const inv of invRes.data ?? []) {
+        const cur = stockMap.get(inv.product_id) ?? 0
+        stockMap.set(inv.product_id, cur + Number(inv.quantity || 0))
+      }
+
+      const catalog = (prodsRes.data ?? []).map((p) => ({
+        id: p.id,
+        name: p.name,
+        price: Number(p.price || 0),
+        stock: stockMap.get(p.id) ?? 0,
+        category: (p.category_id && categoryMap.get(p.category_id)) || null,
+      }))
+
+      return NextResponse.json(catalog, { status: 200, headers: CORS_HEADERS })
+    }
+
+    if (action === 'customer') {
+      // Datos del cliente autenticado: { nextex_id, name, phone, credit_enabled, credit_limit }
+      const isCreditEnabled = Boolean(
+        customer.credit_enabled ||
+        customer.notes?.includes('[CREDITO:HABILITADO]')
+      )
+      const creditLimit =
+        customer.credit_limit !== null && customer.credit_limit !== undefined
+          ? Number(customer.credit_limit)
+          : null
+
+      return NextResponse.json(
+        {
+          nextex_id: customer.nextex_id ?? null,
+          name: customer.name,
+          phone: customer.phone ?? null,
+          credit_enabled: isCreditEnabled,
+          credit_limit: creditLimit,
+        },
+        { status: 200, headers: CORS_HEADERS }
+      )
+    }
+
+    if (action === 'orders') {
+      // Últimos 10 pedidos del cliente: [{ id, total, status, created_at }]
+      const { data: orders, error: ordersErr } = await admin
+        .from('orders')
+        .select('id, total, status, created_at')
+        .eq('customer_id', customer.id)
+        .order('created_at', { ascending: false })
+        .limit(10)
+
+      if (ordersErr) {
+        return NextResponse.json(
+          { error: `Error al consultar pedidos: ${ordersErr.message}` },
+          { status: 500, headers: CORS_HEADERS }
+        )
+      }
+
+      const formattedOrders = (orders ?? []).map((o) => ({
+        id: o.id,
+        total: Number(o.total || 0),
+        status: o.status,
+        created_at: o.created_at,
+      }))
+
+      return NextResponse.json(formattedOrders, {
+        status: 200,
+        headers: CORS_HEADERS,
+      })
+    }
+
+    return NextResponse.json(
+      { error: 'Acción no válida' },
+      { status: 400, headers: CORS_HEADERS }
+    )
+  } catch (err: any) {
+    console.error('Error en API /api/v1/nextex:', err)
+    return NextResponse.json(
+      { error: err?.message || 'Error interno del servidor' },
+      { status: 500, headers: CORS_HEADERS }
+    )
+  }
+}

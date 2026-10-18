@@ -180,6 +180,9 @@ export interface Customer {
   wholesale_code?: string | null
   credit_enabled?: boolean
   credit_limit?: number | null
+  nextex_id?: string | null
+  nextex_api_key?: string | null
+  nextex_key_prefix?: string | null
   active: boolean
   created_at: string
 }

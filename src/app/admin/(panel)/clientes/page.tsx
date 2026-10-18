@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Plus, Search, Wand2, Copy, MessageCircle, Crown } from 'lucide-react'
 import { generateWholesaleCodeAction } from '@/actions/wholesale'
+import { ensureNextexId } from '@/actions/nextex'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, LiquidCard, Loading, Modal, PageTitle, statusTone, th, td } from '@/components/admin/ui'
 import { errMsg, one, rows, run, useLoad } from '@/components/admin/hooks'
@@ -60,6 +61,7 @@ export default function ClientesPage() {
   const [edit, setEdit] = useState<Editing | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [generatingNextexId, setGeneratingNextexId] = useState<string | null>(null)
 
   const data = useLoad(async () => {
     let q = supabase.from('customers').select('*, customer_codes(*)').order('name')
@@ -374,6 +376,7 @@ export default function ClientesPage() {
               <thead>
                 <tr className="border-b border-white/[0.08]">
                   <th className={th}>CLIENTE</th>
+                  <th className={th}>CONEXIÓN NEXTEX</th>
                   <th className={th}>CÓDIGO</th>
                   <th className={th}>DESCUENTO</th>
                   <th className={`${th} text-right`}>PEDIDOS</th>
@@ -409,13 +412,43 @@ export default function ClientesPage() {
                               ✓ Crédito
                             </span>
                           )}
-                          {(c.credit_enabled || c.notes?.includes('[CREDITO:HABILITADO]')) && (
-                            <span className="rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold flex items-center gap-1 shrink-0">
-                              ✓ Crédito
-                            </span>
-                          )}
                         </div>
                         <p className="text-xs text-sand-200/50">{c.phone ?? 'Sin teléfono'}</p>
+                      </td>
+                      <td className={td}>
+                        {c.nextex_id ? (
+                          <div>
+                            <span className="font-mono text-xs font-bold text-emerald-400 block">{c.nextex_id}</span>
+                            {c.nextex_key_prefix && (
+                              <span className="font-mono text-[10px] text-sand-200/50 block">{c.nextex_key_prefix}…</span>
+                            )}
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={async (e) => {
+                              e.stopPropagation()
+                              setGeneratingNextexId(c.id)
+                              try {
+                                const res = await ensureNextexId(c.id)
+                                if (res.success && res.customer) {
+                                  toast(`NexTex ID ${res.customer.nextex_id} generado`)
+                                  data.reload()
+                                } else {
+                                  toast(res.error || 'Error al generar NexTex ID', 'err')
+                                }
+                              } catch (err: any) {
+                                toast(err?.message || 'Error al generar NexTex ID', 'err')
+                              } finally {
+                                setGeneratingNextexId(null)
+                              }
+                            }}
+                            disabled={generatingNextexId === c.id}
+                            className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 px-2.5 py-1 text-[11px] font-bold transition active:scale-95 cursor-pointer disabled:opacity-50"
+                          >
+                            {generatingNextexId === c.id ? 'Generando…' : 'Generar'}
+                          </button>
+                        )}
                       </td>
                       <td className={`${td} font-mono text-xs text-sand-200/70`}>{k?.code ?? '—'}</td>
                       <td className={td}>
@@ -438,7 +471,7 @@ export default function ClientesPage() {
                 })}
                 {list.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-sand-200/40">
+                    <td colSpan={8} className="px-4 py-12 text-center text-sand-200/40">
                       No hay clientes registrados con este criterio.
                     </td>
                   </tr>
