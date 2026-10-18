@@ -105,7 +105,7 @@ export default function LoginPage() {
         })
       } catch {}
 
-      router.replace('/admin')
+      window.location.href = '/admin'
     } catch {
       setErr('Credenciales inválidas')
     } finally {

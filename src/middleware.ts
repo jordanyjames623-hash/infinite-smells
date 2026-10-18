@@ -111,7 +111,6 @@ export async function middleware(request: NextRequest) {
           list.forEach(({ name, value, options }) =>
             response.cookies.set(name, value, {
               ...options,
-              httpOnly: true,
               secure: process.env.NODE_ENV === 'production',
               sameSite: 'lax',
               path: '/',

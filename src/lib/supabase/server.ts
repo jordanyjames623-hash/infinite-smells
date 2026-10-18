@@ -1,4 +1,4 @@
-import { createServerClient, type CookieOptions } from '@supabase/ssr'
+import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 
 export function createClient() {
@@ -14,42 +14,22 @@ export function createClient() {
   const isProd = process.env.NODE_ENV === 'production'
 
   return createServerClient(url, key, {
-    cookieOptions: {
-      httpOnly: true,
-      secure: isProd,
-      sameSite: 'lax',
-      path: '/',
-    },
     cookies: {
-      get(name: string) {
-        return cookieStore.get(name)?.value
+      getAll() {
+        return cookieStore.getAll()
       },
-      set(name: string, value: string, options: CookieOptions) {
+      setAll(cookiesToSet) {
         try {
-          cookieStore.set({
-            name,
-            value,
-            ...options,
-            httpOnly: true,
-            secure: isProd,
-            sameSite: 'lax',
-            path: '/',
-          })
-        } catch {
-          // Server Component
-        }
-      },
-      remove(name: string, options: CookieOptions) {
-        try {
-          cookieStore.set({
-            name,
-            value: '',
-            ...options,
-            httpOnly: true,
-            secure: isProd,
-            sameSite: 'lax',
-            path: '/',
-          })
+          cookiesToSet.forEach(({ name, value, options }) =>
+            cookieStore.set({
+              name,
+              value,
+              ...options,
+              secure: isProd,
+              sameSite: 'lax',
+              path: '/',
+            })
+          )
         } catch {
           // Server Component
         }

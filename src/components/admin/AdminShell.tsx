@@ -221,10 +221,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancel = false
     ;(async () => {
-      const {
+      let {
         data: { user },
       } = await supabase.auth.getUser()
       if (!user) {
+        const { data: sessionData } = await supabase.auth.getSession()
+        user = sessionData.session?.user || null
+      }
+      if (!user) {
+        console.warn('[ADMIN SHELL] Sesión no detectada en cliente. Redirigiendo a /admin/login.')
         router.replace('/admin/login')
         return
       }
