@@ -38,12 +38,21 @@ export const viewport: Viewport = {
 }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
+  const nextexWidgetKey = process.env.NEXT_PUBLIC_NEXTEX_WIDGET_KEY
+
   return (
     <html lang="es" className={`${display.variable} ${sans.variable}`}>
       <body className="font-sans antialiased">
         <PwaRegister />
         <RefreshHandler />
         {children}
+        {nextexWidgetKey ? (
+          <script
+            src="https://nextex-seven.vercel.app/widget/nextex-chat.js"
+            data-key={nextexWidgetKey}
+            defer
+          />
+        ) : null}
       </body>
     </html>
   )
