@@ -4,7 +4,7 @@ import { verifyServerTenantAccess } from '@/lib/serverAuth'
 
 export const dynamic = 'force-dynamic'
 
-// 1. Declaración de herramientas para Function Calling en Gemini 2.0 Flash
+// 1. Declaración de herramientas para Function Calling en Gemini
 const TOOL_DEFINITIONS = [
   {
     name: 'getSalesSummary',
@@ -329,54 +329,6 @@ async function callTool(name: string, args: Record<string, any>, companyId?: str
   }
 }
 
-// Caché en memoria para no invocar ListModels en cada mensaje
-let cachedModelName: string | null = null
-
-async function resolveAvailableModel(apiKey: string): Promise<string> {
-  if (cachedModelName) {
-    return cachedModelName
-  }
-
-  const listUrl = `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`
-  const res = await fetch(listUrl, {
-    method: 'GET',
-    headers: { 'Content-Type': 'application/json' },
-    cache: 'no-store',
-  })
-
-  if (!res.ok) {
-    const errText = await res.text()
-    console.error('[GEMINI LIST_MODELS ERROR]', res.status, errText)
-    throw new Error(`Error al consultar modelos en Google AI (${res.status}): ${errText || res.statusText}`)
-  }
-
-  const data = await res.json()
-  const models: Array<{ name: string; supportedGenerationMethods?: string[] }> = data.models || []
-
-  // Filtrar modelos que soportan generateContent
-  const supported = models.filter(
-    (m) =>
-      Array.isArray(m.supportedGenerationMethods) &&
-      m.supportedGenerationMethods.includes('generateContent')
-  )
-
-  if (supported.length === 0) {
-    throw new Error('Tu API key no tiene modelos disponibles. Verifica en Google AI Studio.')
-  }
-
-  // Preferir un modelo que contenga "flash" en el identificador
-  const flashModel = supported.find(
-    (m) => typeof m.name === 'string' && m.name.toLowerCase().includes('flash')
-  )
-
-  const selected = flashModel ? flashModel.name : supported[0].name
-  const cleanName = selected.startsWith('models/') ? selected.replace(/^models\//, '') : selected
-
-  cachedModelName = cleanName
-  console.log(`[GEMINI AUTO-DETECTED MODEL] Modelo seleccionado para esta API key: ${cachedModelName}`)
-  return cachedModelName
-}
-
 // 4. Endpoint POST
 export async function POST(req: Request) {
   try {
@@ -405,18 +357,6 @@ export async function POST(req: Request) {
     }
 
     const effectiveCompanyId = auth.effectiveCompanyId
-
-    // Resolver modelo dinámicamente con caché en memoria
-    let modelName: string
-    try {
-      modelName = await resolveAvailableModel(apiKey)
-    } catch (modelErr: any) {
-      console.error('[GEMINI AUTO-RESOLVE FAILED]', modelErr)
-      return NextResponse.json(
-        { error: modelErr.message || 'Tu API key no tiene modelos disponibles. Verifica en Google AI Studio.' },
-        { status: 502 }
-      )
-    }
 
     // System prompt solicitado
     const SYSTEM_INSTRUCTION = {
@@ -448,7 +388,9 @@ export async function POST(req: Request) {
       parts: [{ text: message }],
     })
 
-    const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`
+    // Modelo recomendado directamente por Google
+    const MODEL_NAME = 'gemini-3.8-flash'
+    const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent?key=${apiKey}`
 
     // Primer llamado a Gemini con tools
     const payload = {
@@ -471,11 +413,15 @@ export async function POST(req: Request) {
     })
 
     if (!res1.ok) {
-      if (res1.status === 404) cachedModelName = null
       const errText = await res1.text()
       console.error('[GEMINI API ERROR - STATUS]', res1.status, '[STATUS_TEXT]', res1.statusText, '[BODY]', errText)
+      let parsedMessage = errText
+      try {
+        const jsonErr = JSON.parse(errText)
+        parsedMessage = jsonErr.error?.message || jsonErr.message || errText
+      } catch {}
       return NextResponse.json(
-        { error: `Error en la API de Gemini (${res1.status}): ${errText || res1.statusText}` },
+        { error: parsedMessage || `Error en la API de Gemini (${res1.status})` },
         { status: 502 }
       )
     }
@@ -522,8 +468,13 @@ export async function POST(req: Request) {
       if (!res2.ok) {
         const errText = await res2.text()
         console.error('[GEMINI FUNCTION SYNTHESIS ERROR - STATUS]', res2.status, '[STATUS_TEXT]', res2.statusText, '[BODY]', errText)
+        let parsedMessage = errText
+        try {
+          const jsonErr = JSON.parse(errText)
+          parsedMessage = jsonErr.error?.message || jsonErr.message || errText
+        } catch {}
         return NextResponse.json(
-          { error: `Error procesando datos en Gemini (${res2.status}): ${errText || res2.statusText}` },
+          { error: parsedMessage || `Error procesando datos en Gemini (${res2.status})` },
           { status: 502 }
         )
       }
