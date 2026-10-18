@@ -7,6 +7,9 @@ interface CookieToSet {
   options?: Record<string, unknown>
 }
 
+// 1 año de persistencia para tokens de sesión móvil y PWA
+const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365
+
 export function createClient() {
   const cookieStore = cookies()
 
@@ -26,16 +29,25 @@ export function createClient() {
       },
       setAll(cookiesToSet: CookieToSet[]) {
         try {
-          cookiesToSet.forEach(({ name, value, options }) =>
+          cookiesToSet.forEach(({ name, value, options }) => {
+            const isDeleting = !value || value === ''
+            const maxAge = isDeleting
+              ? 0
+              : typeof options?.maxAge === 'number' && options.maxAge > 0
+              ? options.maxAge
+              : ONE_YEAR_SECONDS
+
             cookieStore.set({
               name,
               value,
               ...options,
+              maxAge,
+              expires: isDeleting ? new Date(0) : new Date(Date.now() + maxAge * 1000),
               secure: isProd,
               sameSite: 'lax',
               path: '/',
             } as any)
-          )
+          })
         } catch {
           // Server Component
         }

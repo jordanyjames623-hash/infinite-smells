@@ -233,27 +233,60 @@ export function AdminShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancel = false
     ;(async () => {
-      let {
-        data: { user },
-      } = await supabase.auth.getUser()
-      if (!user) {
-        const { data: sessionData } = await supabase.auth.getSession()
-        user = sessionData.session?.user || null
+      // 1. Obtener usuario del cliente con reintentos para cubrir despertares de segundo plano
+      let user: any = null
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          const { data } = await supabase.auth.getUser()
+          if (data?.user) {
+            user = data.user
+            break
+          }
+        } catch {}
+
+        try {
+          const { data: sessionData } = await supabase.auth.getSession()
+          if (sessionData.session?.user) {
+            user = sessionData.session.user
+            break
+          }
+        } catch {}
+
+        if (attempt < 3) {
+          await new Promise((r) => setTimeout(r, 400 * attempt))
+        }
       }
-      if (!user) {
-        console.warn('[ADMIN SHELL] Sesión no detectada en cliente. Redirigiendo a /admin/login.')
-        router.replace('/admin/login')
-        return
-      }
-      if (cancel) return
-      setEmail(user.email ?? '')
 
       const preferred =
         typeof window !== 'undefined'
           ? localStorage.getItem('infinite_active_company_id') || localStorage.getItem('ip_company')
           : undefined
 
-      const res = await loadAdminShellDataAction(preferred || undefined)
+      // 2. Consultar al servidor; si el servidor valida las cookies, la sesión es válida
+      let res = await loadAdminShellDataAction(preferred || undefined)
+      if (cancel) return
+
+      if (!user) {
+        if (res.success && res.profile) {
+          user = { id: res.profile.id, email: res.profile.email }
+        } else {
+          const { data: finalCheck } = await supabase.auth.getSession()
+          if (finalCheck.session?.user) {
+            user = finalCheck.session.user
+            res = await loadAdminShellDataAction(preferred || undefined)
+          }
+        }
+      }
+
+      // 3. Solo expulsar si tanto cliente como servidor confirman ausencia de sesión
+      if (!user) {
+        console.warn('[ADMIN SHELL] Sesión no detectada ni en cliente ni en servidor. Redirigiendo a /admin/login.')
+        router.replace('/admin/login')
+        return
+      }
+
+      if (cancel) return
+      setEmail(user.email ?? '')
       if (cancel) return
 
       if (!res.success) {

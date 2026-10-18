@@ -107,14 +107,23 @@ export async function middleware(request: NextRequest) {
               headers: requestHeaders,
             },
           })
-          list.forEach(({ name, value, options }) =>
+          list.forEach(({ name, value, options }) => {
+            const isDeleting = !value || value === ''
+            const maxAge = isDeleting
+              ? 0
+              : typeof options?.maxAge === 'number' && options.maxAge > 0
+              ? options.maxAge
+              : 60 * 60 * 24 * 365 // 1 año de persistencia en disco
+
             response.cookies.set(name, value, {
               ...options,
+              maxAge,
+              expires: isDeleting ? new Date(0) : new Date(Date.now() + maxAge * 1000),
               secure: process.env.NODE_ENV === 'production',
               sameSite: 'lax',
               path: '/',
-            } as never),
-          )
+            } as never)
+          })
         },
       },
     },
