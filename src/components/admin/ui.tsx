@@ -1,6 +1,8 @@
 'use client'
 
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+
 import { X, TrendingUp, TrendingDown } from 'lucide-react'
 import type { OrderStatus } from '@/lib/types'
 
@@ -91,6 +93,8 @@ export function Modal({
     ? 'sm:max-w-4xl'
     : 'sm:max-w-xl'
 
+  const [mounted, setMounted] = useState(false)
+useEffect(() => { setMounted(true) }, [])
   useEffect(() => {
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
@@ -99,9 +103,11 @@ export function Modal({
     }
   }, [])
 
-  return (
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-2 sm:p-6 md:p-8 backdrop-blur-md overflow-hidden"
+  if (!mounted) return null
+return createPortal(
+  <div
+    className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 p-2 sm:p-6 md:p-8 backdrop-blur-md overflow-hidden"
+
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
@@ -136,9 +142,11 @@ export function Modal({
           </div>
         )}
       </div>
-    </div>
+      </div>,
+    document.body
   )
 }
+
 
 export function Field({
   label,
