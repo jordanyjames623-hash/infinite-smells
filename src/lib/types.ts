@@ -25,8 +25,33 @@ export interface Company {
   plan_id?: string | null
   status: 'active' | 'suspended' | 'inactive'
   settings?: Record<string, unknown>
+  active_template_id?: string | null
+  active_template?: VisualTemplate | null
   created_at: string
   updated_at?: string
+}
+
+export interface VisualTemplate {
+  id: string
+  name: string
+  description?: string | null
+  logo_url?: string | null
+  primary_color: string
+  secondary_color?: string | null
+  accent_color?: string | null
+  font_family?: string | null
+  banner_url?: string | null
+  preview_url?: string | null
+  is_active: boolean
+  created_at?: string
+  updated_at?: string
+}
+
+export interface CompanyTemplate {
+  company_id: string
+  template_id: string
+  created_at?: string
+  template?: VisualTemplate
 }
 
 export interface SaaSPlan {
@@ -378,6 +403,17 @@ export interface BankAccount {
   cedula: string
 }
 
+export interface TemplateBranding {
+  id: string
+  name: string
+  logoUrl?: string | null
+  primaryColor: string
+  secondaryColor?: string | null
+  accentColor?: string | null
+  fontFamily?: string | null
+  bannerUrl?: string | null
+}
+
 export interface PublicSettings {
   name: string
   whatsapp: string
@@ -392,6 +428,7 @@ export interface PublicSettings {
   wholesaleMinAmount?: number
   wholesaleEnabled?: boolean
   bankAccounts?: BankAccount[]
+  template?: TemplateBranding | null
 }
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {

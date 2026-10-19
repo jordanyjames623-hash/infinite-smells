@@ -24,6 +24,7 @@ import {
   LogOut,
   Menu,
   Package,
+  Palette,
   Percent,
   Pipette,
   Settings,
@@ -119,6 +120,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/auditoria', label: 'Centro de Auditoría', icon: Activity, min: 'admin', module: 'audit' },
       { href: '/admin/datos', label: 'Importar / Exportar', icon: FileSpreadsheet, min: 'manager', module: 'data_export' },
       { href: '/admin/configuracion', label: 'Configuración', icon: Settings, min: 'admin', module: 'settings' },
+      { href: '/admin/apariencia', label: 'Apariencia & Plantilla', icon: Palette, min: 'admin', module: 'settings' },
       { href: '/admin/soporte', label: 'Soporte General', icon: LifeBuoy, min: 'employee', module: 'support' },
     ],
   },
@@ -126,6 +128,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: 'Plataforma SaaS',
     items: [
       { href: '/super-admin', label: 'Centro de Control SaaS', icon: Globe, superAdminOnly: true, badge: 'SaaS' },
+      { href: '/super-admin/plantillas', label: 'Plantillas & Diseñador IA', icon: Palette, superAdminOnly: true, badge: 'Diseño' },
     ],
   },
 ]

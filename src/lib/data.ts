@@ -481,6 +481,37 @@ export async function getPublicStores(companyIdOrSlug?: string): Promise<Store[]
  */
 export async function getPublicSettings(companyIdOrSlug?: string): Promise<PublicSettings> {
   const { company, isMaster } = await resolveCompany(companyIdOrSlug)
+  const db = serverClient()
+
+  // 0. Resolver plantilla visual activa si la empresa tiene una asignada
+  let activeTemplate: import('./types').TemplateBranding | null = null
+  const targetTemplateId = company?.active_template_id
+
+  if (targetTemplateId) {
+    try {
+      const { data: tmpl } = await db
+        .from('templates')
+        .select('id, name, logo_url, primary_color, secondary_color, accent_color, font_family, banner_url, is_active')
+        .eq('id', targetTemplateId)
+        .eq('is_active', true)
+        .maybeSingle()
+
+      if (tmpl) {
+        activeTemplate = {
+          id: tmpl.id,
+          name: tmpl.name,
+          logoUrl: tmpl.logo_url || null,
+          primaryColor: tmpl.primary_color,
+          secondaryColor: tmpl.secondary_color || null,
+          accentColor: tmpl.accent_color || null,
+          fontFamily: tmpl.font_family || null,
+          bannerUrl: tmpl.banner_url || null,
+        }
+      }
+    } catch {
+      // Continuar con fallback
+    }
+  }
 
   if (!isMaster && company) {
     const map = (company.settings as Record<string, unknown>) || {}
@@ -494,7 +525,7 @@ export async function getPublicSettings(companyIdOrSlug?: string): Promise<Publi
       ? Number(map.shipping_fee_otra_ciudad)
       : 300
 
-    const logoUrl = company.logo_url || (map.logo_url ? String(map.logo_url) : undefined)
+    const logoUrl = activeTemplate?.logoUrl || company.logo_url || (map.logo_url ? String(map.logo_url) : undefined)
     const slogan = map.catalog_slogan ? String(map.catalog_slogan) : undefined
     const instagramUrl = map.instagram_url ? String(map.instagram_url) : undefined
     const tiktokUrl = map.tiktok_url ? String(map.tiktok_url) : undefined
@@ -512,7 +543,7 @@ export async function getPublicSettings(companyIdOrSlug?: string): Promise<Publi
     }
 
     return {
-      name: company.name || String(map.business_name ?? BRAND),
+      name: activeTemplate?.name || company.name || String(map.business_name ?? BRAND),
       whatsapp: wa || FALLBACK_WHATSAPP,
       logoUrl,
       slogan,
@@ -529,6 +560,7 @@ export async function getPublicSettings(companyIdOrSlug?: string): Promise<Publi
       wholesaleMinAmount,
       wholesaleEnabled,
       bankAccounts,
+      template: activeTemplate,
     }
   }
 
@@ -545,7 +577,7 @@ export async function getPublicSettings(companyIdOrSlug?: string): Promise<Publi
     ? Number(map.get('shipping_fee_otra_ciudad'))
     : 300
 
-  const logoUrl = map.get('logo_url') ? String(map.get('logo_url')) : undefined
+  const logoUrl = activeTemplate?.logoUrl || (map.get('logo_url') ? String(map.get('logo_url')) : undefined)
   const slogan = map.get('catalog_slogan') ? String(map.get('catalog_slogan')) : undefined
   const instagramUrl = map.get('instagram_url') ? String(map.get('instagram_url')) : undefined
   const tiktokUrl = map.get('tiktok_url') ? String(map.get('tiktok_url')) : undefined
@@ -598,7 +630,7 @@ export async function getPublicSettings(companyIdOrSlug?: string): Promise<Publi
   }
 
   return {
-    name: String(map.get('business_name') ?? BRAND),
+    name: activeTemplate?.name || String(map.get('business_name') ?? BRAND),
     whatsapp: wa || FALLBACK_WHATSAPP,
     logoUrl,
     slogan,
@@ -615,5 +647,6 @@ export async function getPublicSettings(companyIdOrSlug?: string): Promise<Publi
     wholesaleMinAmount,
     wholesaleEnabled,
     bankAccounts,
+    template: activeTemplate,
   }
 }

@@ -52,6 +52,7 @@ import {
   Loader2,
   Calendar,
   Activity,
+  Palette,
 } from 'lucide-react'
 import type { Company, SaaSPlan } from '@/lib/types'
 
@@ -801,13 +802,23 @@ export default function SuperAdminPage() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setModalNewCompany(true)}
-            className="flex items-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-5 py-2.5 text-xs shadow-lift transition active:scale-95 border border-emerald-400/30"
-          >
-            <Plus size={16} /> Dar de Alta Empresa & Usuario
-          </button>
+          <div className="flex items-center gap-3">
+            <Link
+              href="/super-admin/plantillas"
+              className="flex items-center gap-2 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold px-4 py-2.5 text-xs shadow-lift transition active:scale-95 border border-purple-400/30 cursor-pointer"
+            >
+              <Palette size={16} />
+              <span>Plantillas & Diseñador IA</span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => setModalNewCompany(true)}
+              className="flex items-center gap-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-5 py-2.5 text-xs shadow-lift transition active:scale-95 border border-emerald-400/30 cursor-pointer"
+            >
+              <Plus size={16} /> Dar de Alta Empresa & Usuario
+            </button>
+          </div>
         </div>
 
         {/* CONTADORES INTERACTIVOS Y FILTROS RÁPIDOS */}
