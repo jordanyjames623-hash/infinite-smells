@@ -48,6 +48,7 @@ interface Item {
   brand: string | null
   price: number
   stock: number
+  image_url?: string | null
 }
 
 interface FlashSuccess {
@@ -162,17 +163,17 @@ export default function VentaPage() {
 
   const items = useLoad(async () => {
     if (!storeId) return [] as Item[]
-    let prodsQ = supabase.from('products').select('id,name,sku,brand,price').eq('active', true).order('name')
+    let prodsQ = supabase.from('products').select('id,name,sku,brand,price,image_url').eq('active', true).order('name')
     if (companyId) prodsQ = prodsQ.eq('company_id', companyId)
 
     const [products, inv] = await Promise.all([
-      rows<{ id: string; name: string; sku: string; brand: string | null; price: number }>(prodsQ),
+      rows<{ id: string; name: string; sku: string; brand: string | null; price: number; image_url?: string | null }>(prodsQ),
       rows<{ product_id: string; quantity: number }>(
         supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId),
       ),
     ])
     const m = new Map(inv.map((i) => [i.product_id, i.quantity]))
-    return products.map((p) => ({ ...p, price: Number(p.price), stock: m.get(p.id) ?? 0 })) as Item[]
+    return products.map((p) => ({ ...p, price: Number(p.price), stock: m.get(p.id) ?? 0, image_url: p.image_url || null })) as Item[]
   }, [storeId, companyId])
 
   const customers = useLoad(
@@ -653,7 +654,7 @@ export default function VentaPage() {
             brand: i.brand,
             price: i.price,
             stock: i.stock,
-            image_url: (i as any).image_url || null,
+            image_url: i.image_url || null,
           }))}
           customers={(customers.data ?? []).map((c) => ({
             id: c.id,
