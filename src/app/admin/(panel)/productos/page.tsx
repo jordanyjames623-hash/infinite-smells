@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   ImageOff,
   Plus,
@@ -93,6 +93,15 @@ export default function ProductosPage() {
   const [selectedSizeType, setSelectedSizeType] = useState<'all' | 'liquid' | 'superior' | 'inferior'>('all')
   const [linkingProductId, setLinkingProductId] = useState('')
   const [sortBy, setSortBy] = useState<string>('name_asc')
+  const [isDesktop, setIsDesktop] = useState(false)
+
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)')
+    setIsDesktop(mq.matches)
+    const handler = (e: MediaQueryListEvent) => setIsDesktop(e.matches)
+    mq.addEventListener('change', handler)
+    return () => mq.removeEventListener('change', handler)
+  }, [])
 
   const data = useLoad(async () => {
     let prodsQ = supabase.from('products').select('*').order('name')
@@ -1347,10 +1356,9 @@ export default function ProductosPage() {
         </div>
       )}
 
-      {/* MODAL DE EDICIÓN / CREACIÓN (ESCRITORIO: MODAL FLOTANTE CLÁSICO INTACTO) */}
-      {edit && (
-        <div className="hidden lg:block">
-          <Modal
+      {/* MODAL DE EDICIÓN / CREACIÓN (ESCRITORIO: MODAL FLOTANTE CLÁSICO) */}
+      {edit && isDesktop && (
+        <Modal
           title={edit.id ? 'Editar producto' : 'Nuevo producto'}
           onClose={() => setEdit(null)}
           wide
@@ -1614,31 +1622,36 @@ export default function ProductosPage() {
             </div>
           </div>
         </Modal>
-        </div>
       )}
 
-      {/* VISTA MÓVIL DEDICADA: NUEVO / EDITAR PRODUCTO (PANTALLA NATIVA FLUIDA) */}
-      {edit && (
-        <div className="fixed inset-0 z-[120] bg-[#07130b] flex flex-col text-sand-50 overflow-hidden lg:hidden animate-fade-in">
-          {/* Header Superior Móvil */}
-          <div className="shrink-0 flex items-center justify-between border-b border-white/10 px-4 py-3 bg-[#07130b]/95 backdrop-blur-2xl">
-            <div className="flex items-center gap-2.5">
+      {/* VISTA MÓVIL DEDICADA: NUEVO / EDITAR PRODUCTO (PANTALLA NATIVA MÓVIL) */}
+      {edit && !isDesktop && (
+        <div className="fixed inset-0 z-[9999] bg-[#07130b] flex flex-col text-sand-50 overflow-hidden animate-fade-in">
+          {/* Header Superior Móvil con Soporte de Safe Area */}
+          <div className="shrink-0 flex items-center justify-between border-b border-white/10 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 bg-[#07130b]/95 backdrop-blur-2xl">
+            <div className="flex items-center gap-2.5 min-w-0 pr-2">
               <button
                 type="button"
                 onClick={() => setEdit(null)}
-                className="grid h-8 w-8 place-items-center rounded-xl bg-white/[0.05] border border-white/10 text-sand-200 active:scale-95"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/[0.08] border border-white/10 text-sand-200 active:scale-95 cursor-pointer"
+                aria-label="Volver"
               >
-                <ArrowLeft size={16} />
+                <ArrowLeft size={18} />
               </button>
-              <h2 className="font-display text-lg font-bold text-sand-50 truncate max-w-[200px]">
-                {edit.id ? 'Editar producto' : 'Nuevo producto'}
-              </h2>
+              <div className="min-w-0">
+                <h2 className="font-display text-base font-bold text-sand-50 truncate">
+                  {edit.id ? 'Editar producto' : 'Nuevo producto'}
+                </h2>
+                <p className="text-[10px] text-sand-200/50 truncate">
+                  {edit.id ? (edit.name || 'Sin nombre') : 'Completa los datos del producto'}
+                </p>
+              </div>
             </div>
             <button
               type="button"
               disabled={busy}
               onClick={save}
-              className="btn-primary btn-sm px-4 py-1.5 text-xs font-bold shadow-lift cursor-pointer disabled:opacity-50"
+              className="btn-primary btn-sm px-4 py-2 text-xs font-bold shadow-lift cursor-pointer disabled:opacity-50 shrink-0"
             >
               {busy ? 'Guardando…' : 'Guardar'}
             </button>
