@@ -14,6 +14,9 @@ interface CookieToSet {
   options?: Record<string, unknown>
 }
 
+// 30 días de persistencia garantizada para tokens de sesión (2,592,000 segundos)
+const THIRTY_DAYS_SECONDS = 60 * 60 * 24 * 30
+
 const CSP_POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://fmfcepxbpkrbpyivguni.supabase.co wss://fmfcepxbpkrbpyivguni.supabase.co wss: ws: https://api.telegram.org https://nextex-seven.vercel.app wss://nextex-seven.vercel.app; frame-src 'self' https://nextex-seven.vercel.app; frame-ancestors 'none';"
 
 function applySecurityHeaders(res: NextResponse, isPrivate = false): NextResponse {
@@ -85,17 +88,25 @@ export async function middleware(request: NextRequest) {
   // Clonar headers para inyectar variables de contexto del tenant en la petición
   const requestHeaders = new Headers(request.headers)
 
-  // 3. Inicialización del cliente Supabase con soporte de cookies
+  // 3. Inicialización del cliente Supabase con soporte de cookies y persistencia mínima de 30 días
   let response = NextResponse.next({
     request: {
       headers: requestHeaders,
     },
   })
 
+  const isProd = process.env.NODE_ENV === 'production'
+
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      cookieOptions: {
+        maxAge: THIRTY_DAYS_SECONDS,
+        sameSite: 'lax',
+        secure: isProd,
+        path: '/',
+      },
       cookies: {
         getAll() {
           return request.cookies.getAll()
@@ -111,15 +122,15 @@ export async function middleware(request: NextRequest) {
             const isDeleting = !value || value === ''
             const maxAge = isDeleting
               ? 0
-              : typeof options?.maxAge === 'number' && options.maxAge > 0
+              : typeof options?.maxAge === 'number' && options.maxAge > THIRTY_DAYS_SECONDS
               ? options.maxAge
-              : 60 * 60 * 24 * 365 // 1 año de persistencia en disco
+              : THIRTY_DAYS_SECONDS
 
             response.cookies.set(name, value, {
               ...options,
               maxAge,
               expires: isDeleting ? new Date(0) : new Date(Date.now() + maxAge * 1000),
-              secure: process.env.NODE_ENV === 'production',
+              secure: isProd,
               sameSite: 'lax',
               path: '/',
             } as never)
@@ -228,53 +239,96 @@ export async function middleware(request: NextRequest) {
   const isProtectedSuperAdmin = path.startsWith('/super-admin')
 
   if (isProtectedAdmin || isProtectedSuperAdmin) {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    let user = null
+    let isDefinitiveMissing = false
 
-    if (!user) {
-      const loginUrl = request.nextUrl.clone()
-      loginUrl.pathname = '/admin/login'
-      loginUrl.search = isProtectedSuperAdmin ? '?redirect=/super-admin' : ''
-      return applySecurityHeaders(NextResponse.redirect(loginUrl))
-    }
-
-    // Consulta de perfil del usuario
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role, active, is_super_admin')
-      .eq('id', user.id)
-      .maybeSingle()
-
-    // Regla de oro: El dueño jordanyjames623@gmail.com nunca es rebotado por el guard
-    const isOwnerUser = user.email === 'jordanyjames623@gmail.com' || user.email === 'admin@infinitesmells.com'
-
-    // Validación super-admin
-    if (isProtectedSuperAdmin) {
-      const isPlatformAdmin = Boolean(
-        isOwnerUser || (profile && profile.active && profile.is_super_admin)
-      )
-      if (!isPlatformAdmin) {
-        const adminUrl = request.nextUrl.clone()
-        adminUrl.pathname = '/admin'
-        adminUrl.search = '?error=superadmin_unauthorized'
-        return applySecurityHeaders(NextResponse.redirect(adminUrl))
+    // Intentos con tolerancia a fallos transitorios de red
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const { data, error } = await supabase.auth.getUser()
+        if (data?.user) {
+          user = data.user
+          break
+        }
+        if (error) {
+          const errMsg = error.message?.toLowerCase() || ''
+          const errName = error.name || ''
+          const status = (error as any)?.status
+          if (
+            errName === 'AuthSessionMissingError' ||
+            status === 400 ||
+            status === 401 ||
+            errMsg.includes('missing') ||
+            errMsg.includes('invalid refresh token')
+          ) {
+            isDefinitiveMissing = true
+            break
+          }
+        }
+      } catch {
+        // Fallo de red transitorio
+      }
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 200))
       }
     }
 
-    // Validación admin empresarial
-    if (isProtectedAdmin) {
-      const isAuthorized =
-        isOwnerUser ||
-        (profile &&
-          profile.active &&
-          (['admin', 'manager', 'employee', 'staff'].includes(profile.role) || profile.is_super_admin))
-
-      if (!isAuthorized) {
+    if (!user) {
+      const hasAuthCookie = request.cookies.getAll().some((c) => c.name.startsWith('sb-') && c.name.includes('auth-token'))
+      // Solo expulsar si definitivamente no hay sesión o no existen cookies de autenticación
+      if (!hasAuthCookie || isDefinitiveMissing) {
         const loginUrl = request.nextUrl.clone()
         loginUrl.pathname = '/admin/login'
-        loginUrl.search = '?error=unauthorized'
-        return applySecurityHeaders(NextResponse.redirect(loginUrl), true)
+        loginUrl.search = isProtectedSuperAdmin ? '?redirect=/super-admin' : ''
+        const redirectRes = NextResponse.redirect(loginUrl)
+        response.cookies.getAll().forEach((c) => redirectRes.cookies.set(c))
+        return applySecurityHeaders(redirectRes)
+      }
+      // Si hay cookies pero fue un fallo transitorio de red (502, timeout, etc.), no cerramos sesión
+    }
+
+    if (user) {
+      // Consulta de perfil del usuario
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('role, active, is_super_admin')
+        .eq('id', user.id)
+        .maybeSingle()
+
+      // Regla de oro: El dueño jordanyjames623@gmail.com nunca es rebotado por el guard
+      const isOwnerUser = user.email === 'jordanyjames623@gmail.com' || user.email === 'admin@infinitesmells.com'
+
+      // Validación super-admin
+      if (isProtectedSuperAdmin) {
+        const isPlatformAdmin = Boolean(
+          isOwnerUser || (profile && profile.active && profile.is_super_admin)
+        )
+        if (!isPlatformAdmin) {
+          const adminUrl = request.nextUrl.clone()
+          adminUrl.pathname = '/admin'
+          adminUrl.search = '?error=superadmin_unauthorized'
+          const redirectRes = NextResponse.redirect(adminUrl)
+          response.cookies.getAll().forEach((c) => redirectRes.cookies.set(c))
+          return applySecurityHeaders(redirectRes)
+        }
+      }
+
+      // Validación admin empresarial
+      if (isProtectedAdmin) {
+        const isAuthorized =
+          isOwnerUser ||
+          (profile &&
+            profile.active &&
+            (['admin', 'manager', 'employee', 'staff'].includes(profile.role) || profile.is_super_admin))
+
+        if (!isAuthorized) {
+          const loginUrl = request.nextUrl.clone()
+          loginUrl.pathname = '/admin/login'
+          loginUrl.search = '?error=unauthorized'
+          const redirectRes = NextResponse.redirect(loginUrl)
+          response.cookies.getAll().forEach((c) => redirectRes.cookies.set(c))
+          return applySecurityHeaders(redirectRes, true)
+        }
       }
     }
   }

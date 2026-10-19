@@ -230,17 +230,57 @@ export function AdminShell({ children }: { children: ReactNode }) {
   } catch {}
 }, [])
 
+  // Chequeo periódico de sesión en segundo plano (cada 5 min) para mantener vivo el token de Supabase
+  useEffect(() => {
+    const HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000
+    const interval = setInterval(async () => {
+      try {
+        const { error } = await supabase.auth.getSession()
+        if (error) {
+          console.warn('[ADMIN SHELL] Comprobación periódica de sesión (aviso transitorio):', error.message)
+        }
+      } catch {
+        // Red no disponible temporalmente, nunca expulsar por error de red
+      }
+    }, HEARTBEAT_INTERVAL_MS)
+
+    const { data: authSub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        router.replace('/admin/login')
+      }
+    })
+
+    return () => {
+      clearInterval(interval)
+      authSub?.subscription.unsubscribe()
+    }
+  }, [supabase, router])
+
   useEffect(() => {
     let cancel = false
     ;(async () => {
       // 1. Obtener usuario del cliente con reintentos para cubrir despertares de segundo plano
       let user: any = null
+      let isDefinitiveMissing = false
+
       for (let attempt = 1; attempt <= 3; attempt++) {
         try {
-          const { data } = await supabase.auth.getUser()
+          const { data, error } = await supabase.auth.getUser()
           if (data?.user) {
             user = data.user
             break
+          }
+          if (error) {
+            const msg = error.message?.toLowerCase() || ''
+            if (
+              error.name === 'AuthSessionMissingError' ||
+              (error as any).status === 400 ||
+              (error as any).status === 401 ||
+              msg.includes('missing') ||
+              msg.includes('invalid refresh token')
+            ) {
+              isDefinitiveMissing = true
+            }
           }
         } catch {}
 
@@ -278,8 +318,13 @@ export function AdminShell({ children }: { children: ReactNode }) {
         }
       }
 
-      // 3. Solo expulsar si tanto cliente como servidor confirman ausencia de sesión
+      // 3. Solo expulsar si tanto cliente como servidor confirman ausencia definitiva de sesión
       if (!user) {
+        if (res.error && !res.error.toLowerCase().includes('no autenticado') && !isDefinitiveMissing) {
+          console.warn('[ADMIN SHELL] Error transitorio de red al cargar shell. Reintentando sin redirigir:', res.error)
+          toast('Problema temporal de conexión con el servidor. Reintentando…', 'err')
+          return
+        }
         console.warn('[ADMIN SHELL] Sesión no detectada ni en cliente ni en servidor. Redirigiendo a /admin/login.')
         router.replace('/admin/login')
         return

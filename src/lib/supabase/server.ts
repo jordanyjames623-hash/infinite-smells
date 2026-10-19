@@ -7,8 +7,8 @@ interface CookieToSet {
   options?: Record<string, unknown>
 }
 
-// 1 año de persistencia para tokens de sesión móvil y PWA
-const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365
+// 30 días de persistencia garantizada para tokens de sesión (2,592,000 segundos)
+const THIRTY_DAYS_SECONDS = 60 * 60 * 24 * 30
 
 export function createClient() {
   const cookieStore = cookies()
@@ -23,6 +23,12 @@ export function createClient() {
   const isProd = process.env.NODE_ENV === 'production'
 
   return createServerClient(url, key, {
+    cookieOptions: {
+      maxAge: THIRTY_DAYS_SECONDS,
+      sameSite: 'lax',
+      secure: isProd,
+      path: '/',
+    },
     cookies: {
       getAll() {
         return cookieStore.getAll()
@@ -33,9 +39,9 @@ export function createClient() {
             const isDeleting = !value || value === ''
             const maxAge = isDeleting
               ? 0
-              : typeof options?.maxAge === 'number' && options.maxAge > 0
+              : typeof options?.maxAge === 'number' && options.maxAge > THIRTY_DAYS_SECONDS
               ? options.maxAge
-              : ONE_YEAR_SECONDS
+              : THIRTY_DAYS_SECONDS
 
             cookieStore.set({
               name,
