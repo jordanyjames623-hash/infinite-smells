@@ -35,162 +35,169 @@ function normalizeFont(suggested: string): string {
   return 'Montserrat'
 }
 
-interface GeminiModelInfo {
-  name: string
-  displayName?: string
-  description?: string
-  supportedGenerationMethods?: string[]
+// Modelos prohibidos: retirados (404), sin soporte de imagen o de solo voz/audio/aqa
+function isForbiddenModel(modelName: string): boolean {
+  const n = modelName.toLowerCase()
+  return (
+    n.includes('gemini-1.5-pro') ||
+    (n.includes('gemini-2.5-flash') && !n.includes('image')) ||
+    n.includes('gemini-2.5-pro') ||
+    n.includes('imagen-3.0') ||
+    n.includes('tts') ||
+    n.includes('audio') ||
+    n.includes('embedding') ||
+    n.includes('aqa')
+  )
 }
 
-interface ImageModelCandidate {
-  model: string
-  method: 'generateContent' | 'predict'
+// Extraer modelo sugerido por Google en respuestas 404 ("Please update your code to use models/X")
+function extractSuggestedModel(errText: string): string | null {
+  const match =
+    errText.match(/use\s+models\/([a-zA-Z0-9_.-]+)/i) ||
+    errText.match(/models\/([a-zA-Z0-9_.-]+)\s+instead/i)
+  if (match && match[1]) {
+    const candidate = `models/${match[1]}`
+    if (!isForbiddenModel(candidate)) {
+      return candidate
+    }
+  }
+  return null
 }
 
-// Lista ordenada de candidatos de imagen por prioridad:
-// 1. Familia gemini-*-image vía generateContent (Gemini Developer API nativa)
-// 2. Familia imagen vía generateContent
-// 3. Familia imagen vía :predict (último recurso)
-const DEFAULT_IMAGE_CANDIDATES: ImageModelCandidate[] = [
-  { model: 'models/gemini-2.5-flash-image', method: 'generateContent' },
-  { model: 'models/gemini-2.0-flash-exp-image', method: 'generateContent' },
-  { model: 'models/gemini-2.0-flash-image', method: 'generateContent' },
-  { model: 'models/gemini-flash-image', method: 'generateContent' },
-  { model: 'models/gemini-2.5-image', method: 'generateContent' },
-  { model: 'models/gemini-2.0-image', method: 'generateContent' },
-  { model: 'models/imagen-3.0-generate-002', method: 'generateContent' },
-  { model: 'models/imagen-3.0-generate-001', method: 'generateContent' },
-  { model: 'models/imagen-3.0-generate-002', method: 'predict' },
-  { model: 'models/imagen-3.0-generate-001', method: 'predict' },
-  { model: 'models/imagen-3.0-fast-generate-001', method: 'predict' },
-]
+// Extraer tiempo de espera en respuestas 429 (cuota agotada)
+function parseRetryDelay(errJson: any, errText: string): string {
+  let seconds = 0
+
+  if (Array.isArray(errJson?.error?.details)) {
+    for (const d of errJson.error.details) {
+      if (d.retryDelay) {
+        const secMatch = String(d.retryDelay).match(/(\d+)/)
+        if (secMatch) seconds = parseInt(secMatch[1], 10)
+      }
+    }
+  }
+
+  if (!seconds && errText) {
+    const matchSec = errText.match(/retry after\s+(\d+)s/i) || errText.match(/retry in\s+(\d+)s/i)
+    if (matchSec) seconds = parseInt(matchSec[1], 10)
+    const matchHours = errText.match(/retry after\s+(\d+)\s*h/i) || errText.match(/retry in\s+(\d+)\s*h/i)
+    if (matchHours) seconds = parseInt(matchHours[1], 10) * 3600
+  }
+
+  if (seconds > 0) {
+    const hours = Math.round(seconds / 3600)
+    if (hours >= 1) return `~${hours} horas`
+    const minutes = Math.max(1, Math.round(seconds / 60))
+    return `~${minutes} minutos`
+  }
+
+  return '~8 horas'
+}
+
+// MODELOS VERIFICADOS EN VIVO (2026-10-19)
+// Análisis multimodal: gemini-3.8-flash (acepta visión inlineData y responde correctamente)
+// Generación de imágenes: gemini-2.5-flash-image vía generateContent con responseModalities ["TEXT","IMAGE"]
+const VERIFIED_VISION_MODEL = 'models/gemini-3.8-flash'
+const VERIFIED_IMAGE_MODEL = 'models/gemini-2.5-flash-image'
 
 // Caché en memoria
 let cachedContentModel: string | null = null
-let cachedContentModelExpiry = 0
+let cachedImageModel: string | null = null
 
-let cachedWinnerImageCandidate: ImageModelCandidate | null = null
-let cachedWinnerImageExpiry = 0
-
-let cachedAllModels: GeminiModelInfo[] | null = null
-let cachedAllModelsExpiry = 0
-
-async function fetchAvailableModels(apiKey: string, forceRefresh = false): Promise<GeminiModelInfo[]> {
-  const now = Date.now()
-  if (!forceRefresh && cachedAllModels && now < cachedAllModelsExpiry) {
-    return cachedAllModels
-  }
-
-  try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`)
-    if (!res.ok) {
-      const errText = await res.text()
-      let detailMsg = errText
-      try {
-        const parsed = JSON.parse(errText)
-        detailMsg = parsed.error?.message || parsed.message || errText
-      } catch {}
-      console.error(`[GEMINI LIST_MODELS FAIL ${res.status}]: ${detailMsg}`)
-      return cachedAllModels || []
-    }
-    const data = await res.json()
-    const list: GeminiModelInfo[] = Array.isArray(data.models) ? data.models : []
-    cachedAllModels = list
-    cachedAllModelsExpiry = now + 1000 * 60 * 30 // 30 minutos
-    return list
-  } catch (err: any) {
-    console.error('[GEMINI LIST_MODELS EXCEPTION]:', err?.message || String(err))
-    return cachedAllModels || []
-  }
-}
-
-async function resolveContentModel(apiKey: string, forceRefresh = false): Promise<string> {
-  // 1. Override mediante variable de entorno
+async function resolveContentModel(apiKey: string): Promise<string> {
   const envModel = process.env.GEMINI_MODEL?.trim()
   if (envModel) {
     return envModel.startsWith('models/') ? envModel : `models/${envModel}`
   }
-
-  const now = Date.now()
-  if (!forceRefresh && cachedContentModel && now < cachedContentModelExpiry) {
-    return cachedContentModel
-  }
-
-  const models = await fetchAvailableModels(apiKey, forceRefresh)
-
-  // Filtrar modelos que soporten generateContent y visión multimodal (excluyendo embeddings, aqa, etc.)
-  const eligible = models.filter(
-    (m) =>
-      Array.isArray(m.supportedGenerationMethods) &&
-      m.supportedGenerationMethods.includes('generateContent') &&
-      !m.name.toLowerCase().includes('embedding') &&
-      !m.name.toLowerCase().includes('aqa') &&
-      !m.name.toLowerCase().includes('imagen')
-  )
-
-  // Priorizar familia "flash" multimodal con visión (gemini-2.5-flash, gemini-2.0-flash, gemini-1.5-flash)
-  const flashPriority = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-1.5-flash-8b']
-  let chosen = eligible.find((m) => {
-    const n = m.name.toLowerCase()
-    return flashPriority.some((p) => n.includes(p)) && !n.includes('thinking')
-  })
-
-  if (!chosen) {
-    chosen = eligible.find((m) => m.name.toLowerCase().includes('flash') && !m.name.toLowerCase().includes('thinking'))
-  }
-
-  if (!chosen) {
-    chosen = eligible.find((m) => m.name.toLowerCase().includes('gemini') && !m.name.toLowerCase().includes('embedding'))
-  }
-
-  if (chosen) {
-    cachedContentModel = chosen.name.startsWith('models/') ? chosen.name : `models/${chosen.name}`
-    cachedContentModelExpiry = now + 1000 * 60 * 30
-    return cachedContentModel
-  }
-
-  // Fallback seguro a modelo multimodal flash
-  return 'models/gemini-2.0-flash'
+  return cachedContentModel || VERIFIED_VISION_MODEL
 }
 
-// Ejecutar llamada generateContent para modelos gemini-*-image
-async function tryGenerateContentImage(modelName: string, prompt: string, apiKey: string) {
-  const cleanName = modelName.startsWith('models/') ? modelName : `models/${modelName}`
-  const url = `https://generativelanguage.googleapis.com/v1beta/${cleanName}:generateContent?key=${apiKey}`
+async function resolveImageModel(apiKey: string): Promise<string> {
+  const envImageModel = process.env.GEMINI_IMAGE_MODEL?.trim()
+  if (envImageModel) {
+    return envImageModel.startsWith('models/') ? envImageModel : `models/${envImageModel}`
+  }
+  return cachedImageModel || VERIFIED_IMAGE_MODEL
+}
 
-  // Probar con responseModalities: ["IMAGE"] y luego sin modalidades si el modelo difiere
-  for (const withModalities of [true, false]) {
+interface ImageGenResponse {
+  ok: boolean
+  data?: {
+    base64: string
+    mimeType: string
+    imageUrl: string
+    prompt: string
+  }
+  isQuotaExceeded?: boolean
+  retryDelayStr?: string
+  error?: string
+}
+
+// Generación de imágenes con gemini-2.5-flash-image vía generateContent y detección de 429
+async function generateSingleImage(
+  prompt: string,
+  apiKey: string,
+  aspectRatio = '1:1',
+): Promise<ImageGenResponse> {
+  let modelName = await resolveImageModel(apiKey)
+
+  const callModel = async (mName: string): Promise<ImageGenResponse> => {
+    const cleanName = mName.startsWith('models/') ? mName : `models/${mName}`
+    const url = `https://generativelanguage.googleapis.com/v1beta/${cleanName}:generateContent?key=${apiKey}`
+
     try {
-      const body: any = {
-        contents: [
-          {
-            parts: [{ text: prompt }],
-          },
-        ],
-      }
-      if (withModalities) {
-        body.generationConfig = { responseModalities: ['IMAGE'] }
-      }
-
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [{ text: prompt }],
+            },
+          ],
+          generationConfig: {
+            responseModalities: ['TEXT', 'IMAGE'],
+          },
+        }),
       })
 
-      if (!res.ok) {
-        const errText = await res.text()
-        let detailMsg = errText
+      const errText = !res.ok ? await res.text() : ''
+      let errJson: any = null
+      if (errText) {
         try {
-          const parsed = JSON.parse(errText)
-          detailMsg = parsed.error?.message || parsed.message || errText
+          errJson = JSON.parse(errText)
         } catch {}
-        console.error(`[IMAGEN ${cleanName} generateContent FAIL ${res.status}]: ${detailMsg}`)
-        if (res.status === 404) {
-          // El modelo no existe en esta versión/clave, no reintentar
-          break
+      }
+
+      // MANEJO DE 429 (CUOTA AGOTADA): NO HACER RETRY-LOOP
+      if (res.status === 429) {
+        const delay = parseRetryDelay(errJson, errText)
+        const msg = `Cuota diaria de generación de imágenes agotada, vuelve en ${delay}`
+        console.error(`[DISEÑADOR IA 429 QUOTA EXHAUSTED]: ${errJson?.error?.message || errText}`)
+        return {
+          ok: false,
+          isQuotaExceeded: true,
+          retryDelayStr: delay,
+          error: msg,
         }
-        continue
+      }
+
+      // MANEJO DE 404 CON AUTO-REPARACIÓN
+      if (res.status === 404) {
+        const detailMsg = errJson?.error?.message || errText
+        console.error(`[IMAGEN ${cleanName} FAIL 404]: ${detailMsg}`)
+        const suggested = extractSuggestedModel(errText)
+        if (suggested && suggested !== cleanName) {
+          console.warn(`[DISEÑADOR IA] Auto-reparando modelo de imagen a ${suggested}...`)
+          return await callModel(suggested)
+        }
+        return { ok: false, error: detailMsg }
+      }
+
+      if (!res.ok) {
+        const detailMsg = errJson?.error?.message || errText
+        console.error(`[IMAGEN ${cleanName} FAIL ${res.status}]: ${detailMsg}`)
+        return { ok: false, error: detailMsg }
       }
 
       const data = await res.json()
@@ -199,141 +206,47 @@ async function tryGenerateContentImage(modelName: string, prompt: string, apiKey
         const b64 = part.inlineData?.data || part.inline_data?.data
         const mime = part.inlineData?.mimeType || part.inline_data?.mime_type || 'image/png'
         if (b64) {
+          cachedImageModel = cleanName
+          console.log(`[DISEÑADOR IA] Imagen generada con éxito usando ${cleanName} (200)`)
           return {
-            base64: b64,
-            mimeType: mime,
-            imageUrl: `data:${mime};base64,${b64}`,
-            prompt,
+            ok: true,
+            data: {
+              base64: b64,
+              mimeType: mime,
+              imageUrl: `data:${mime};base64,${b64}`,
+              prompt,
+            },
           }
         }
       }
+
+      console.error(`[IMAGEN ${cleanName}] Respuesta 200 sin datos de imagen:`, JSON.stringify(data))
+      return { ok: false, error: 'Respuesta 200 sin datos de imagen' }
     } catch (e: any) {
-      console.error(`[IMAGEN ${cleanName} generateContent EXCEPTION]:`, e?.message || String(e))
-    }
-  }
-  return null
-}
-
-// Ejecutar llamada :predict para modelos de la familia Imagen
-async function tryPredictImage(modelName: string, prompt: string, aspectRatio: string, apiKey: string) {
-  const cleanName = modelName.startsWith('models/') ? modelName : `models/${modelName}`
-  const url = `https://generativelanguage.googleapis.com/v1beta/${cleanName}:predict?key=${apiKey}`
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        instances: [{ prompt }],
-        parameters: {
-          sampleCount: 1,
-          aspectRatio,
-          outputMimeType: 'image/jpeg',
-        },
-      }),
-    })
-
-    if (!res.ok) {
-      const errText = await res.text()
-      let detailMsg = errText
-      try {
-        const parsed = JSON.parse(errText)
-        detailMsg = parsed.error?.message || parsed.message || errText
-      } catch {}
-      console.error(`[IMAGEN ${cleanName} predict FAIL ${res.status}]: ${detailMsg}`)
-      return null
-    }
-
-    const data = await res.json()
-    const b64 = data.predictions?.[0]?.bytesBase64Encoded
-    const mime = data.predictions?.[0]?.mimeType || 'image/jpeg'
-    if (b64) {
-      return {
-        base64: b64,
-        mimeType: mime,
-        imageUrl: `data:${mime};base64,${b64}`,
-        prompt,
-      }
-    }
-  } catch (e: any) {
-    console.error(`[IMAGEN ${cleanName} predict EXCEPTION]:`, e?.message || String(e))
-  }
-  return null
-}
-
-// Generación con validación real: prueba candidatos y cachea el primer modelo que devuelva 200
-async function generateSingleImage(prompt: string, aspectRatio: string, apiKey: string) {
-  const now = Date.now()
-
-  // 1. Probar primero el modelo ganador previamente validado en memoria
-  if (cachedWinnerImageCandidate && now < cachedWinnerImageExpiry) {
-    const res =
-      cachedWinnerImageCandidate.method === 'generateContent'
-        ? await tryGenerateContentImage(cachedWinnerImageCandidate.model, prompt, apiKey)
-        : await tryPredictImage(cachedWinnerImageCandidate.model, prompt, aspectRatio, apiKey)
-
-    if (res) return res
-
-    // Si falló, invalidar caché y re-ejecutar descubrimiento
-    console.warn(`[DISEÑADOR IA] Modelo en caché ${cachedWinnerImageCandidate.model} falló. Reiniciando auto-detección...`)
-    cachedWinnerImageCandidate = null
-  }
-
-  // 2. Construir lista de candidatos en orden prioritario estricto:
-  // a) Override por GEMINI_IMAGE_MODEL si está definido
-  // b) Modelos descubiertos en listModels que contengan 'image' o 'imagen'
-  // c) Lista DEFAULT_IMAGE_CANDIDATES (gemini-*-image vía generateContent primero, luego predict)
-  const candidates: ImageModelCandidate[] = []
-
-  const envImageModel = process.env.GEMINI_IMAGE_MODEL?.trim()
-  if (envImageModel) {
-    const cleanM = envImageModel.startsWith('models/') ? envImageModel : `models/${envImageModel}`
-    candidates.push({ model: cleanM, method: 'generateContent' })
-    candidates.push({ model: cleanM, method: 'predict' })
-  }
-
-  // Modelos descubiertos en tiempo de ejecución desde ModelService.ListModels
-  const discovered = await fetchAvailableModels(apiKey)
-  for (const m of discovered) {
-    const n = m.name.toLowerCase()
-    if (n.includes('image') || n.includes('imagen')) {
-      const cleanM = m.name.startsWith('models/') ? m.name : `models/${m.name}`
-      if (m.supportedGenerationMethods?.includes('generateContent')) {
-        if (!candidates.some((c) => c.model === cleanM && c.method === 'generateContent')) {
-          candidates.push({ model: cleanM, method: 'generateContent' })
-        }
-      }
-      if (m.supportedGenerationMethods?.includes('predict')) {
-        if (!candidates.some((c) => c.model === cleanM && c.method === 'predict')) {
-          candidates.push({ model: cleanM, method: 'predict' })
-        }
-      }
+      console.error(`[IMAGEN ${cleanName} EXCEPTION]:`, e?.message || String(e))
+      return { ok: false, error: e?.message || String(e) }
     }
   }
 
-  // Agregar los candidatos por defecto
-  for (const def of DEFAULT_IMAGE_CANDIDATES) {
-    if (!candidates.some((c) => c.model === def.model && c.method === def.method)) {
-      candidates.push(def)
+  // 1er intento con modelo verificado
+  const res = await callModel(modelName)
+  if (res.ok || res.isQuotaExceeded) {
+    return res
+  }
+
+  // Si falló por 404 u otro error (distinto a 429), probar candidato secundario de rescate
+  const rescueCandidates = ['models/gemini-2.0-flash-exp-image', 'models/gemini-2.0-flash-image'].filter(
+    (c) => c !== modelName && !isForbiddenModel(c),
+  )
+
+  for (const rescue of rescueCandidates) {
+    const rescueRes = await callModel(rescue)
+    if (rescueRes.ok || rescueRes.isQuotaExceeded) {
+      return rescueRes
     }
   }
 
-  // 3. Probar cada candidato con una petición real y quedarse con el primero que devuelva 200 con imagen válida
-  for (const cand of candidates) {
-    const result =
-      cand.method === 'generateContent'
-        ? await tryGenerateContentImage(cand.model, prompt, apiKey)
-        : await tryPredictImage(cand.model, prompt, aspectRatio, apiKey)
-
-    if (result) {
-      console.log(`[DISEÑADOR IA] Modelo de imagen seleccionado y validado con 200: ${cand.model} (${cand.method})`)
-      cachedWinnerImageCandidate = cand
-      cachedWinnerImageExpiry = Date.now() + 1000 * 60 * 60 // 1 hora de caché
-      return result
-    }
-  }
-
-  console.error('[DISEÑADOR IA ERROR] Fallaron todos los candidatos de imagen probados.')
-  return null
+  return { ok: false, error: 'No se pudo generar con la IA, intenta de nuevo' }
 }
 
 export async function POST(req: Request) {
@@ -343,7 +256,7 @@ export async function POST(req: Request) {
     if (!auth.authorized || !auth.isSuperAdmin) {
       return NextResponse.json(
         { error: 'Acceso no autorizado. Esta herramienta es exclusiva del Super Administrador.' },
-        { status: 403 }
+        { status: 403 },
       )
     }
 
@@ -353,7 +266,7 @@ export async function POST(req: Request) {
       console.error('[DISEÑADOR IA ERROR] GEMINI_API_KEY no está configurada en las variables de entorno.')
       return NextResponse.json(
         { error: 'No se pudo generar con la IA, intenta de nuevo' },
-        { status: 500 }
+        { status: 500 },
       )
     }
 
@@ -384,7 +297,9 @@ export async function POST(req: Request) {
       imageMimeType = body.mimeType || 'image/jpeg'
     }
 
-    // FLUJO 5.1: SUBIR IMAGEN DE REFERENCIA (ANÁLISIS MULTIMODAL + EXTRACCIÓN DE PLANTILLA)
+    // =========================================================================
+    // FLUJO 1: SUBIR IMAGEN DE REFERENCIA (ANÁLISIS MULTIMODAL CON GEMINI-3.8-FLASH)
+    // =========================================================================
     if (action === 'analyze-reference') {
       if (!imageBase64) {
         return NextResponse.json({ error: 'Debes proporcionar una imagen de referencia.' }, { status: 400 })
@@ -396,7 +311,7 @@ export async function POST(req: Request) {
       if (normMime === 'image/jpg') normMime = 'image/jpeg'
       if (!normMime.includes('/')) normMime = `image/${normMime}`
 
-      // Prompt para Gemini Multimodal
+      // Prompt para Gemini Multimodal Visión
       const systemInstruction = `Eres un director de arte y diseñador de marcas de lujo para tiendas y perfumerías de alta gama.
 Analiza minuciosamente la imagen de referencia provista y extrae la identidad visual completa para una plantilla de marca:
 1. Paleta de colores: exactamente 3 colores dominantes en formato hexadecimal (#RRGGBB):
@@ -422,47 +337,56 @@ RESPONDE EXCLUSIVAMENTE UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EXACTA (sin b
 
       let contentModel = await resolveContentModel(apiKey)
 
-      const callGenerateContent = async (mName: string, withJsonMime = true) => {
+      const callGenerateContent = async (mName: string): Promise<any> => {
         const cleanName = mName.startsWith('models/') ? mName : `models/${mName}`
         const url = `https://generativelanguage.googleapis.com/v1beta/${cleanName}:generateContent?key=${apiKey}`
+
         try {
-          const reqBody: any = {
-            contents: [
-              {
-                parts: [
-                  {
-                    inlineData: {
-                      mimeType: normMime,
-                      data: cleanB64,
-                    },
-                  },
-                  { text: systemInstruction },
-                ],
-              },
-            ],
-            generationConfig: {
-              temperature: 0.2,
-            },
-          }
-
-          if (withJsonMime) {
-            reqBody.generationConfig.responseMimeType = 'application/json'
-          }
-
           const res = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(reqBody),
+            body: JSON.stringify({
+              contents: [
+                {
+                  parts: [
+                    {
+                      inlineData: {
+                        mimeType: normMime,
+                        data: cleanB64,
+                      },
+                    },
+                    { text: systemInstruction },
+                  ],
+                },
+              ],
+              generationConfig: {
+                temperature: 0.2,
+                responseMimeType: 'application/json',
+              },
+            }),
           })
 
-          if (!res.ok) {
-            const errText = await res.text()
-            let detailMsg = errText
+          const errText = !res.ok ? await res.text() : ''
+          let errJson: any = null
+          if (errText) {
             try {
-              const parsed = JSON.parse(errText)
-              detailMsg = parsed.error?.message || parsed.message || errText
+              errJson = JSON.parse(errText)
             } catch {}
+          }
+
+          if (!res.ok) {
+            const detailMsg = errJson?.error?.message || errText
             console.error(`[GEMINI MULTIMODAL ${cleanName} FAIL ${res.status}]: ${detailMsg}`)
+
+            // Auto-reparación ante 404
+            if (res.status === 404) {
+              const suggested = extractSuggestedModel(errText)
+              if (suggested && suggested !== cleanName) {
+                console.warn(`[DISEÑADOR IA] Auto-reparando modelo de análisis a ${suggested}...`)
+                return await callGenerateContent(suggested)
+              }
+            }
+
             return { ok: false, status: res.status, error: detailMsg }
           }
 
@@ -474,6 +398,8 @@ RESPONDE EXCLUSIVAMENTE UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EXACTA (sin b
               const jsonMatch = cleanedText.match(/\{[\s\S]*\}/)
               const jsonToParse = jsonMatch ? jsonMatch[0] : cleanedText
               const parsed = JSON.parse(jsonToParse)
+              cachedContentModel = cleanName
+              console.log(`[DISEÑADOR IA] Análisis multimodal completado con ${cleanName} (200)`)
               return { ok: true, data: parsed }
             } catch (pe: any) {
               console.error(`[GEMINI MULTIMODAL ${cleanName} JSON PARSE ERROR]:`, pe?.message || String(pe), rawText)
@@ -489,44 +415,20 @@ RESPONDE EXCLUSIVAMENTE UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EXACTA (sin b
 
       let mmResult = await callGenerateContent(contentModel)
 
-      // Si da 404 o 400, refrescar y reintentar con auto-detección
-      if (!mmResult.ok && (mmResult.status === 404 || mmResult.status === 400)) {
-        console.warn(`[GEMINI MULTIMODAL 404] Modelo ${contentModel} falló. Auto-detectando alternativa...`)
-        cachedContentModel = null
-        const freshModel = await resolveContentModel(apiKey, true)
-        if (freshModel !== contentModel) {
-          contentModel = freshModel
-          mmResult = await callGenerateContent(contentModel)
-        }
-
-        // Si todavía falla, probar alternativas de la lista
-        if (!mmResult.ok) {
-          const allModels = await fetchAvailableModels(apiKey)
-          const alternates = allModels
-            .filter(
-              (m) =>
-                Array.isArray(m.supportedGenerationMethods) &&
-                m.supportedGenerationMethods.includes('generateContent') &&
-                m.name !== contentModel &&
-                !m.name.toLowerCase().includes('embedding')
-            )
-            .map((m) => (m.name.startsWith('models/') ? m.name : `models/${m.name}`))
-
-          for (const alt of alternates.slice(0, 3)) {
-            mmResult = await callGenerateContent(alt)
-            if (mmResult.ok) {
-              cachedContentModel = alt
-              break
-            }
-          }
+      // Fallback seguro de rescate si el principal diera error
+      if (!mmResult.ok && mmResult.status === 404) {
+        const fallbacks = ['models/gemini-2.0-flash', 'models/gemini-1.5-flash'].filter((m) => m !== contentModel)
+        for (const fb of fallbacks) {
+          mmResult = await callGenerateContent(fb)
+          if (mmResult.ok) break
         }
       }
 
       if (!mmResult.ok || !mmResult.data) {
-        console.error('[DISEÑADOR IA ERROR] Fallaron todos los intentos de análisis multimodal:', mmResult?.error)
+        console.error('[DISEÑADOR IA ERROR] Falló el análisis multimodal de la imagen:', mmResult?.error)
         return NextResponse.json(
           { error: 'No se pudo generar con la IA, intenta de nuevo' },
-          { status: 502 }
+          { status: 502 },
         )
       }
 
@@ -539,7 +441,7 @@ RESPONDE EXCLUSIVAMENTE UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EXACTA (sin b
       const fontFamily = normalizeFont(multimodalData.font_family)
       const fontDesc = multimodalData.font_style_description || 'Tipografía elegante recomendada'
 
-      // Generar Logo y Banner inspirados en la referencia con validación real
+      // Generar Logo y Banner inspirados con gemini-2.5-flash-image
       const logoPrompt =
         multimodalData.logo_prompt ||
         'Luxury minimalist perfume brand logo, clean elegant vector design, gold and emerald, black background'
@@ -547,10 +449,16 @@ RESPONDE EXCLUSIVAMENTE UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EXACTA (sin b
         multimodalData.banner_prompt ||
         'Panoramic luxury perfume store boutique header banner 16:9, ambient cinematic lighting, golden details'
 
-      const [generatedLogo, generatedBanner] = await Promise.all([
-        generateSingleImage(logoPrompt, '1:1', apiKey),
-        generateSingleImage(bannerPrompt, '16:9', apiKey),
+      const [logoRes, bannerRes] = await Promise.all([
+        generateSingleImage(logoPrompt, apiKey, '1:1'),
+        generateSingleImage(bannerPrompt, apiKey, '16:9'),
       ])
+
+      let quotaMessage: string | undefined = undefined
+      if (logoRes.isQuotaExceeded || bannerRes.isQuotaExceeded) {
+        const delayStr = logoRes.retryDelayStr || bannerRes.retryDelayStr || '~8 horas'
+        quotaMessage = `Cuota diaria de generación de imágenes agotada, vuelve en ${delayStr}`
+      }
 
       return NextResponse.json({
         success: true,
@@ -564,41 +472,51 @@ RESPONDE EXCLUSIVAMENTE UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EXACTA (sin b
           fontFamily,
           styleDescription: fontDesc,
         },
-        logo: generatedLogo,
-        banner: generatedBanner,
+        logo: logoRes.data || null,
+        banner: bannerRes.data || null,
+        quotaMessage,
       })
     }
 
-    // FLUJO ESTÁNDAR: GENERAR IMAGEN POR TEXTO
+    // =========================================================================
+    // FLUJO 2: GENERAR IMAGEN POR TEXTO (CON GEMINI-2.5-FLASH-IMAGE)
+    // =========================================================================
     if (!prompt) {
       return NextResponse.json(
         { error: 'Debes proporcionar una descripción o prompt para generar la imagen.' },
-        { status: 400 }
+        { status: 400 },
       )
     }
 
-    const generated = await generateSingleImage(prompt, aspectRatio, apiKey)
+    const genResult = await generateSingleImage(prompt, apiKey, aspectRatio)
 
-    if (!generated) {
-      console.error('[DISEÑADOR IA ERROR] Falló la generación de imagen con todos los candidatos.')
+    if (genResult.isQuotaExceeded) {
+      return NextResponse.json(
+        { error: genResult.error || 'Cuota diaria de generación de imágenes agotada, vuelve en ~8 horas' },
+        { status: 429 },
+      )
+    }
+
+    if (!genResult.ok || !genResult.data) {
+      console.error('[DISEÑADOR IA ERROR] Falló la generación de imagen:', genResult.error)
       return NextResponse.json(
         { error: 'No se pudo generar con la IA, intenta de nuevo' },
-        { status: 502 }
+        { status: 502 },
       )
     }
 
     return NextResponse.json({
       success: true,
-      imageUrl: generated.imageUrl,
-      base64Data: generated.base64,
-      mimeType: generated.mimeType,
+      imageUrl: genResult.data.imageUrl,
+      base64Data: genResult.data.base64,
+      mimeType: genResult.data.mimeType,
       prompt,
     })
   } catch (err: any) {
     console.error('[DISEÑADOR IA EXCEPTION]:', err?.message || String(err))
     return NextResponse.json(
       { error: 'No se pudo generar con la IA, intenta de nuevo' },
-      { status: 500 }
+      { status: 500 },
     )
   }
 }
