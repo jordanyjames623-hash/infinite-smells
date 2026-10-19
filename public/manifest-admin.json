@@ -1,0 +1,30 @@
+{
+  "name": "Infinite Smells Admin",
+  "short_name": "IS Admin",
+  "description": "Panel de administraci\u00f3n de Infinite Smells",
+  "start_url": "/admin",
+  "id": "/admin",
+  "scope": "/admin",
+  "display": "standalone",
+  "background_color": "#07130b",
+  "theme_color": "#07130b",
+  "orientation": "portrait-primary",
+  "lang": "es-DO",
+  "categories": [
+    "business"
+  ],
+  "icons": [
+    {
+      "src": "https://fmfcepxbpkrbpyivguni.supabase.co/storage/v1/object/public/product-images/branding/logo-c0000000-0000-0000-0000-000000000001-1791089424471.jpg",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "https://fmfcepxbpkrbpyivguni.supabase.co/storage/v1/object/public/product-images/branding/logo-c0000000-0000-0000-0000-000000000001-1791089424471.jpg",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -5,7 +5,7 @@ export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
   title: 'Infinite Smells Admin',
-  manifest: '/manifest.json',
+  manifest: '/manifest-admin.json',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
