@@ -91,24 +91,30 @@ async function resolveContentModel(apiKey: string, forceRefresh = false): Promis
 
   const models = await fetchAvailableModels(apiKey, forceRefresh)
 
-  // Filtrar modelos que soporten generateContent
+  // Filtrar modelos que soporten generateContent y visión multimodal (excluyendo embeddings, aqa, etc.)
   const eligible = models.filter(
     (m) =>
       Array.isArray(m.supportedGenerationMethods) &&
       m.supportedGenerationMethods.includes('generateContent') &&
       !m.name.toLowerCase().includes('embedding') &&
-      !m.name.toLowerCase().includes('aqa')
+      !m.name.toLowerCase().includes('aqa') &&
+      !m.name.toLowerCase().includes('imagen')
   )
 
-  // Priorizar familia "flash" (rápida, multimodal y económica)
-  const flashModel = eligible.find((m) => {
+  // Priorizar familia "flash" multimodal con visión (gemini-2.5-flash, gemini-2.0-flash, gemini-1.5-flash)
+  const flashPriority = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-1.5-flash-8b']
+  let chosen = eligible.find((m) => {
     const n = m.name.toLowerCase()
-    return n.includes('gemini') && n.includes('flash') && !n.includes('thinking')
+    return flashPriority.some((p) => n.includes(p)) && !n.includes('thinking')
   })
 
-  // Alternativas con Gemini
-  const anyGemini = eligible.find((m) => m.name.toLowerCase().includes('gemini'))
-  const chosen = flashModel || anyGemini || eligible[0]
+  if (!chosen) {
+    chosen = eligible.find((m) => m.name.toLowerCase().includes('flash') && !m.name.toLowerCase().includes('thinking'))
+  }
+
+  if (!chosen) {
+    chosen = eligible.find((m) => m.name.toLowerCase().includes('gemini') && !m.name.toLowerCase().includes('embedding'))
+  }
 
   if (chosen) {
     cachedContentModel = chosen.name.startsWith('models/') ? chosen.name : `models/${chosen.name}`
@@ -116,7 +122,7 @@ async function resolveContentModel(apiKey: string, forceRefresh = false): Promis
     return cachedContentModel
   }
 
-  // Fallback de seguridad
+  // Fallback seguro a modelo multimodal flash
   return 'models/gemini-2.0-flash'
 }
 
@@ -295,8 +301,11 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: 'Debes proporcionar una imagen de referencia.' }, { status: 400 })
       }
 
-      // Limpiar base64 si incluye prefijo data:
-      const cleanB64 = imageBase64.replace(/^data:image\/[a-zA-Z]+;base64,/, '')
+      // Limpiar y normalizar base64 y mimeType
+      const cleanB64 = imageBase64.replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '')
+      let normMime = (imageMimeType || 'image/jpeg').toLowerCase().trim()
+      if (normMime === 'image/jpg') normMime = 'image/jpeg'
+      if (!normMime.includes('/')) normMime = `image/${normMime}`
 
       // Prompt para Gemini Multimodal
       const systemInstruction = `Eres un director de arte y diseñador de marcas de lujo para tiendas y perfumerías de alta gama.
@@ -324,32 +333,37 @@ RESPONDE EXCLUSIVAMENTE UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EXACTA (sin b
 
       let contentModel = await resolveContentModel(apiKey)
 
-      const callGenerateContent = async (mName: string) => {
+      const callGenerateContent = async (mName: string, withJsonMime = true) => {
         const cleanName = mName.startsWith('models/') ? mName : `models/${mName}`
         const url = `https://generativelanguage.googleapis.com/v1beta/${cleanName}:generateContent?key=${apiKey}`
         try {
+          const reqBody: any = {
+            contents: [
+              {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: normMime,
+                      data: cleanB64,
+                    },
+                  },
+                  { text: systemInstruction },
+                ],
+              },
+            ],
+            generationConfig: {
+              temperature: 0.2,
+            },
+          }
+
+          if (withJsonMime) {
+            reqBody.generationConfig.responseMimeType = 'application/json'
+          }
+
           const res = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [
-                {
-                  parts: [
-                    { text: systemInstruction },
-                    {
-                      inline_data: {
-                        mime_type: imageMimeType,
-                        data: cleanB64,
-                      },
-                    },
-                  ],
-                },
-              ],
-              generationConfig: {
-                temperature: 0.3,
-                responseMimeType: 'application/json',
-              },
-            }),
+            body: JSON.stringify(reqBody),
           })
 
           if (!res.ok) {
@@ -361,9 +375,16 @@ RESPONDE EXCLUSIVAMENTE UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EXACTA (sin b
           const jsonRes = await res.json()
           const rawText = jsonRes.candidates?.[0]?.content?.parts?.[0]?.text
           if (rawText) {
-            const cleanedText = rawText.replace(/```json/gi, '').replace(/```/g, '').trim()
-            const parsed = JSON.parse(cleanedText)
-            return { ok: true, data: parsed }
+            try {
+              const cleanedText = rawText.replace(/```json/gi, '').replace(/```/g, '').trim()
+              const jsonMatch = cleanedText.match(/\{[\s\S]*\}/)
+              const jsonToParse = jsonMatch ? jsonMatch[0] : cleanedText
+              const parsed = JSON.parse(jsonToParse)
+              return { ok: true, data: parsed }
+            } catch (pe) {
+              console.error(`[GEMINI MULTIMODAL ${cleanName} JSON PARSE ERROR]`, pe, rawText)
+              return { ok: false, status: 500, error: 'Error parseando JSON de respuesta' }
+            }
           }
           return { ok: false, status: 500, error: 'Respuesta sin contenido generado' }
         } catch (e: any) {
