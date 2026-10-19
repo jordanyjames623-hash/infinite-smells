@@ -56,6 +56,13 @@ interface ChatMessage {
     mimeType: string
     prompt: string
   }
+  referenceAnalysis?: {
+    palette: { primary: string; secondary: string; accent: string }
+    typography: { fontFamily: string; styleDescription: string }
+    logo?: { imageUrl: string; base64Data: string; mimeType: string; prompt: string } | null
+    banner?: { imageUrl: string; base64Data: string; mimeType: string; prompt: string } | null
+    referenceImageUrl?: string
+  }
   isGenerating?: boolean
   error?: string
 }
@@ -139,6 +146,7 @@ export default function SuperAdminPlantillasPage() {
   const [aiAspectRatio, setAiAspectRatio] = useState<'1:1' | '16:9' | '4:3'>('1:1')
   const [savingAssetBusy, setSavingAssetBusy] = useState(false)
   const chatBottomRef = useRef<HTMLDivElement>(null)
+  const refImageInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -381,6 +389,148 @@ export default function SuperAdminPlantillasPage() {
       )
     } finally {
       setAiGenerating(false)
+    }
+  }
+
+  // Subir imagen de referencia y extraer plantilla multimodal (Punto 5.1)
+  async function handleUploadReferenceImage(file: File) {
+    if (!file || aiGenerating) return
+
+    const userMsgId = `user-ref-${Date.now()}`
+    const aiMsgId = `ai-ref-${Date.now()}`
+
+    const reader = new FileReader()
+    reader.onload = async () => {
+      const dataUrl = reader.result as string
+      const base64Data = dataUrl.split(',')[1]
+
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: userMsgId,
+          role: 'user',
+          content: `Imagen de referencia subida: "${file.name}". Extrayendo paleta, tipografía de Google Fonts y diseño de marca.`,
+          imageData: {
+            imageUrl: dataUrl,
+            base64Data,
+            mimeType: file.type || 'image/jpeg',
+            prompt: file.name,
+          },
+        },
+        {
+          id: aiMsgId,
+          role: 'assistant',
+          isGenerating: true,
+          content: 'Analizando imagen de referencia con Gemini multimodal y generando identidad visual (colores, tipografía, logo y banner)…',
+        },
+      ])
+
+      setAiGenerating(true)
+
+      try {
+        const res = await fetch('/api/admin/ai/generate-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'analyze-reference',
+            imageBase64: base64Data,
+            mimeType: file.type || 'image/jpeg',
+          }),
+        })
+
+        const data = await res.json()
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || 'No se pudo analizar la imagen de referencia')
+        }
+
+        setChatMessages((prev) =>
+          prev.map((m) =>
+            m.id === aiMsgId
+              ? {
+                  ...m,
+                  isGenerating: false,
+                  content: '¡Análisis completado! He extraído la identidad visual de la imagen de referencia:',
+                  referenceAnalysis: {
+                    palette: data.palette,
+                    typography: data.typography,
+                    logo: data.logo,
+                    banner: data.banner,
+                    referenceImageUrl: dataUrl,
+                  },
+                }
+              : m,
+          ),
+        )
+      } catch (err: any) {
+        setChatMessages((prev) =>
+          prev.map((m) =>
+            m.id === aiMsgId
+              ? {
+                  ...m,
+                  isGenerating: false,
+                  error: err.message || 'Error al analizar la imagen de referencia',
+                }
+              : m,
+          ),
+        )
+      } finally {
+        setAiGenerating(false)
+      }
+    }
+
+    reader.readAsDataURL(file)
+  }
+
+  // Usar plantilla completa extraída (colores, fuente, logo y banner)
+  async function handleUseCompleteExtractedTemplate(
+    analysis: NonNullable<ChatMessage['referenceAnalysis']>,
+  ) {
+    setSavingAssetBusy(true)
+    toast('Guardando imágenes aprobadas en Storage…')
+
+    try {
+      let logoUrl = ''
+      let bannerUrl = ''
+
+      if (analysis.logo?.base64Data) {
+        const upLogo = await uploadTemplateAssetAction({
+          base64Data: analysis.logo.base64Data,
+          mimeType: analysis.logo.mimeType,
+          filename: 'extracted-logo',
+        })
+        if (upLogo.success && upLogo.publicUrl) logoUrl = upLogo.publicUrl
+      }
+
+      if (analysis.banner?.base64Data) {
+        const upBanner = await uploadTemplateAssetAction({
+          base64Data: analysis.banner.base64Data,
+          mimeType: analysis.banner.mimeType,
+          filename: 'extracted-banner',
+        })
+        if (upBanner.success && upBanner.publicUrl) bannerUrl = upBanner.publicUrl
+      }
+
+      setEditingTemplate(null)
+      setFormValues({
+        name: '',
+        description: `Plantilla inspirada en imagen de referencia. Estilo: ${analysis.typography.styleDescription}`,
+        logo_url: logoUrl,
+        banner_url: bannerUrl,
+        preview_url: '',
+        primary_color: analysis.palette.primary,
+        secondary_color: analysis.palette.secondary,
+        accent_color: analysis.palette.accent,
+        font_family: analysis.typography.fontFamily,
+        is_active: true,
+      })
+
+      setActiveTab('templates')
+      setModalFormOpen(true)
+      toast('¡Plantilla lista con colores, tipografía, logo y banner!')
+    } catch (err: any) {
+      toast(err.message || 'Error al procesar plantilla', 'err')
+    } finally {
+      setSavingAssetBusy(false)
     }
   }
 
@@ -926,6 +1076,182 @@ export default function SuperAdminPlantillasPage() {
                           </div>
                         )}
 
+                        {/* Análisis de Imagen de Referencia (5.1) */}
+                        {msg.referenceAnalysis && (
+                          <div className="mt-3.5 space-y-4 pt-3 border-t border-white/10">
+                            {/* Paleta de Colores */}
+                            <div className="p-3.5 rounded-2xl bg-black/40 border border-white/10 space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-sand-200/60 font-mono">
+                                  🎨 Paleta de Colores Dominantes
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setFormValues((x) => ({
+                                      ...x,
+                                      primary_color: msg.referenceAnalysis!.palette.primary,
+                                      secondary_color: msg.referenceAnalysis!.palette.secondary,
+                                      accent_color: msg.referenceAnalysis!.palette.accent,
+                                    }))
+                                    toast('Paleta de colores aplicada al formulario')
+                                  }}
+                                  className="text-[11px] font-bold text-emerald-400 hover:text-emerald-300 transition cursor-pointer"
+                                >
+                                  Aplicar colores
+                                </button>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2">
+                                <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10">
+                                  <span
+                                    className="h-4 w-4 rounded-full ring-1 ring-white/30"
+                                    style={{ backgroundColor: msg.referenceAnalysis.palette.primary }}
+                                  />
+                                  <div className="text-[10px]">
+                                    <span className="text-sand-200/50 block">Primario</span>
+                                    <span className="font-mono font-bold text-sand-100">{msg.referenceAnalysis.palette.primary}</span>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10">
+                                  <span
+                                    className="h-4 w-4 rounded-full ring-1 ring-white/30"
+                                    style={{ backgroundColor: msg.referenceAnalysis.palette.secondary }}
+                                  />
+                                  <div className="text-[10px]">
+                                    <span className="text-sand-200/50 block">Secundario</span>
+                                    <span className="font-mono font-bold text-sand-100">{msg.referenceAnalysis.palette.secondary}</span>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10">
+                                  <span
+                                    className="h-4 w-4 rounded-full ring-1 ring-white/30"
+                                    style={{ backgroundColor: msg.referenceAnalysis.palette.accent }}
+                                  />
+                                  <div className="text-[10px]">
+                                    <span className="text-sand-200/50 block">Acento</span>
+                                    <span className="font-mono font-bold text-sand-100">{msg.referenceAnalysis.palette.accent}</span>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Tipografía Google Fonts */}
+                            <div className="p-3.5 rounded-2xl bg-black/40 border border-white/10 space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-sand-200/60 font-mono">
+                                  ✍️ Tipografía Google Fonts
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setFormValues((x) => ({
+                                      ...x,
+                                      font_family: msg.referenceAnalysis!.typography.fontFamily,
+                                    }))
+                                    toast(`Tipografía "${msg.referenceAnalysis!.typography.fontFamily}" aplicada`)
+                                  }}
+                                  className="text-[11px] font-bold text-emerald-400 hover:text-emerald-300 transition cursor-pointer"
+                                >
+                                  Aplicar fuente
+                                </button>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-sm text-sand-50">
+                                  {msg.referenceAnalysis.typography.fontFamily}
+                                </span>
+                                <span className="text-xs text-sand-200/60 font-medium">
+                                  {msg.referenceAnalysis.typography.styleDescription}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Logo Generado Inspirado */}
+                            {msg.referenceAnalysis.logo && (
+                              <div className="p-3.5 rounded-2xl bg-black/40 border border-white/10 space-y-2.5">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-purple-300 font-mono block">
+                                  👑 Logo Inspirado (1:1)
+                                </span>
+                                <div className="rounded-xl overflow-hidden border border-white/10 bg-black/60 max-w-xs mx-auto">
+                                  <img
+                                    src={msg.referenceAnalysis.logo.imageUrl}
+                                    alt="Logo inspirado"
+                                    className="w-full aspect-square object-contain"
+                                  />
+                                </div>
+                                <div className="flex items-center justify-end gap-2 pt-1">
+                                  <button
+                                    type="button"
+                                    disabled={savingAssetBusy}
+                                    onClick={() =>
+                                      handleUseAiImageInTemplate(
+                                        {
+                                          id: msg.id,
+                                          role: 'assistant',
+                                          imageData: msg.referenceAnalysis!.logo!,
+                                        },
+                                        'logo',
+                                      )
+                                    }
+                                    className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition cursor-pointer"
+                                  >
+                                    Usar como Logo
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Banner Generado Inspirado */}
+                            {msg.referenceAnalysis.banner && (
+                              <div className="p-3.5 rounded-2xl bg-black/40 border border-white/10 space-y-2.5">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-300 font-mono block">
+                                  🖼️ Banner Inspirado (16:9)
+                                </span>
+                                <div className="rounded-xl overflow-hidden border border-white/10 bg-black/60">
+                                  <img
+                                    src={msg.referenceAnalysis.banner.imageUrl}
+                                    alt="Banner inspirado"
+                                    className="w-full aspect-[16/9] object-cover"
+                                  />
+                                </div>
+                                <div className="flex items-center justify-end gap-2 pt-1">
+                                  <button
+                                    type="button"
+                                    disabled={savingAssetBusy}
+                                    onClick={() =>
+                                      handleUseAiImageInTemplate(
+                                        {
+                                          id: msg.id,
+                                          role: 'assistant',
+                                          imageData: msg.referenceAnalysis!.banner!,
+                                        },
+                                        'banner',
+                                      )
+                                    }
+                                    className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition cursor-pointer"
+                                  >
+                                    Usar como Banner
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Botón de Aplicar Todo */}
+                            <button
+                              type="button"
+                              disabled={savingAssetBusy}
+                              onClick={() => handleUseCompleteExtractedTemplate(msg.referenceAnalysis!)}
+                              className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-500 text-white text-xs font-bold shadow-lift hover:brightness-110 active:scale-98 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                            >
+                              <Sparkles size={14} />
+                              <span>Crear plantilla con todos estos elementos</span>
+                            </button>
+                          </div>
+                        )}
+
                         {/* Imagen Generada con Botones de Acción */}
                         {msg.imageData && (
                           <div className="mt-3 space-y-3">
@@ -987,7 +1313,7 @@ export default function SuperAdminPlantillasPage() {
                   <div ref={chatBottomRef} />
                 </div>
 
-                {/* Input de Prompt */}
+                {/* Input de Prompt y Subida de Referencia (5.1) */}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault()
@@ -996,20 +1322,47 @@ export default function SuperAdminPlantillasPage() {
                   className="relative flex items-center gap-2"
                 >
                   <input
-                    type="text"
-                    value={promptInput}
-                    onChange={(e) => setPromptInput(e.target.value)}
-                    placeholder="Ej: Logo dorado en relieve con corona y perfume de nicho elegante…"
-                    disabled={aiGenerating}
-                    className="w-full rounded-2xl border border-purple-500/40 bg-black/60 px-5 py-3.5 text-sm text-sand-50 placeholder:text-sand-200/40 outline-none focus:border-purple-400 backdrop-blur-xl shadow-inner"
+                    ref={refImageInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0]
+                      if (f) {
+                        handleUploadReferenceImage(f)
+                        e.target.value = ''
+                      }
+                    }}
                   />
                   <button
-                    type="submit"
-                    disabled={aiGenerating || !promptInput.trim()}
-                    className="absolute right-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white p-2.5 transition active:scale-95 disabled:opacity-40 cursor-pointer"
+                    type="button"
+                    disabled={aiGenerating}
+                    onClick={() => refImageInputRef.current?.click()}
+                    className="flex items-center gap-1.5 px-3.5 py-3.5 rounded-2xl bg-white/10 hover:bg-white/15 text-sand-100 text-xs font-bold transition active:scale-95 disabled:opacity-40 border border-white/10 cursor-pointer shrink-0"
+                    title="Subir imagen de referencia (moodboard, diseño o foto)"
                   >
-                    <Send size={16} />
+                    <Upload size={15} className="text-purple-300" />
+                    <span className="hidden sm:inline">Subir referencia</span>
                   </button>
+
+                  <div className="relative flex-1">
+                    <input
+                      type="text"
+                      value={promptInput}
+                      onChange={(e) => setPromptInput(e.target.value)}
+                      placeholder="Ej: Logo dorado en relieve con corona y perfume de nicho elegante…"
+                      disabled={aiGenerating}
+                      className="w-full rounded-2xl border border-purple-500/40 bg-black/60 pl-5 pr-12 py-3.5 text-sm text-sand-50 placeholder:text-sand-200/40 outline-none focus:border-purple-400 backdrop-blur-xl shadow-inner"
+                    />
+                    <button
+                      type="submit"
+                      disabled={aiGenerating || !promptInput.trim()}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white p-2.5 transition active:scale-95 disabled:opacity-40 cursor-pointer"
+                      title="Enviar prompt"
+                    >
+                      <Send size={16} />
+                    </button>
+                  </div>
                 </form>
               </div>
             )}
