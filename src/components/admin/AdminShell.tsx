@@ -897,7 +897,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
               adminTheme === 'light'
                 ? 'border-black/10 bg-[#ede9df]/95 text-[#161c16]'
                 : 'border-white/[0.08] bg-[#07130b]/85 text-sand-50'
-            } px-3.5 py-2.5 backdrop-blur-2xl sm:px-8`}
+            } px-3.5 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:py-2.5 sm:px-8 backdrop-blur-2xl`}
           >
             {/* VISTA MÓVIL: App Bar Nativa (lg:hidden) */}
             <div className="flex items-center gap-2.5 lg:hidden min-w-0">
