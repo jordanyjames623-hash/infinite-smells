@@ -28,6 +28,7 @@ export function CatalogView({
 
   const [q, setQ] = useState(initialQ)
   const [cat, setCat] = useState(initialCat)
+  const [sizeFilter, setSizeFilter] = useState<'all' | 'liquid' | 'superior' | 'inferior'>('all')
   const [onlyStock, setOnlyStock] = useState(false)
   const [showSales, setShowSales] = useState(false)
   const [viewMode, setViewMode] = useState<'grid2' | 'list' | 'single'>('grid2')
@@ -85,6 +86,10 @@ export function CatalogView({
         const isAvailable = p.in_stock || (p.has_decants && (p.remaining_ml ?? 0) >= 5)
         if (!isAvailable) return false
       }
+      // 3b. Filtro por tipo de size
+      if (sizeFilter !== 'all') {
+        if (p.size_type !== sizeFilter) return false
+      }
       // 4. Filtro por buscador
       if (!term) return true
       const name = (p.name || '').toLowerCase()
@@ -93,7 +98,7 @@ export function CatalogView({
       const sku = (p.sku || '').toLowerCase()
       return name.includes(term) || brand.includes(term) || desc.includes(term) || sku.includes(term)
     })
-  }, [baseProducts, q, cat, onlyStock, showSales])
+  }, [baseProducts, q, cat, onlyStock, showSales, sizeFilter])
 
   const regularCategories = useMemo(() => {
     const seen = new Set<string>()

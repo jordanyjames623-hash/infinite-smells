@@ -174,6 +174,11 @@ export interface CatalogProduct {
     size5ml?: DecantOption
     size10ml?: DecantOption
   }
+  size_type?: 'liquid' | 'superior' | 'inferior' | null
+  size_value?: string | null
+  parent_id?: string | null
+  variants?: CatalogProduct[]
+  variant_count?: number
 }
 
 export interface Product {
@@ -193,6 +198,27 @@ export interface Product {
   image_url: string | null
   active: boolean
   featured: boolean
+  size_type?: 'liquid' | 'superior' | 'inferior' | null
+  size_value?: string | null
+  parent_id?: string | null
+  variants?: Product[]
+  variant_count?: number
+}
+
+export function formatProductSize(size_type?: string | null, size_value?: string | null): string | null {
+  if (!size_type || !size_value) return null
+  const val = String(size_value).trim()
+  if (!val) return null
+  if (size_type === 'liquid') {
+    return `${val} ml`
+  }
+  if (size_type === 'superior') {
+    return `Talla ${val}`
+  }
+  if (size_type === 'inferior') {
+    return `Talla ${val}`
+  }
+  return val
 }
 
 export interface Customer {

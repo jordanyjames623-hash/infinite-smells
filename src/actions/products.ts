@@ -4,6 +4,7 @@ import { getAdminClient } from '@/lib/supabase/admin'
 import { verifyServerTenantAccess } from '@/lib/serverAuth'
 import { checkCompanyPlanLimit } from './saas'
 import { registrarAuditoria } from '@/actions/audit'
+import type { Product } from '@/lib/types'
 
 export interface CreateProductInput {
   companyId?: string | null
@@ -17,6 +18,9 @@ export interface CreateProductInput {
   price: number
   active?: boolean
   featured?: boolean
+  size_type?: 'liquid' | 'superior' | 'inferior' | null
+  size_value?: string | null
+  parent_id?: string | null
 }
 
 export async function createProductAction(input: CreateProductInput) {
@@ -52,6 +56,9 @@ export async function createProductAction(input: CreateProductInput) {
         price: input.price,
         active: input.active !== undefined ? input.active : true,
         featured: Boolean(input.featured),
+        size_type: input.size_type || null,
+        size_value: input.size_value?.trim() || null,
+        parent_id: input.parent_id || null,
       })
       .select('id')
       .single()
@@ -73,6 +80,9 @@ export async function createProductAction(input: CreateProductInput) {
           sku: input.sku.trim(),
           precio: input.price,
           marca: input.brand?.trim() || null,
+          size_type: input.size_type || null,
+          size_value: input.size_value || null,
+          parent_id: input.parent_id || null,
         },
       })
     } catch (auditErr: any) {
@@ -82,5 +92,102 @@ export async function createProductAction(input: CreateProductInput) {
     return { success: true, id: prod.id }
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error al crear producto' }
+  }
+}
+
+/**
+ * Vincula un producto existente como variante de un producto padre.
+ */
+export async function linkProductVariantAction(params: {
+  parentId: string
+  childId: string
+  companyId?: string | null
+}) {
+  try {
+    const auth = await verifyServerTenantAccess(params.companyId)
+    if (!auth.authorized || !auth.effectiveCompanyId) {
+      return { success: false, error: 'No autorizado' }
+    }
+
+    if (params.parentId === params.childId) {
+      return { success: false, error: 'Un producto no puede ser variante de sí mismo' }
+    }
+
+    const admin = getAdminClient()
+    const { error } = await admin
+      .from('products')
+      .update({ parent_id: params.parentId })
+      .eq('id', params.childId)
+      .eq('company_id', auth.effectiveCompanyId)
+
+    if (error) return { success: false, error: error.message }
+
+    await registrarAuditoria({
+      companyId: auth.effectiveCompanyId,
+      modulo: 'productos',
+      accion: 'UPDATE',
+      registro_id: params.childId,
+      detalle: { accion: 'vincular_variante', parent_id: params.parentId },
+    })
+
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Error al vincular variante' }
+  }
+}
+
+/**
+ * Desvincula una variante de su producto padre.
+ */
+export async function unlinkProductVariantAction(params: {
+  childId: string
+  companyId?: string | null
+}) {
+  try {
+    const auth = await verifyServerTenantAccess(params.companyId)
+    if (!auth.authorized || !auth.effectiveCompanyId) {
+      return { success: false, error: 'No autorizado' }
+    }
+
+    const admin = getAdminClient()
+    const { error } = await admin
+      .from('products')
+      .update({ parent_id: null })
+      .eq('id', params.childId)
+      .eq('company_id', auth.effectiveCompanyId)
+
+    if (error) return { success: false, error: error.message }
+
+    await registrarAuditoria({
+      companyId: auth.effectiveCompanyId,
+      modulo: 'productos',
+      accion: 'UPDATE',
+      registro_id: params.childId,
+      detalle: { accion: 'desvincular_variante', parent_id: null },
+    })
+
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Error al desvincular variante' }
+  }
+}
+
+/**
+ * Obtiene las variantes de un producto padre.
+ */
+export async function getProductVariantsAction(productId: string) {
+  try {
+    const admin = getAdminClient()
+    const { data, error } = await admin
+      .from('products')
+      .select('*')
+      .eq('parent_id', productId)
+      .order('name')
+
+    if (error) return { success: false, error: error.message, variants: [] }
+
+    return { success: true, variants: (data || []) as Product[] }
+  } catch (err: any) {
+    return { success: false, error: err?.message, variants: [] }
   }
 }

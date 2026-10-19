@@ -4,9 +4,10 @@ import { useState, useMemo } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { usePathname, useSearchParams } from 'next/navigation'
-import { ImageOff, Sparkles, X, Flame, Pipette } from 'lucide-react'
+import { ImageOff, Sparkles, X, Flame, Pipette, Layers } from 'lucide-react'
 import { money } from '@/lib/format'
 import type { CatalogProduct } from '@/lib/types'
+import { formatProductSize } from '@/lib/types'
 import { AddToCartButton } from './AddToCart'
 import { optimizeImage } from '@/lib/image'
 import { useCart } from './CartProvider'
@@ -48,6 +49,7 @@ export function ProductCard({
 
   const productHref = activeTenant ? `/producto/${p.slug}?empresa=${activeTenant}` : `/producto/${p.slug}`
 
+  const sizeLabel = formatProductSize(p.size_type, p.size_value)
   const { isWholesale } = useCart()
   const [showNotes, setShowNotes] = useState(false)
   const isList = viewMode === 'list'
@@ -142,6 +144,16 @@ export function ProductCard({
               {p.brand || 'Infinite Smells'}
             </span>
             <div className="flex flex-col items-end gap-1.5">
+              {sizeLabel && (
+                <span className="inline-flex items-center rounded-full bg-white/10 border border-white/20 px-2 py-0.5 text-[10px] font-bold text-sand-200">
+                  {sizeLabel}
+                </span>
+              )}
+              {Boolean(p.variant_count && p.variant_count > 0) && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/20 border border-purple-500/35 px-2 py-0.5 text-[10px] font-bold text-purple-300">
+                  <Layers size={10} /> {(p.variant_count ?? 0) + 1} variantes
+                </span>
+              )}
               {p.notes && (
                 <button
                   type="button"

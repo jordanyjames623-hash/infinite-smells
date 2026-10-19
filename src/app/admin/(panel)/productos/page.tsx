@@ -19,6 +19,7 @@ import {
   Lock,
   ArrowLeft,
   X,
+  Layers,
 } from 'lucide-react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, Loading, Modal, PageTitle, th, td } from '@/components/admin/ui'
@@ -26,8 +27,9 @@ import { errMsg, one, rows, run, useLoad } from '@/components/admin/hooks'
 import { money, slugify } from '@/lib/format'
 import { compressImage, compressImageWithStats } from '@/lib/image'
 import type { Category, Product } from '@/lib/types'
+import { formatProductSize } from '@/lib/types'
 import { saveProductWholesalePriceAction } from '@/actions/wholesale'
-import { createProductAction } from '@/actions/products'
+import { createProductAction, linkProductVariantAction, unlinkProductVariantAction } from '@/actions/products'
 import { registrarAuditoria } from '@/lib/audit'
 
 interface Editing {
@@ -49,6 +51,9 @@ interface Editing {
   initialStock: string
   file: File | null
   preview: string
+  size_type: '' | 'liquid' | 'superior' | 'inferior'
+  size_value: string
+  parent_id: string
 }
 
 const blank = (): Editing => ({
@@ -69,6 +74,9 @@ const blank = (): Editing => ({
   initialStock: '',
   file: null,
   preview: '',
+  size_type: '',
+  size_value: '',
+  parent_id: '',
 })
 
 export default function ProductosPage() {
@@ -82,6 +90,8 @@ export default function ProductosPage() {
   const [viewMode, setViewMode] = useState<'grid' | 'list' | 'table'>('grid')
   const [selectedCat, setSelectedCat] = useState('')
   const [selectedStatus, setSelectedStatus] = useState<'all' | 'in_stock' | 'out_of_stock' | 'featured' | 'hidden'>('all')
+  const [selectedSizeType, setSelectedSizeType] = useState<'all' | 'liquid' | 'superior' | 'inferior'>('all')
+  const [linkingProductId, setLinkingProductId] = useState('')
   const [sortBy, setSortBy] = useState<string>('name_asc')
 
   const data = useLoad(async () => {
@@ -165,6 +175,11 @@ export default function ProductosPage() {
       if (selectedStatus === 'featured' && !p.featured) return false
       if (selectedStatus === 'hidden' && p.active) return false
 
+      // 4. Filtro por tipo de size (liquid, superior, inferior)
+      if (selectedSizeType !== 'all' && p.size_type !== selectedSizeType) {
+        return false
+      }
+
       return true
     })
 
@@ -202,12 +217,12 @@ export default function ProductosPage() {
     })
 
     return items
-  }, [data.data, q, selectedCat, selectedStatus, sortBy, stockOf, costOf])
+  }, [data.data, q, selectedCat, selectedStatus, selectedSizeType, sortBy, stockOf, costOf])
 
   const totalProductsCount = data.data?.products?.length ?? 0
   const isProductLimitReached = !isSuperAdmin && totalProductsCount >= planLimits.max_products
 
-  function open(p?: Product) {
+  function open(p?: Product, defaultParentId?: string) {
     if (!isManager) return
     if (!p && isProductLimitReached) {
       return toast(
@@ -215,7 +230,12 @@ export default function ProductosPage() {
         'err',
       )
     }
-    if (!p) return setEdit(blank())
+    if (!p) {
+      return setEdit({
+        ...blank(),
+        parent_id: defaultParentId || '',
+      })
+    }
     const curCost = costOf.has(p.id) ? String(costOf.get(p.id)) : ''
     const cNum = Number(curCost) || 0
     const pNum = Number(p.price) || 0
@@ -242,7 +262,43 @@ export default function ProductosPage() {
       initialStock: '',
       file: null,
       preview: p.image_url ?? '',
+      size_type: (p.size_type as any) ?? '',
+      size_value: p.size_value ?? '',
+      parent_id: p.parent_id ?? '',
     })
+  }
+
+  async function handleUnlinkVariant(variantId: string) {
+    setBusy(true)
+    try {
+      const res = await unlinkProductVariantAction({ childId: variantId, companyId })
+      if (!res.success) throw new Error(res.error)
+      toast('Variante desvinculada')
+      if (edit && edit.id === variantId) {
+        set('parent_id', '')
+      }
+      data.reload()
+    } catch (e) {
+      toast(errMsg(e), 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleLinkVariant(parentId: string, childId: string) {
+    if (!childId) return
+    setBusy(true)
+    try {
+      const res = await linkProductVariantAction({ parentId, childId, companyId })
+      if (!res.success) throw new Error(res.error)
+      toast('Variante vinculada exitosamente')
+      setLinkingProductId('')
+      data.reload()
+    } catch (e) {
+      toast(errMsg(e), 'err')
+    } finally {
+      setBusy(false)
+    }
   }
 
   function set<K extends keyof Editing>(k: K, v: Editing[K]) {
@@ -292,6 +348,17 @@ export default function ProductosPage() {
     if (!edit) return
     if (!edit.name.trim()) return toast('Escribe el nombre del producto', 'err')
     if (edit.price === '' || Number(edit.price) < 0) return toast('Escribe un precio válido', 'err')
+
+    if (edit.size_type === 'liquid') {
+      const ml = Number(edit.size_value)
+      if (!edit.size_value || isNaN(ml) || ml <= 0) return toast('El tamaño en ml debe ser un número mayor a 0', 'err')
+    } else if (edit.size_type === 'superior') {
+      const validSuperior = ['S', 'M', 'L', 'XL', 'XXL', 'Unitalla']
+      if (!validSuperior.includes(edit.size_value)) return toast('Selecciona una talla superior válida (S, M, L, XL, XXL, Unitalla)', 'err')
+    } else if (edit.size_type === 'inferior') {
+      const num = parseInt(edit.size_value, 10)
+      if (isNaN(num) || num < 26 || num > 51) return toast('La talla de calzado debe ser un número entero entre 26 y 51', 'err')
+    }
     if (!edit.id && isProductLimitReached) {
       return toast(
         `Has alcanzado el límite de ${planLimits.max_products} productos de tu ${planName}.`,
@@ -312,6 +379,9 @@ export default function ProductosPage() {
         price: Number(edit.price),
         active: edit.active,
         featured: edit.featured,
+        size_type: edit.size_type || null,
+        size_value: edit.size_type && edit.size_value ? String(edit.size_value).trim() : null,
+        parent_id: edit.parent_id || null,
       }
       let id = edit.id
       if (id) {
@@ -329,6 +399,9 @@ export default function ProductosPage() {
           price: payload.price,
           active: payload.active,
           featured: payload.featured,
+          size_type: payload.size_type,
+          size_value: payload.size_value,
+          parent_id: payload.parent_id,
         })
         if (!createRes.success) throw new Error(createRes.error || 'Error al crear producto')
         id = createRes.id
@@ -457,6 +530,230 @@ export default function ProductosPage() {
     } finally {
       setBusy(false)
     }
+  }
+
+
+  function renderSizeFields() {
+    if (!edit) return null
+    return (
+      <div className="rounded-2xl border border-white/10 bg-black/30 p-3.5 sm:p-4 space-y-3">
+        <div className="flex items-center justify-between border-b border-white/5 pb-2">
+          <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5 uppercase font-mono">
+            📏 Tipo de Size / Talla
+          </span>
+          {edit.size_type && edit.size_value && (
+            <span className="text-xs font-bold text-sand-50 bg-white/10 px-2 py-0.5 rounded-lg font-mono">
+              {formatProductSize(edit.size_type, edit.size_value)}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+          <div>
+            <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+              Tipo de size
+            </label>
+            <select
+              className="field !py-2 text-sm"
+              value={edit.size_type}
+              onChange={(e) => {
+                const newType = e.target.value as Editing['size_type']
+                setEdit((x) =>
+                  x
+                    ? {
+                        ...x,
+                        size_type: newType,
+                        size_value: newType === 'superior' ? (x.size_value || 'M') : '',
+                      }
+                    : x,
+                )
+              }}
+            >
+              <option value="">Sin size</option>
+              <option value="liquid">Liquid (Perfumes / Líquidos en ml)</option>
+              <option value="superior">Superior (Ropa: S, M, L, XL, XXL, Unitalla)</option>
+              <option value="inferior">Inferior (Calzado: 26 al 51)</option>
+            </select>
+          </div>
+
+          {edit.size_type === 'liquid' && (
+            <div>
+              <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                Mililitros (ml) — Mayor a 0
+              </label>
+              <input
+                type="number"
+                min="1"
+                step="1"
+                placeholder="Ej. 50, 100"
+                className="field !py-2 font-mono text-sm"
+                value={edit.size_value}
+                onChange={(e) => set('size_value', e.target.value)}
+              />
+            </div>
+          )}
+
+          {edit.size_type === 'superior' && (
+            <div>
+              <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                Talla de prenda
+              </label>
+              <select
+                className="field !py-2 text-sm"
+                value={edit.size_value}
+                onChange={(e) => set('size_value', e.target.value)}
+              >
+                <option value="">Selecciona talla</option>
+                {['S', 'M', 'L', 'XL', 'XXL', 'Unitalla'].map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {edit.size_type === 'inferior' && (
+            <div>
+              <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
+                Talla de calzado (26 al 51)
+              </label>
+              <input
+                type="number"
+                min="26"
+                max="51"
+                step="1"
+                placeholder="Ej. 42"
+                className="field !py-2 font-mono text-sm"
+                value={edit.size_value}
+                onChange={(e) => set('size_value', e.target.value)}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  function renderVariantsSection() {
+    if (!edit) return null
+    const parentProd = edit.parent_id ? data.data?.products.find((p) => p.id === edit.parent_id) : null
+    const childVariants = edit.id ? (data.data?.products ?? []).filter((p) => p.parent_id === edit.id) : []
+
+    return (
+      <div className="rounded-2xl border border-white/10 bg-black/30 p-3.5 sm:p-4 space-y-3">
+        <div className="flex items-center justify-between border-b border-white/5 pb-2">
+          <span className="text-xs font-bold text-purple-400 flex items-center gap-1.5 uppercase font-mono">
+            <Layers size={14} /> Variantes del Producto
+          </span>
+          {edit.id && !edit.parent_id && (
+            <button
+              type="button"
+              onClick={() => open(undefined, edit.id)}
+              className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-purple-500/20 text-purple-300 hover:bg-purple-500/30 border border-purple-500/30 transition flex items-center gap-1 cursor-pointer"
+            >
+              <Plus size={12} /> Crear variante
+            </button>
+          )}
+        </div>
+
+        {edit.parent_id ? (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-purple-950/25 border border-purple-500/30 text-xs">
+            <div>
+              <span className="text-sand-200/70 block text-[10px]">Este producto es una variante de:</span>
+              <span className="font-bold text-purple-200">{parentProd?.name || 'Producto Principal'}</span>
+            </div>
+            {edit.id && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleUnlinkVariant(edit.id!)}
+                className="px-2.5 py-1 text-xs rounded-lg bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 border border-rose-500/30 transition cursor-pointer self-start sm:self-auto"
+              >
+                Desvincular variante
+              </button>
+            )}
+          </div>
+        ) : edit.id ? (
+          <div className="space-y-3">
+            {childVariants.length === 0 ? (
+              <p className="text-xs text-sand-200/60 italic">
+                Este producto no tiene variantes asociadas. Puedes crear una nueva variante (con su propio precio, stock y size) o vincular un producto existente abajo.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                <span className="text-[10px] text-sand-200/50 uppercase font-bold block">
+                  Variantes asociadas ({childVariants.length}):
+                </span>
+                <div className="grid gap-2">
+                  {childVariants.map((v) => (
+                    <div
+                      key={v.id}
+                      className="flex items-center justify-between p-2.5 rounded-xl bg-white/[0.03] border border-white/5 text-xs hover:border-white/10 transition"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-medium text-sand-50 truncate">{v.name}</span>
+                        {v.size_type && v.size_value && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[10px] shrink-0">
+                            {formatProductSize(v.size_type, v.size_value)}
+                          </span>
+                        )}
+                        <span className="font-mono text-sand-200/60 text-[11px] shrink-0">{money(v.price)}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => open(v)}
+                          className="px-2 py-0.5 text-[11px] rounded bg-white/10 text-sand-200 hover:bg-white/20 transition cursor-pointer"
+                        >
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleUnlinkVariant(v.id)}
+                          className="px-2 py-0.5 text-[11px] rounded bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 transition cursor-pointer"
+                        >
+                          Desvincular
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Selector para vincular un producto existente */}
+            <div className="pt-2 border-t border-white/5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <select
+                className="field !py-1.5 text-xs flex-1"
+                value={linkingProductId}
+                onChange={(e) => setLinkingProductId(e.target.value)}
+              >
+                <option value="">Vincular producto existente como variante…</option>
+                {(data.data?.products ?? [])
+                  .filter((p) => p.id !== edit.id && p.parent_id !== edit.id && !p.parent_id)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} {p.size_value ? `(${formatProductSize(p.size_type, p.size_value)})` : ''} — {money(p.price)}
+                    </option>
+                  ))}
+              </select>
+              <button
+                type="button"
+                disabled={busy || !linkingProductId}
+                onClick={() => handleLinkVariant(edit.id!, linkingProductId)}
+                className="btn-ghost btn-sm text-xs font-bold shrink-0 disabled:opacity-40"
+              >
+                Vincular
+              </button>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-sand-200/50 italic">
+            Guarda primero este producto para poder crearle o vincularle variantes.
+          </p>
+        )}
+      </div>
+    )
   }
 
   return (
@@ -589,9 +886,9 @@ export default function ProductosPage() {
       <div className="-mx-4 mb-4 flex items-center gap-2 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
         <button
           type="button"
-          onClick={() => { setSelectedCat(''); setSelectedStatus('all'); }}
+          onClick={() => { setSelectedCat(''); setSelectedStatus('all'); setSelectedSizeType('all'); }}
           className={`whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-semibold transition active:scale-95 border cursor-pointer ${
-            selectedCat === '' && selectedStatus === 'all'
+            selectedCat === '' && selectedStatus === 'all' && selectedSizeType === 'all'
               ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
               : 'border-white/10 bg-white/[0.03] text-sand-200/70 hover:bg-white/10 hover:text-white'
           }`}
@@ -681,6 +978,43 @@ export default function ProductosPage() {
         >
           👁️ Ocultos
         </button>
+
+        {/* Filtros de Tipo de Talla / Size */}
+        <button
+          type="button"
+          onClick={() => setSelectedSizeType(selectedSizeType === 'liquid' ? 'all' : 'liquid')}
+          className={`whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-semibold transition active:scale-95 border cursor-pointer ${
+            selectedSizeType === 'liquid'
+              ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
+              : 'border-blue-500/20 bg-blue-500/10 text-blue-300 hover:bg-blue-500/20'
+          }`}
+        >
+          💧 Liquid (ml)
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSelectedSizeType(selectedSizeType === 'superior' ? 'all' : 'superior')}
+          className={`whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-semibold transition active:scale-95 border cursor-pointer ${
+            selectedSizeType === 'superior'
+              ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+              : 'border-indigo-500/20 bg-indigo-500/10 text-indigo-300 hover:bg-indigo-500/20'
+          }`}
+        >
+          👕 Superior
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSelectedSizeType(selectedSizeType === 'inferior' ? 'all' : 'inferior')}
+          className={`whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-semibold transition active:scale-95 border cursor-pointer ${
+            selectedSizeType === 'inferior'
+              ? 'bg-amber-600 text-white border-amber-500 shadow-sm'
+              : 'border-amber-500/20 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+          }`}
+        >
+          👟 Inferior
+        </button>
       </div>
 
       {/* Contador de productos y aviso */}
@@ -749,6 +1083,24 @@ export default function ProductosPage() {
                         Oculto
                       </span>
                     )}
+                    {p.size_type && p.size_value && (
+                      <span className="rounded-full bg-emerald-950/90 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 text-[9px] font-mono font-bold shadow">
+                        {formatProductSize(p.size_type, p.size_value)}
+                      </span>
+                    )}
+                    {p.parent_id && (
+                      <span className="rounded-full bg-purple-950/90 text-purple-300 border border-purple-500/40 px-2 py-0.5 text-[9px] font-bold shadow">
+                        Variante
+                      </span>
+                    )}
+                    {(() => {
+                      const vCount = (data.data?.products ?? []).filter((item) => item.parent_id === p.id).length
+                      return vCount > 0 ? (
+                        <span className="rounded-full bg-purple-600 px-2 py-0.5 text-[9px] font-bold text-white shadow">
+                          {vCount + 1} variantes
+                        </span>
+                      ) : null
+                    })()}
                   </div>
 
                   {/* Stock en esquina inferior */}
@@ -874,6 +1226,14 @@ export default function ProductosPage() {
                     <Badge tone={stock === 0 ? 'red' : stock <= 3 ? 'amber' : 'green'}>
                       {stock === 0 ? 'Agotado (0 uds)' : `${stock} en stock`}
                     </Badge>
+                    {p.size_type && p.size_value && (
+                      <Badge tone="green">{formatProductSize(p.size_type, p.size_value)}</Badge>
+                    )}
+                    {p.parent_id && <Badge tone="purple">Variante</Badge>}
+                    {(() => {
+                      const vCount = (data.data?.products ?? []).filter((item) => item.parent_id === p.id).length
+                      return vCount > 0 ? <Badge tone="purple">{vCount + 1} variantes</Badge> : null
+                    })()}
                   </div>
                 </div>
 
@@ -945,7 +1305,25 @@ export default function ProductosPage() {
                           <p className="text-xs text-sand-200/50">
                             {p.brand ? `${p.brand} · ` : ''}
                             {p.sku}
+                            {p.size_type && p.size_value && (
+                              <span className="ml-1.5 font-mono text-emerald-400 font-bold">
+                                · {formatProductSize(p.size_type, p.size_value)}
+                              </span>
+                            )}
                           </p>
+                          {p.parent_id && (
+                            <span className="inline-block mt-0.5 text-[9px] font-bold text-purple-300 bg-purple-950/40 border border-purple-500/30 px-1.5 py-0.2 rounded mr-1">
+                              Variante
+                            </span>
+                          )}
+                          {(() => {
+                            const vCount = (data.data?.products ?? []).filter((item) => item.parent_id === p.id).length
+                            return vCount > 0 ? (
+                              <span className="inline-block mt-0.5 text-[9px] font-bold text-purple-300 bg-purple-950/40 border border-purple-500/30 px-1.5 py-0.2 rounded">
+                                {vCount + 1} variantes
+                              </span>
+                            ) : null
+                          })()}
                         </div>
                       </div>
                     </td>
@@ -1215,6 +1593,14 @@ export default function ProductosPage() {
                   onChange={(e) => set("notes", e.target.value)}
                 />
               </Field>
+              <div className="sm:col-span-2">
+                {renderSizeFields()}
+              </div>
+
+              <div className="sm:col-span-2">
+                {renderVariantsSection()}
+              </div>
+
               <div className="sm:col-span-2 flex flex-wrap items-center gap-4 pt-1">
                 <label className="flex items-center gap-2 text-xs sm:text-sm cursor-pointer select-none">
                   <input type="checkbox" className="h-4 w-4 accent-emerald-600 rounded" checked={edit.active} onChange={(e) => set('active', e.target.checked)} />
@@ -1443,6 +1829,12 @@ export default function ProductosPage() {
                 <input className="field" value={edit.slug} onChange={(e) => set('slug', slugify(e.target.value))} />
               </Field>
             </div>
+
+            {/* Tallas / Sizes */}
+            {renderSizeFields()}
+
+            {/* Variantes */}
+            {renderVariantsSection()}
 
             {/* 5. Notas & Descripción */}
             <div className="p-3.5 rounded-2xl border border-white/10 bg-white/[0.02] space-y-3">

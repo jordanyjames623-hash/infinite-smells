@@ -245,6 +245,13 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
     if (b.productId) bottlesByProduct.set(b.productId, b)
   }
 
+  const variantCounts = new Map<string, number>()
+  for (const item of prodsRes.data ?? []) {
+    if ((item as any).parent_id) {
+      variantCounts.set((item as any).parent_id, (variantCounts.get((item as any).parent_id) || 0) + 1)
+    }
+  }
+
   const rawList = ((prodsRes.data ?? []) as CatalogProduct[]).map((p) => {
     const bottle = bottlesByProduct.get(p.id)
     const hasDecants = Boolean(bottle && Number(bottle.remainingMl) >= 5)
@@ -297,6 +304,10 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
       has_decants: hasDecants,
       remaining_ml: bottle ? Number(bottle.remainingMl) : undefined,
       decants: decantsObj,
+      size_type: (p as any).size_type || null,
+      size_value: (p as any).size_value || null,
+      parent_id: (p as any).parent_id || null,
+      variant_count: variantCounts.get(p.id) || 0,
     }
   })
 
@@ -416,6 +427,62 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
 
   const wPrice = wholesaleMap[data.id] ? Number(wholesaleMap[data.id]) : data.wholesale_price ? Number(data.wholesale_price) : null
 
+  // Obtener variantes asociadas (mismo padre o hijos del padre)
+  const parentId = (data as any).parent_id || data.id
+  let rawVariants: any[] = []
+  const variantStockMap = new Map<string, number>()
+  try {
+    let vQuery = db.from('products').select('*')
+    if (isMaster) {
+      vQuery = vQuery.or(`company_id.eq.${companyId},company_id.is.null`)
+    } else {
+      vQuery = vQuery.eq('company_id', companyId)
+    }
+    vQuery = vQuery.or(`id.eq.${parentId},parent_id.eq.${parentId}`).eq('active', true)
+    const { data: vList } = await vQuery.order('price', { ascending: true })
+    rawVariants = vList || []
+
+    const variantIds = rawVariants.map((v) => v.id)
+    if (variantIds.length > 0) {
+      let invQ = db.from('inventory').select('product_id, quantity').in('product_id', variantIds)
+      if (targetStoreIds.length > 0) {
+        invQ = invQ.in('store_id', targetStoreIds)
+      }
+      const { data: vInvRows } = await invQ
+      if (vInvRows) {
+        for (const r of vInvRows) {
+          variantStockMap.set(r.product_id, (variantStockMap.get(r.product_id) || 0) + Number(r.quantity || 0))
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Error cargando variantes:', err)
+  }
+
+  const mappedVariants: CatalogProduct[] = rawVariants
+    .filter((v) => !v.slug?.endsWith('-decant-5ml') && !v.slug?.endsWith('-decant-10ml'))
+    .map((v) => {
+      let vInStock = true
+      let vAvail: 'in' | 'low' | 'out' = 'in'
+      if (variantStockMap.has(v.id)) {
+        const s = variantStockMap.get(v.id) ?? 0
+        vInStock = s > 0
+        vAvail = s <= 0 ? 'out' : s <= 3 ? 'low' : 'in'
+      }
+      return {
+        ...v,
+        price: Number(v.price),
+        wholesale_price: wholesaleMap[v.id] ? Number(wholesaleMap[v.id]) : v.wholesale_price ? Number(v.wholesale_price) : null,
+        original_price: v.original_price ? Number(v.original_price) : null,
+        discount_percent: v.discount_percent ? Number(v.discount_percent) : 0,
+        in_stock: vInStock,
+        availability: vAvail,
+        size_type: v.size_type || null,
+        size_value: v.size_value || null,
+        parent_id: v.parent_id || null,
+      } as CatalogProduct
+    })
+
   return {
     ...data,
     price: Number(data.price),
@@ -427,6 +494,11 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
     has_decants: hasDecants,
     remaining_ml: bottle ? Number(bottle.remainingMl) : undefined,
     decants: decantsObj,
+    size_type: (data as any).size_type || null,
+    size_value: (data as any).size_value || null,
+    parent_id: (data as any).parent_id || null,
+    variants: mappedVariants.length > 1 ? mappedVariants : [],
+    variant_count: mappedVariants.length > 1 ? mappedVariants.length : 0,
   } as CatalogProduct
 }
 
