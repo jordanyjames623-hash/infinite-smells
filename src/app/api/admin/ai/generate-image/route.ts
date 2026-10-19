@@ -29,7 +29,6 @@ function normalizeFont(suggested: string): string {
   const trimmed = suggested.trim()
   const found = SAFE_FONTS.find((f) => f.toLowerCase() === trimmed.toLowerCase())
   if (found) return found
-  // Si no está en la lista segura, fallback a la más compatible
   if (trimmed.toLowerCase().includes('serif')) return 'Playfair Display'
   if (trimmed.toLowerCase().includes('garamond')) return 'Cormorant Garamond'
   if (trimmed.toLowerCase().includes('mono')) return 'Space Grotesk'
@@ -43,12 +42,35 @@ interface GeminiModelInfo {
   supportedGenerationMethods?: string[]
 }
 
-// Caché en memoria para modelos disponibles
+interface ImageModelCandidate {
+  model: string
+  method: 'generateContent' | 'predict'
+}
+
+// Lista ordenada de candidatos de imagen por prioridad:
+// 1. Familia gemini-*-image vía generateContent (Gemini Developer API nativa)
+// 2. Familia imagen vía generateContent
+// 3. Familia imagen vía :predict (último recurso)
+const DEFAULT_IMAGE_CANDIDATES: ImageModelCandidate[] = [
+  { model: 'models/gemini-2.5-flash-image', method: 'generateContent' },
+  { model: 'models/gemini-2.0-flash-exp-image', method: 'generateContent' },
+  { model: 'models/gemini-2.0-flash-image', method: 'generateContent' },
+  { model: 'models/gemini-flash-image', method: 'generateContent' },
+  { model: 'models/gemini-2.5-image', method: 'generateContent' },
+  { model: 'models/gemini-2.0-image', method: 'generateContent' },
+  { model: 'models/imagen-3.0-generate-002', method: 'generateContent' },
+  { model: 'models/imagen-3.0-generate-001', method: 'generateContent' },
+  { model: 'models/imagen-3.0-generate-002', method: 'predict' },
+  { model: 'models/imagen-3.0-generate-001', method: 'predict' },
+  { model: 'models/imagen-3.0-fast-generate-001', method: 'predict' },
+]
+
+// Caché en memoria
 let cachedContentModel: string | null = null
 let cachedContentModelExpiry = 0
 
-let cachedImageModel: string | null = null
-let cachedImageModelExpiry = 0
+let cachedWinnerImageCandidate: ImageModelCandidate | null = null
+let cachedWinnerImageExpiry = 0
 
 let cachedAllModels: GeminiModelInfo[] | null = null
 let cachedAllModelsExpiry = 0
@@ -63,16 +85,21 @@ async function fetchAvailableModels(apiKey: string, forceRefresh = false): Promi
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`)
     if (!res.ok) {
       const errText = await res.text()
-      console.error('[GEMINI LIST_MODELS ERROR]', res.status, errText)
+      let detailMsg = errText
+      try {
+        const parsed = JSON.parse(errText)
+        detailMsg = parsed.error?.message || parsed.message || errText
+      } catch {}
+      console.error(`[GEMINI LIST_MODELS FAIL ${res.status}]: ${detailMsg}`)
       return cachedAllModels || []
     }
     const data = await res.json()
     const list: GeminiModelInfo[] = Array.isArray(data.models) ? data.models : []
     cachedAllModels = list
-    cachedAllModelsExpiry = now + 1000 * 60 * 30 // 30 minutos de caché
+    cachedAllModelsExpiry = now + 1000 * 60 * 30 // 30 minutos
     return list
-  } catch (err) {
-    console.error('[GEMINI LIST_MODELS EXCEPTION]', err)
+  } catch (err: any) {
+    console.error('[GEMINI LIST_MODELS EXCEPTION]:', err?.message || String(err))
     return cachedAllModels || []
   }
 }
@@ -126,125 +153,187 @@ async function resolveContentModel(apiKey: string, forceRefresh = false): Promis
   return 'models/gemini-2.0-flash'
 }
 
-async function resolveImageModel(apiKey: string, forceRefresh = false): Promise<string> {
-  // 1. Override mediante variable de entorno
-  const envImageModel = process.env.GEMINI_IMAGE_MODEL?.trim()
-  if (envImageModel) {
-    return envImageModel.startsWith('models/') ? envImageModel : `models/${envImageModel}`
-  }
+// Ejecutar llamada generateContent para modelos gemini-*-image
+async function tryGenerateContentImage(modelName: string, prompt: string, apiKey: string) {
+  const cleanName = modelName.startsWith('models/') ? modelName : `models/${modelName}`
+  const url = `https://generativelanguage.googleapis.com/v1beta/${cleanName}:generateContent?key=${apiKey}`
 
-  const now = Date.now()
-  if (!forceRefresh && cachedImageModel && now < cachedImageModelExpiry) {
-    return cachedImageModel
-  }
-
-  const models = await fetchAvailableModels(apiKey, forceRefresh)
-
-  // Filtrar modelos que soporten generación de imagen
-  const imageEligible = models.filter((m) => {
-    const n = m.name.toLowerCase()
-    return (
-      n.includes('imagen') ||
-      n.includes('image-generation') ||
-      n.includes('generate-image') ||
-      (Array.isArray(m.supportedGenerationMethods) &&
-        (m.supportedGenerationMethods.includes('predict') ||
-          m.supportedGenerationMethods.includes('generateImage') ||
-          m.supportedGenerationMethods.includes('imageGeneration')))
-    )
-  })
-
-  const imagen3 = imageEligible.find((m) => m.name.toLowerCase().includes('imagen-3'))
-  const chosen = imagen3 || imageEligible[0]
-
-  if (chosen) {
-    cachedImageModel = chosen.name.startsWith('models/') ? chosen.name : `models/${chosen.name}`
-    cachedImageModelExpiry = now + 1000 * 60 * 30
-    return cachedImageModel
-  }
-
-  // Fallback de seguridad
-  return 'models/imagen-3.0-generate-002'
-}
-
-async function generateSingleImage(prompt: string, aspectRatio: string, apiKey: string) {
-  let modelName = await resolveImageModel(apiKey)
-
-  const callPredict = async (mName: string) => {
-    const cleanName = mName.startsWith('models/') ? mName : `models/${mName}`
-    const url = `https://generativelanguage.googleapis.com/v1beta/${cleanName}:predict?key=${apiKey}`
+  // Probar con responseModalities: ["IMAGE"] y luego sin modalidades si el modelo difiere
+  for (const withModalities of [true, false]) {
     try {
+      const body: any = {
+        contents: [
+          {
+            parts: [{ text: prompt }],
+          },
+        ],
+      }
+      if (withModalities) {
+        body.generationConfig = { responseModalities: ['IMAGE'] }
+      }
+
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          instances: [{ prompt }],
-          parameters: {
-            sampleCount: 1,
-            aspectRatio,
-            outputMimeType: 'image/jpeg',
-          },
-        }),
+        body: JSON.stringify(body),
       })
 
       if (!res.ok) {
         const errText = await res.text()
-        console.error(`[IMAGEN ${cleanName} FAIL ${res.status}]`, errText)
-        return { ok: false, status: res.status, error: errText }
+        let detailMsg = errText
+        try {
+          const parsed = JSON.parse(errText)
+          detailMsg = parsed.error?.message || parsed.message || errText
+        } catch {}
+        console.error(`[IMAGEN ${cleanName} generateContent FAIL ${res.status}]: ${detailMsg}`)
+        if (res.status === 404) {
+          // El modelo no existe en esta versión/clave, no reintentar
+          break
+        }
+        continue
       }
 
       const data = await res.json()
-      const b64 = data.predictions?.[0]?.bytesBase64Encoded
-      const mime = data.predictions?.[0]?.mimeType || 'image/jpeg'
-      if (b64) {
-        return {
-          ok: true,
-          data: {
+      const parts = data.candidates?.[0]?.content?.parts || []
+      for (const part of parts) {
+        const b64 = part.inlineData?.data || part.inline_data?.data
+        const mime = part.inlineData?.mimeType || part.inline_data?.mime_type || 'image/png'
+        if (b64) {
+          return {
             base64: b64,
             mimeType: mime,
             imageUrl: `data:${mime};base64,${b64}`,
             prompt,
-          },
+          }
         }
       }
-      return { ok: false, status: 500, error: 'Sin datos base64' }
-    } catch (err: any) {
-      console.error(`[IMAGEN ${cleanName} EXCEPTION]`, err)
-      return { ok: false, status: 500, error: err?.message || String(err) }
+    } catch (e: any) {
+      console.error(`[IMAGEN ${cleanName} generateContent EXCEPTION]:`, e?.message || String(e))
+    }
+  }
+  return null
+}
+
+// Ejecutar llamada :predict para modelos de la familia Imagen
+async function tryPredictImage(modelName: string, prompt: string, aspectRatio: string, apiKey: string) {
+  const cleanName = modelName.startsWith('models/') ? modelName : `models/${modelName}`
+  const url = `https://generativelanguage.googleapis.com/v1beta/${cleanName}:predict?key=${apiKey}`
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        instances: [{ prompt }],
+        parameters: {
+          sampleCount: 1,
+          aspectRatio,
+          outputMimeType: 'image/jpeg',
+        },
+      }),
+    })
+
+    if (!res.ok) {
+      const errText = await res.text()
+      let detailMsg = errText
+      try {
+        const parsed = JSON.parse(errText)
+        detailMsg = parsed.error?.message || parsed.message || errText
+      } catch {}
+      console.error(`[IMAGEN ${cleanName} predict FAIL ${res.status}]: ${detailMsg}`)
+      return null
+    }
+
+    const data = await res.json()
+    const b64 = data.predictions?.[0]?.bytesBase64Encoded
+    const mime = data.predictions?.[0]?.mimeType || 'image/jpeg'
+    if (b64) {
+      return {
+        base64: b64,
+        mimeType: mime,
+        imageUrl: `data:${mime};base64,${b64}`,
+        prompt,
+      }
+    }
+  } catch (e: any) {
+    console.error(`[IMAGEN ${cleanName} predict EXCEPTION]:`, e?.message || String(e))
+  }
+  return null
+}
+
+// Generación con validación real: prueba candidatos y cachea el primer modelo que devuelva 200
+async function generateSingleImage(prompt: string, aspectRatio: string, apiKey: string) {
+  const now = Date.now()
+
+  // 1. Probar primero el modelo ganador previamente validado en memoria
+  if (cachedWinnerImageCandidate && now < cachedWinnerImageExpiry) {
+    const res =
+      cachedWinnerImageCandidate.method === 'generateContent'
+        ? await tryGenerateContentImage(cachedWinnerImageCandidate.model, prompt, apiKey)
+        : await tryPredictImage(cachedWinnerImageCandidate.model, prompt, aspectRatio, apiKey)
+
+    if (res) return res
+
+    // Si falló, invalidar caché y re-ejecutar descubrimiento
+    console.warn(`[DISEÑADOR IA] Modelo en caché ${cachedWinnerImageCandidate.model} falló. Reiniciando auto-detección...`)
+    cachedWinnerImageCandidate = null
+  }
+
+  // 2. Construir lista de candidatos en orden prioritario estricto:
+  // a) Override por GEMINI_IMAGE_MODEL si está definido
+  // b) Modelos descubiertos en listModels que contengan 'image' o 'imagen'
+  // c) Lista DEFAULT_IMAGE_CANDIDATES (gemini-*-image vía generateContent primero, luego predict)
+  const candidates: ImageModelCandidate[] = []
+
+  const envImageModel = process.env.GEMINI_IMAGE_MODEL?.trim()
+  if (envImageModel) {
+    const cleanM = envImageModel.startsWith('models/') ? envImageModel : `models/${envImageModel}`
+    candidates.push({ model: cleanM, method: 'generateContent' })
+    candidates.push({ model: cleanM, method: 'predict' })
+  }
+
+  // Modelos descubiertos en tiempo de ejecución desde ModelService.ListModels
+  const discovered = await fetchAvailableModels(apiKey)
+  for (const m of discovered) {
+    const n = m.name.toLowerCase()
+    if (n.includes('image') || n.includes('imagen')) {
+      const cleanM = m.name.startsWith('models/') ? m.name : `models/${m.name}`
+      if (m.supportedGenerationMethods?.includes('generateContent')) {
+        if (!candidates.some((c) => c.model === cleanM && c.method === 'generateContent')) {
+          candidates.push({ model: cleanM, method: 'generateContent' })
+        }
+      }
+      if (m.supportedGenerationMethods?.includes('predict')) {
+        if (!candidates.some((c) => c.model === cleanM && c.method === 'predict')) {
+          candidates.push({ model: cleanM, method: 'predict' })
+        }
+      }
     }
   }
 
-  let result = await callPredict(modelName)
-
-  // Si da 404 o 400, refrescar lista y reintentar
-  if (!result.ok && (result.status === 404 || result.status === 400)) {
-    console.warn(`[IMAGEN 404] Modelo ${modelName} falló. Auto-detectando alternativa...`)
-    cachedImageModel = null
-    const freshModel = await resolveImageModel(apiKey, true)
-    if (freshModel !== modelName) {
-      modelName = freshModel
-      result = await callPredict(modelName)
-    }
-
-    // Si aún falla, probar candidatos conocidos
-    if (!result.ok) {
-      const fallbacks = [
-        'models/imagen-3.0-generate-002',
-        'models/imagen-3.0-generate-001',
-        'models/imagen-3.0-fast-generate-001',
-      ].filter((f) => f !== modelName)
-
-      for (const fb of fallbacks) {
-        result = await callPredict(fb)
-        if (result.ok) {
-          cachedImageModel = fb
-          break
-        }
-      }
+  // Agregar los candidatos por defecto
+  for (const def of DEFAULT_IMAGE_CANDIDATES) {
+    if (!candidates.some((c) => c.model === def.model && c.method === def.method)) {
+      candidates.push(def)
     }
   }
 
-  return result.ok && result.data ? result.data : null
+  // 3. Probar cada candidato con una petición real y quedarse con el primero que devuelva 200 con imagen válida
+  for (const cand of candidates) {
+    const result =
+      cand.method === 'generateContent'
+        ? await tryGenerateContentImage(cand.model, prompt, apiKey)
+        : await tryPredictImage(cand.model, prompt, aspectRatio, apiKey)
+
+    if (result) {
+      console.log(`[DISEÑADOR IA] Modelo de imagen seleccionado y validado con 200: ${cand.model} (${cand.method})`)
+      cachedWinnerImageCandidate = cand
+      cachedWinnerImageExpiry = Date.now() + 1000 * 60 * 60 // 1 hora de caché
+      return result
+    }
+  }
+
+  console.error('[DISEÑADOR IA ERROR] Fallaron todos los candidatos de imagen probados.')
+  return null
 }
 
 export async function POST(req: Request) {
@@ -368,8 +457,13 @@ RESPONDE EXCLUSIVAMENTE UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EXACTA (sin b
 
           if (!res.ok) {
             const errText = await res.text()
-            console.error(`[GEMINI MULTIMODAL ${cleanName} FAIL ${res.status}]`, errText)
-            return { ok: false, status: res.status, error: errText }
+            let detailMsg = errText
+            try {
+              const parsed = JSON.parse(errText)
+              detailMsg = parsed.error?.message || parsed.message || errText
+            } catch {}
+            console.error(`[GEMINI MULTIMODAL ${cleanName} FAIL ${res.status}]: ${detailMsg}`)
+            return { ok: false, status: res.status, error: detailMsg }
           }
 
           const jsonRes = await res.json()
@@ -381,14 +475,14 @@ RESPONDE EXCLUSIVAMENTE UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EXACTA (sin b
               const jsonToParse = jsonMatch ? jsonMatch[0] : cleanedText
               const parsed = JSON.parse(jsonToParse)
               return { ok: true, data: parsed }
-            } catch (pe) {
-              console.error(`[GEMINI MULTIMODAL ${cleanName} JSON PARSE ERROR]`, pe, rawText)
+            } catch (pe: any) {
+              console.error(`[GEMINI MULTIMODAL ${cleanName} JSON PARSE ERROR]:`, pe?.message || String(pe), rawText)
               return { ok: false, status: 500, error: 'Error parseando JSON de respuesta' }
             }
           }
           return { ok: false, status: 500, error: 'Respuesta sin contenido generado' }
         } catch (e: any) {
-          console.error(`[GEMINI MULTIMODAL ${cleanName} EXCEPTION]`, e)
+          console.error(`[GEMINI MULTIMODAL ${cleanName} EXCEPTION]:`, e?.message || String(e))
           return { ok: false, status: 500, error: e?.message || String(e) }
         }
       }
@@ -445,7 +539,7 @@ RESPONDE EXCLUSIVAMENTE UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EXACTA (sin b
       const fontFamily = normalizeFont(multimodalData.font_family)
       const fontDesc = multimodalData.font_style_description || 'Tipografía elegante recomendada'
 
-      // Generar Logo y Banner con Imagen inspirados en la referencia
+      // Generar Logo y Banner inspirados en la referencia con validación real
       const logoPrompt =
         multimodalData.logo_prompt ||
         'Luxury minimalist perfume brand logo, clean elegant vector design, gold and emerald, black background'
@@ -486,7 +580,7 @@ RESPONDE EXCLUSIVAMENTE UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EXACTA (sin b
     const generated = await generateSingleImage(prompt, aspectRatio, apiKey)
 
     if (!generated) {
-      console.error('[DISEÑADOR IA ERROR] Falló la generación de imagen.')
+      console.error('[DISEÑADOR IA ERROR] Falló la generación de imagen con todos los candidatos.')
       return NextResponse.json(
         { error: 'No se pudo generar con la IA, intenta de nuevo' },
         { status: 502 }
@@ -501,7 +595,7 @@ RESPONDE EXCLUSIVAMENTE UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EXACTA (sin b
       prompt,
     })
   } catch (err: any) {
-    console.error('[DISEÑADOR IA EXCEPTION]', err)
+    console.error('[DISEÑADOR IA EXCEPTION]:', err?.message || String(err))
     return NextResponse.json(
       { error: 'No se pudo generar con la IA, intenta de nuevo' },
       { status: 500 }
