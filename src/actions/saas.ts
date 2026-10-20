@@ -889,7 +889,7 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
 
     const defaultPlan = DEFAULT_PLANS[planId] || DEFAULT_PLANS['free']
     const defaultPlanFeatures = defaultPlan?.features || DEFAULT_PLANS['free'].features
-    const basePlanFeatures = dbPlan?.features || defaultPlanFeatures
+    const basePlanFeatures = dbPlan?.features ? { ...defaultPlanFeatures, ...dbPlan.features } : defaultPlanFeatures
     const companyCustomFeatures = (activeCompany?.settings as any)?.features || {}
 
     // Combinar características: plan base + personalizaciones por empresa (si las hay)

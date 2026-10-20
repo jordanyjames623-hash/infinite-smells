@@ -120,7 +120,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/admin/auditoria', label: 'Centro de Auditoría', icon: Activity, min: 'admin', module: 'audit' },
       { href: '/admin/datos', label: 'Importar / Exportar', icon: FileSpreadsheet, min: 'manager', module: 'data_export' },
       { href: '/admin/configuracion', label: 'Configuración', icon: Settings, min: 'admin', module: 'settings' },
-      { href: '/admin/apariencia', label: 'Apariencia & Plantilla', icon: Palette, min: 'admin', module: 'settings' },
+      { href: '/admin/apariencia', label: 'Apariencia & Plantilla', icon: Palette, min: 'admin', module: 'appearance' },
       { href: '/admin/soporte', label: 'Soporte General', icon: LifeBuoy, min: 'employee', module: 'support' },
     ],
   },
@@ -523,6 +523,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             'discounts',
             'stores',
             'collaborators',
+            'appearance',
           ]
           if (sensitiveAdminModules.includes(normalized)) return false
           return true

@@ -11,6 +11,8 @@ export interface ModuleItem {
 export const ALL_MODULES: ModuleItem[] = [
   // --- PRINCIPAL ---
   { key: 'dashboard', label: 'Inicio', desc: 'Panel principal de resumen, accesos rápidos y métricas', section: 'Principal' },
+  { key: 'alerts', label: 'Alertas', desc: 'Notificaciones automáticas de stock bajo, pedidos pendientes y eventos del sistema', section: 'Principal' },
+  { key: 'assistant', label: 'Asistente IA', desc: 'Consultas inteligentes sobre métricas, ventas y stock mediante inteligencia artificial', section: 'Principal' },
   { key: 'portfolio', label: 'Cartera', desc: 'Visualización de clientes, historial de consumo y filtros', section: 'Principal' },
   { key: 'financials', label: 'Ganancia & Balance', desc: 'Estado de resultados, ingresos, costos y ganancia neta', section: 'Principal' },
   { key: 'pos', label: 'Crear venta / Gasto', desc: 'Punto de venta POS de mostrador y registro de gastos', section: 'Principal' },
@@ -44,6 +46,7 @@ export const ALL_MODULES: ModuleItem[] = [
   { key: 'audit', label: 'Centro de Auditoría', desc: 'Historial de actividades, logs y trazabilidad de cambios', section: 'Gestión & Empresa' },
   { key: 'data_export', label: 'Importar / Exportar', desc: 'Carga masiva por Excel/CSV y respaldo de información', section: 'Gestión & Empresa' },
   { key: 'settings', label: 'Configuración', desc: 'RNC, moneda, tarifas de delivery y datos fiscales', section: 'Gestión & Empresa' },
+  { key: 'appearance', label: 'Apariencia & Plantilla', desc: 'Personalización visual del catálogo público con plantillas, logotipos y colores de marca', section: 'Gestión & Empresa' },
   { key: 'support', label: 'Soporte General', desc: 'Centro de ayuda, guías del sistema y tickets de asistencia', section: 'Gestión & Empresa' },
 
   // --- TIENDA WEB & ESPECIALES ---
@@ -67,6 +70,8 @@ export const DEFAULT_PLANS: Record<string, SaaSPlan> = {
     max_products: 25,
     features: {
       dashboard: true,
+      alerts: true,
+      assistant: true,
       portfolio: true,
       financials: false,
       pos: true,
@@ -94,6 +99,7 @@ export const DEFAULT_PLANS: Record<string, SaaSPlan> = {
       audit: false,
       data_export: false,
       settings: true,
+      appearance: true,
       support: true,
       catalog_web: true,
       flash_sale: false,
@@ -110,6 +116,8 @@ export const DEFAULT_PLANS: Record<string, SaaSPlan> = {
     max_products: 400,
     features: {
       dashboard: true,
+      alerts: true,
+      assistant: true,
       portfolio: true,
       financials: true,
       pos: true,
@@ -137,6 +145,7 @@ export const DEFAULT_PLANS: Record<string, SaaSPlan> = {
       audit: true,
       data_export: true,
       settings: true,
+      appearance: true,
       support: true,
       catalog_web: true,
       flash_sale: true,
