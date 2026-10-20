@@ -37,9 +37,11 @@ import {
   deleteSaleRecord,
   type HistoryRecord,
 } from '@/actions/sales'
-import type { Priced } from '@/lib/types'
+import type { Invoice, Priced } from '@/lib/types'
 import { recordCashSaleMovementAction } from '@/actions/cash'
 import { registerCreditSaleOrderAction } from '@/actions/credits'
+import { getOrCreateInvoiceAction, getInvoiceByMovementAction } from '@/actions/invoices'
+import { InvoiceModal } from '@/components/admin/InvoiceModal'
 
 interface Item {
   id: string
@@ -81,8 +83,22 @@ export default function VentaPage() {
   const [priced, setPriced] = useState<Priced | null>(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null)
   const seq = useRef(0)
   const asideRef = useRef<HTMLDivElement>(null)
+
+  async function handleViewInvoice(movementId: string) {
+    try {
+      const res = await getInvoiceByMovementAction(movementId, companyId)
+      if (res.success && res.invoice) {
+        setPreviewInvoice(res.invoice)
+      } else {
+        toast(res.error || 'No se pudo cargar la factura', 'err')
+      }
+    } catch (e: any) {
+      toast(e?.message || 'Error al abrir la factura', 'err')
+    }
+  }
 
   // Selector principal del panel: 'sale' (Ventas) o 'expense' (Gastos)
   const [mainTab, setMainTab] = useState<'sale' | 'expense'>('sale')
@@ -285,6 +301,31 @@ export default function VentaPage() {
     if (!res.ok) return setErr('Código de cliente no válido o inactivo.')
     toast(`Venta #${res.order_number} registrada · ${money(res.total)}`)
 
+    let orderId = (res as any).id || (res as any).order_id
+    if (!orderId && res.order_number) {
+      try {
+        const { data: foundOrder } = await supabase
+          .from('orders')
+          .select('id')
+          .eq('company_id', companyId)
+          .eq('order_number', res.order_number)
+          .maybeSingle()
+        if (foundOrder?.id) orderId = foundOrder.id
+      } catch {}
+    }
+
+    if (orderId) {
+      void getOrCreateInvoiceAction({
+        movementId: orderId,
+        type: 'venta',
+        companyId,
+      }).then((invRes) => {
+        if (invRes.success && invRes.invoice) {
+          setPreviewInvoice(invRes.invoice)
+        }
+      })
+    }
+
     if (pay === 'efectivo' && Number(res.total) > 0 && storeId) {
       recordCashSaleMovementAction({
         storeId,
@@ -367,14 +408,14 @@ export default function VentaPage() {
       }
 
       toast(`¡Venta Flash #${res.order.order_number} registrada! Ganancia: ${money(flashProfitNum)}`)
-      setFlashSuccess({
-        id: res.order.id,
-        order_number: res.order.order_number,
-        total: res.order.total,
-        customer_name: res.order.customer_name,
-        customer_phone: res.order.customer_phone,
-        profit: flashProfitNum,
-        product_name: prodName,
+      void getOrCreateInvoiceAction({
+        movementId: res.order.id,
+        type: 'venta',
+        companyId,
+      }).then((invRes) => {
+        if (invRes.success && invRes.invoice) {
+          setPreviewInvoice(invRes.invoice)
+        }
       })
 
       // Limpiar formulario flash
@@ -664,9 +705,20 @@ export default function VentaPage() {
           }))}
           storeId={storeId}
           companyId={companyId}
-          onSaleSuccess={() => {
+          onSaleSuccess={(order?: any) => {
             items.reload()
             loadHistory()
+            if (order?.id) {
+              void getOrCreateInvoiceAction({
+                movementId: order.id,
+                type: 'venta',
+                companyId,
+              }).then((invRes) => {
+                if (invRes.success && invRes.invoice) {
+                  setPreviewInvoice(invRes.invoice)
+                }
+              })
+            }
           }}
           onOpenFlash={() => {
             setMainTab('sale')
@@ -1563,7 +1615,18 @@ export default function VentaPage() {
 
                     {/* 8. BOTÓN DE ACCIÓN CENTRALIZADO */}
                     <td className={`${td} text-center`}>
-                      <div className="flex justify-center">
+                      <div className="flex justify-center items-center gap-1.5">
+                        {!isExp && (
+                          <button
+                            type="button"
+                            onClick={() => handleViewInvoice(item.id)}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 border border-emerald-500/20 transition active:scale-95 shadow-sm cursor-pointer"
+                            title="Ver Factura de Venta"
+                          >
+                            <FileText size={12} className="text-emerald-400" />
+                            <span>Factura</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleOpenEdit(item)}
@@ -1715,14 +1778,28 @@ export default function VentaPage() {
           onClose={() => setEditingSale(null)}
           footer={
             <div className="flex items-center justify-between w-full">
-              <button
-                type="button"
-                disabled={savingEdit || editingSale.status === 'cancelled'}
-                onClick={() => handleCancelSale(editingSale.id)}
-                className="btn-danger btn-sm"
-              >
-                {editingSale.status === 'cancelled' ? 'Ya Cancelada' : 'Anular Venta'}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={savingEdit || editingSale.status === 'cancelled'}
+                  onClick={() => handleCancelSale(editingSale.id)}
+                  className="btn-danger btn-sm"
+                >
+                  {editingSale.status === 'cancelled' ? 'Ya Cancelada' : 'Anular Venta'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = editingSale.id
+                    setEditingSale(null)
+                    handleViewInvoice(id)
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition cursor-pointer"
+                >
+                  <FileText size={13} />
+                  <span>Ver Factura</span>
+                </button>
+              </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -1944,6 +2021,14 @@ export default function VentaPage() {
             </div>
           </div>
         </Modal>
+      )}
+
+      {/* ================= MODAL VISTA PREVIA FACTURA PERSISTENTE ================= */}
+      {previewInvoice && (
+        <InvoiceModal
+          invoice={previewInvoice}
+          onClose={() => setPreviewInvoice(null)}
+        />
       )}
     </div>
   )

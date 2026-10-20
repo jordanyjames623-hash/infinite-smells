@@ -478,3 +478,43 @@ export const NEXT_STATUS: Record<OrderStatus, OrderStatus[]> = {
   delivered: ['cancelled', 'shipped'],
   cancelled: ['pending', 'preparing'],
 }
+
+export interface InvoiceLine {
+  description: string
+  quantity: number
+  unit_price: number
+  amount: number
+  sku?: string | null
+}
+
+export interface InvoiceData {
+  company: {
+    name: string
+    logo_url?: string | null
+    phone?: string | null
+    address?: string | null
+    rnc?: string | null
+  }
+  customer: {
+    name: string
+    phone?: string | null
+  }
+  lines: InvoiceLine[]
+  subtotal: number
+  discount: number
+  total: number
+  payment_method?: string | null
+  notes?: string | null
+  validity_note?: string | null
+}
+
+export interface Invoice {
+  id: string
+  company_id: string
+  movement_id: string
+  type: 'venta' | 'cotizacion'
+  number: string
+  issued_at: string
+  data: InvoiceData
+  created_at?: string
+}

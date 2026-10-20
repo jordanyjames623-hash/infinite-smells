@@ -30,6 +30,9 @@ import { buildQuotationMessage } from '@/lib/whatsapp'
 import { createQuotationOrder, type QuotationItemInput } from '@/actions/sales'
 import { registrarAuditoria } from '@/lib/audit'
 import { deleteOrderAction } from '@/actions/orders'
+import { getOrCreateInvoiceAction } from '@/actions/invoices'
+import { InvoiceModal } from '@/components/admin/InvoiceModal'
+import type { Invoice } from '@/lib/types'
 
 interface ProductCatalogItem {
   id: string
@@ -113,6 +116,7 @@ export default function CotizacionesPage() {
 
   // Cotización seleccionada para confirmar eliminación
   const [quotationToDelete, setQuotationToDelete] = useState<SavedQuotationOrder | null>(null)
+  const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null)
 
   const [copied, setCopied] = useState(false)
 
@@ -339,12 +343,23 @@ export default function CotizacionesPage() {
         notes: notes.trim() || undefined,
       }
 
-      // Guardar cotización reciente para acceso rápido pero SIN abrir el modal automáticamente
+      // Guardar cotización reciente para acceso rápido
       setLastGeneratedQuote(newQuoteData)
       setActiveQuotation(null)
 
       clearQuote()
       quotationOrders.reload()
+
+      // Generar/obtener factura persistente de cotización y abrir vista previa modal automáticamente
+      void getOrCreateInvoiceAction({
+        movementId: res.quotation.id,
+        type: 'cotizacion',
+        companyId,
+      }).then((invRes) => {
+        if (invRes.success && invRes.invoice) {
+          setPreviewInvoice(invRes.invoice)
+        }
+      })
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e)
       toast(msg, 'err')
@@ -390,7 +405,19 @@ export default function CotizacionesPage() {
   }
 
   // Abrir cotización pasada desde el historial
-  function openHistoricalQuote(order: SavedQuotationOrder) {
+  async function openHistoricalQuote(order: SavedQuotationOrder) {
+    try {
+      const res = await getOrCreateInvoiceAction({
+        movementId: order.id,
+        type: 'cotizacion',
+        companyId,
+      })
+      if (res.success && res.invoice) {
+        setPreviewInvoice(res.invoice)
+        return
+      }
+    } catch {}
+
     const d = new Date(order.created_at)
     const dStr = d.toLocaleDateString('es-DO', { day: '2-digit', month: '2-digit', year: 'numeric' })
     const tStr = d.toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' })
@@ -1118,6 +1145,14 @@ export default function CotizacionesPage() {
             ¿Seguro que quieres eliminar este registro? Esta acción no se puede deshacer.
           </p>
         </Modal>
+      )}
+
+      {/* ================= MODAL VISTA PREVIA COTIZACIÓN / FACTURA PERSISTENTE ================= */}
+      {previewInvoice && (
+        <InvoiceModal
+          invoice={previewInvoice}
+          onClose={() => setPreviewInvoice(null)}
+        />
       )}
     </>
   )
