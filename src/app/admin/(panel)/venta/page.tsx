@@ -18,6 +18,8 @@ import {
   TrendingDown,
   TrendingUp,
   FileText,
+  Crown,
+  Tag,
   X,
   Zap,
 } from 'lucide-react'
@@ -29,6 +31,7 @@ import { errMsg, rows, useLoad } from '@/components/admin/hooks'
 import { fmtDate, money, waLink } from '@/lib/format'
 import {
   createFlashSaleOrder,
+  createCustomPosOrder,
   createExpenseRecord,
   fetchVentaModuleHistory,
   updateExpenseRecord,
@@ -50,6 +53,7 @@ interface Item {
   sku: string
   brand: string | null
   price: number
+  wholesale_price?: number | null
   stock: number
   image_url?: string | null
 }
@@ -180,29 +184,73 @@ export default function VentaPage() {
 
   const items = useLoad(async () => {
     if (!storeId) return [] as Item[]
-    let prodsQ = supabase.from('products').select('id,name,sku,brand,price,image_url').eq('active', true).order('name')
+    let prodsQ = supabase
+      .from('products')
+      .select('id,name,sku,brand,price,wholesale_price,image_url')
+      .eq('active', true)
+      .order('name')
     if (companyId) prodsQ = prodsQ.eq('company_id', companyId)
 
-    const [products, inv] = await Promise.all([
-      rows<{ id: string; name: string; sku: string; brand: string | null; price: number; image_url?: string | null }>(prodsQ),
+    const [products, inv, wsRes] = await Promise.all([
+      rows<any>(prodsQ),
       rows<{ product_id: string; quantity: number }>(
         supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId),
       ),
+      supabase.from('settings').select('value').eq('key', 'product_wholesale_prices').maybeSingle(),
     ])
     const m = new Map(inv.map((i) => [i.product_id, i.quantity]))
-    return products.map((p) => ({ ...p, price: Number(p.price), stock: m.get(p.id) ?? 0, image_url: p.image_url || null })) as Item[]
+    let wsMap: Record<string, number> = {}
+    if (wsRes.data?.value) {
+      if (typeof wsRes.data.value === 'object' && !Array.isArray(wsRes.data.value)) {
+        wsMap = wsRes.data.value as Record<string, number>
+      } else if (typeof wsRes.data.value === 'string') {
+        try {
+          wsMap = JSON.parse(wsRes.data.value)
+        } catch {}
+      }
+    }
+
+    return products.map((p) => {
+      const wp =
+        p.wholesale_price && Number(p.wholesale_price) > 0
+          ? Number(p.wholesale_price)
+          : wsMap[p.id] && Number(wsMap[p.id]) > 0
+          ? Number(wsMap[p.id])
+          : null
+      return {
+        ...p,
+        price: Number(p.price),
+        wholesale_price: wp,
+        stock: m.get(p.id) ?? 0,
+        image_url: p.image_url || null,
+      }
+    }) as Item[]
   }, [storeId, companyId])
 
   const customers = useLoad(
     async () => {
-      let custQ = supabase.from('customers').select('id,name,phone,notes,credit_enabled').eq('active', true).order('name')
+      let custQ = supabase
+        .from('customers')
+        .select('id,name,phone,notes,credit_enabled,customer_type,wholesale_code,discount_percent,customer_codes(id,code,discount_percent,active)')
+        .eq('active', true)
+        .order('name')
       if (companyId) custQ = custQ.eq('company_id', companyId)
       try {
-        return await rows<{ id: string; name: string; phone?: string | null; notes?: string | null; credit_enabled?: boolean }>(custQ)
+        return await rows<any>(custQ)
       } catch {
-        let fallbackQ = supabase.from('customers').select('id,name,phone,notes').eq('active', true).order('name')
+        let fallbackQ = supabase
+          .from('customers')
+          .select('id,name,phone,notes,credit_enabled,customer_codes(id,code,discount_percent,active)')
+          .eq('active', true)
+          .order('name')
         if (companyId) fallbackQ = fallbackQ.eq('company_id', companyId)
-        return await rows<{ id: string; name: string; phone?: string | null; notes?: string | null; credit_enabled?: boolean }>(fallbackQ)
+        try {
+          return await rows<any>(fallbackQ)
+        } catch {
+          return await rows<any>(
+            supabase.from('customers').select('id,name,phone,notes,credit_enabled').eq('active', true).order('name')
+          )
+        }
       }
     },
     [companyId],
@@ -211,6 +259,70 @@ export default function VentaPage() {
   const creditEligibleCustomers = useMemo(
     () => (customers.data ?? []).filter((c) => Boolean(c.credit_enabled || c.notes?.includes('[CREDITO:HABILITADO]'))),
     [customers.data],
+  )
+
+  // Detección automática del beneficio del cliente seleccionado (Mayorista vs Descuento %)
+  const selectedCustomerObj = useMemo(() => {
+    if (!customerId) return null
+    return (customers.data ?? []).find((c) => c.id === customerId) || null
+  }, [customerId, customers.data])
+
+  const customerBenefit = useMemo(() => {
+    if (!selectedCustomerObj) return null
+    const c = selectedCustomerObj
+
+    // 1. Cliente Mayorista: tiene estado/código mayorista activo
+    const isWholesale = Boolean(
+      c.customer_type === 'wholesale' ||
+      c.notes?.includes('[TIPO:MAYORISTA]') ||
+      c.notes?.includes('[MAYORISTA]') ||
+      Boolean(c.wholesale_code) ||
+      (c.customer_codes ?? []).some((k: any) => k.active && String(k.code).startsWith('MAY-'))
+    )
+
+    if (isWholesale) {
+      return {
+        type: 'wholesale' as const,
+        label: 'Precio mayorista aplicado (cliente)',
+        discountPercent: 0,
+      }
+    }
+
+    // 2. Cliente con descuento asignado (porcentaje en ficha o código de descuento vinculado)
+    let discountPct = 0
+    if (c.discount_percent !== undefined && c.discount_percent !== null && Number(c.discount_percent) > 0) {
+      discountPct = Number(c.discount_percent)
+    } else {
+      const activeCode = (c.customer_codes ?? []).find((k: any) => k.active && Number(k.discount_percent) > 0)
+      if (activeCode) {
+        discountPct = Number(activeCode.discount_percent)
+      } else {
+        const match = c.notes?.match(/\[DESCUENTO:(\d+(?:\.\d+)?)%\]/)
+        if (match) discountPct = Number(match[1])
+      }
+    }
+
+    if (discountPct > 0) {
+      return {
+        type: 'discount' as const,
+        label: `Descuento de cliente −${discountPct}%`,
+        discountPercent: discountPct,
+      }
+    }
+
+    return null
+  }, [selectedCustomerObj])
+
+  // Obtiene el precio unitario efectivo del producto según beneficio del cliente
+  const getItemPrice = useCallback(
+    (it: Item): number => {
+      if (customerBenefit?.type === 'wholesale') {
+        const wp = Number(it.wholesale_price)
+        if (wp > 0) return wp
+      }
+      return it.price
+    },
+    [customerBenefit],
   )
 
   const byId = useMemo(() => new Map((items.data ?? []).map((i) => [i.id, i])), [items.data])
@@ -279,6 +391,23 @@ export default function VentaPage() {
     })
   }
 
+  const calculatedSubtotal = useMemo(() => {
+    return cartLines.reduce((acc, [id, n]) => {
+      const it = byId.get(id)
+      if (!it) return acc
+      return acc + getItemPrice(it) * n
+    }, 0)
+  }, [cartLines, byId, getItemPrice])
+
+  const calculatedDiscount = useMemo(() => {
+    if (customerBenefit?.type === 'discount' && customerBenefit.discountPercent > 0) {
+      return Math.round((calculatedSubtotal * customerBenefit.discountPercent) / 100)
+    }
+    return Number(priced?.discount_amount ?? 0)
+  }, [customerBenefit, calculatedSubtotal, priced?.discount_amount])
+
+  const calculatedTotal = Math.max(0, calculatedSubtotal - calculatedDiscount)
+
   async function charge() {
     if (!storeId) return toast('Selecciona un punto de venta', 'err')
     if (cartLines.length === 0) return
@@ -288,103 +417,102 @@ export default function VentaPage() {
       if (!isEligible) return toast('El cliente seleccionado no tiene crédito autorizado', 'err')
     }
     setBusy(true)
-    const { data, error } = await supabase.rpc('create_pos_order', {
-      p_store: storeId,
-      p_items: cartLines.map(([id, n]) => ({ product_id: id, quantity: n })),
-      p_code: code || null,
-      p_customer_id: customerId || null,
-      p_payment_method: pay,
-      p_notes: notes.trim() || null,
-    })
-    setBusy(false)
-    if (error) return toast(errMsg(error), 'err')
-    const res = data as Priced & { order_number?: number }
-    if (!res.ok) return setErr('Código de cliente no válido o inactivo.')
-    toast(`Venta #${res.order_number} registrada · ${money(res.total)}`)
 
-    let orderId = (res as any).id || (res as any).order_id
-    if (!orderId && res.order_number) {
-      try {
-        const { data: foundOrder } = await supabase
-          .from('orders')
-          .select('id')
-          .eq('company_id', companyId)
-          .eq('order_number', res.order_number)
-          .maybeSingle()
-        if (foundOrder?.id) orderId = foundOrder.id
-      } catch {}
+    const finalItems = cartLines.map(([id, n]) => {
+      const it = byId.get(id)!
+      return {
+        productId: id,
+        name: it.name,
+        sku: it.sku || null,
+        quantity: n,
+        unitPrice: getItemPrice(it),
+      }
+    })
+
+    const appliedDiscount =
+      customerBenefit?.type === 'discount' && customerBenefit.discountPercent > 0
+        ? Math.round((calculatedSubtotal * customerBenefit.discountPercent) / 100)
+        : Number(priced?.discount_amount ?? 0)
+
+    let benefitTag = ''
+    if (customerBenefit?.type === 'wholesale') {
+      benefitTag = '[BENEFICIO:PRECIO_MAYORISTA]'
+    } else if (customerBenefit?.type === 'discount') {
+      benefitTag = `[BENEFICIO:DESCUENTO_${customerBenefit.discountPercent}%]`
     }
 
-    if (orderId) {
-      const selectedCustomer = (customers.data ?? []).find((c) => c.id === customerId)
-      const instantInvoice = buildInstantInvoice({
-        movementId: orderId,
-        type: 'venta',
-        orderNumber: res.order_number,
-        company,
-        activeTemplate,
-        customerName: selectedCustomer?.name || 'Consumidor Final',
-        customerPhone: selectedCustomer?.phone || null,
-        lines: cartLines.map(([id, n]) => {
-          const it = byId.get(id)
-          return {
-            description: it?.name || 'Producto',
-            quantity: n,
-            unit_price: it?.price || 0,
-            amount: n * (it?.price || 0),
-            sku: it?.sku || null,
-          }
-        }),
-        subtotal: Number(priced?.subtotal ?? res.total ?? 0),
-        discount: Number(priced?.discount_amount ?? 0),
-        total: Number(res.total ?? 0),
-        paymentMethod: pay,
-        notes: notes.trim() || null,
-      })
-      setPreviewInvoice(instantInvoice)
+    const fullNotes = [notes.trim(), benefitTag].filter(Boolean).join(' · ')
 
+    const res = await createCustomPosOrder({
+      storeId,
+      companyId,
+      items: finalItems,
+      customerId: customerId || null,
+      customerName: selectedCustomerObj?.name || 'Cliente Mostrador',
+      customerPhone: selectedCustomerObj?.phone || null,
+      paymentMethod: pay,
+      discountAmount: appliedDiscount,
+      notes: fullNotes || null,
+      isCredit: pay === 'credito',
+    })
+
+    setBusy(false)
+    if (!res.success || !res.order) return toast(res.error || 'Error al procesar la venta', 'err')
+    toast(`Venta #${res.order.order_number} registrada · ${money(res.order.total)}`)
+
+    const instantInvoice = buildInstantInvoice({
+      movementId: res.order.id,
+      type: 'venta',
+      orderNumber: res.order.order_number,
+      company,
+      activeTemplate,
+      customerName: selectedCustomerObj?.name || 'Consumidor Final',
+      customerPhone: selectedCustomerObj?.phone || null,
+      lines: finalItems.map((it) => ({
+        description: it.name,
+        quantity: it.quantity,
+        unit_price: it.unitPrice,
+        amount: it.quantity * it.unitPrice,
+        sku: it.sku || null,
+      })),
+      subtotal: calculatedSubtotal,
+      discount: appliedDiscount,
+      total: Number(res.order.total),
+      paymentMethod: pay,
+      notes: fullNotes || null,
+    })
+    setPreviewInvoice(instantInvoice)
+
+    void getOrCreateInvoiceAction({
+      movementId: res.order.id,
+      type: 'venta',
+      companyId,
+      fallbackData: instantInvoice.data,
+    }).then((invRes) => {
+      if (invRes.success && invRes.invoice) {
+        setPreviewInvoice(invRes.invoice)
+      }
+    }).catch((err) => {
+      console.warn('Reintentando guardar factura en segundo plano...', err)
       void getOrCreateInvoiceAction({
-        movementId: orderId,
+        movementId: res.order.id,
         type: 'venta',
         companyId,
         fallbackData: instantInvoice.data,
-      }).then((invRes) => {
-        if (invRes.success && invRes.invoice) {
-          setPreviewInvoice(invRes.invoice)
+      }).then((retryRes) => {
+        if (retryRes.success && retryRes.invoice) {
+          setPreviewInvoice(retryRes.invoice)
+        } else {
+          toast('Aviso: no se pudo sincronizar la factura en la nube', 'err')
         }
-      }).catch((err) => {
-        console.warn('Reintentando guardar factura en segundo plano...', err)
-        void getOrCreateInvoiceAction({
-          movementId: orderId,
-          type: 'venta',
-          companyId,
-          fallbackData: instantInvoice.data,
-        }).then((retryRes) => {
-          if (retryRes.success && retryRes.invoice) {
-            setPreviewInvoice(retryRes.invoice)
-          } else {
-            toast('Aviso: no se pudo sincronizar la factura en la nube', 'err')
-          }
-        })
       })
-    }
+    })
 
-    if (pay === 'efectivo' && Number(res.total) > 0 && storeId) {
-      recordCashSaleMovementAction({
-        storeId,
-        companyId,
-        amount: Number(res.total),
-        orderNumber: res.order_number,
-        customerName: (customers.data ?? []).find((c) => c.id === customerId)?.name || 'Cliente Mostrador',
-        notes: notes.trim() || null,
-      }).catch((e) => console.warn('Aviso registrando efectivo en caja:', e))
-    }
-
-    if (pay === 'credito' && (res.order_number || (res as any).id)) {
+    if (pay === 'credito' && (res.order.order_number || res.order.id)) {
       registerCreditSaleOrderAction({
-        orderNumber: res.order_number,
-        orderId: (res as any).id,
-        total: Number(res.total),
+        orderNumber: res.order.order_number,
+        orderId: res.order.id,
+        total: Number(res.order.total),
         storeId,
         companyId,
       }).catch((e) => console.warn('Aviso registrando crédito en servidor:', e))
@@ -777,6 +905,7 @@ export default function VentaPage() {
             sku: i.sku,
             brand: i.brand,
             price: i.price,
+            wholesale_price: i.wholesale_price,
             stock: i.stock,
             image_url: i.image_url || null,
           }))}
@@ -785,6 +914,11 @@ export default function VentaPage() {
             name: c.name,
             phone: c.phone,
             credit_enabled: Boolean(c.credit_enabled || c.notes?.includes('[CREDITO:HABILITADO]')),
+            customer_type: c.customer_type,
+            wholesale_code: c.wholesale_code,
+            discount_percent: c.discount_percent,
+            customer_codes: c.customer_codes,
+            notes: c.notes,
           }))}
           storeId={storeId}
           companyId={companyId}
@@ -937,9 +1071,16 @@ export default function VentaPage() {
                     </div>
                     <p className="text-xs text-sand-200/70 mt-0.5 font-medium">{i.brand ?? i.sku}</p>
                     <div className="mt-3 flex items-center justify-between">
-                      <span className="font-display text-xl font-bold tracking-tight text-emerald-400 tabular-nums">
-                        {money(i.price)}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-display text-xl font-bold tracking-tight text-emerald-400 tabular-nums">
+                          {money(getItemPrice(i))}
+                        </span>
+                        {customerBenefit?.type === 'wholesale' && i.wholesale_price && Number(i.wholesale_price) > 0 && (
+                          <span className="rounded bg-purple-500/20 border border-purple-500/35 px-1.5 py-0.2 text-[9px] font-bold text-purple-300">
+                            Mayor
+                          </span>
+                        )}
+                      </div>
                       <Badge tone={i.stock === 0 ? 'red' : i.stock <= 3 ? 'amber' : 'green'}>{i.stock}</Badge>
                     </div>
                   </button>
@@ -1106,9 +1247,24 @@ export default function VentaPage() {
                 <ul className="space-y-2">
                   {cartLines.map(([id, n]) => {
                     const it = byId.get(id) as Item
+                    const effectivePrice = getItemPrice(it)
+                    const isWholesaleLower =
+                      customerBenefit?.type === 'wholesale' &&
+                      it.wholesale_price &&
+                      Number(it.wholesale_price) > 0 &&
+                      Number(it.wholesale_price) < it.price
+
                     return (
                       <li key={id} className="flex items-center gap-2 text-sm">
-                        <span className="min-w-0 flex-1 truncate">{it.name}</span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-medium">{it.name}</p>
+                          <p className="text-[11px] text-sand-200/50">
+                            {money(effectivePrice)} c/u
+                            {isWholesaleLower && (
+                              <span className="ml-1 text-purple-400 font-bold">(Precio Mayor)</span>
+                            )}
+                          </p>
+                        </div>
                         <div className="inline-flex items-center rounded-full bg-black/5 p-0.5">
                           <button
                             type="button"
@@ -1128,7 +1284,14 @@ export default function VentaPage() {
                             <Plus size={13} />
                           </button>
                         </div>
-                        <span className="w-20 text-right tabular-nums">{money(it.price * n)}</span>
+                        <div className="w-24 text-right">
+                          <span className="tabular-nums font-semibold block">{money(effectivePrice * n)}</span>
+                          {isWholesaleLower && (
+                            <span className="text-[10px] text-purple-400/80 line-through block">
+                              {money(it.price * n)}
+                            </span>
+                          )}
+                        </div>
                       </li>
                     )
                   })}
@@ -1169,6 +1332,23 @@ export default function VentaPage() {
                   </p>
                 )}
               </Field>
+
+              {/* BANNER VISUAL DE BENEFICIO APLICADO AL SELECCIONAR CLIENTE */}
+              {customerBenefit?.type === 'wholesale' && (
+                <div className="flex items-center gap-2 p-2.5 rounded-xl bg-purple-500/15 border border-purple-500/35 text-xs text-purple-300 font-bold animate-fade-in">
+                  <Crown size={15} className="text-purple-400 shrink-0" />
+                  <span>Precio mayorista aplicado (cliente: {selectedCustomerObj?.name})</span>
+                </div>
+              )}
+              {customerBenefit?.type === 'discount' && (
+                <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs text-emerald-300 font-bold animate-fade-in">
+                  <Tag size={15} className="text-emerald-400 shrink-0" />
+                  <span>
+                    Descuento de cliente −{customerBenefit.discountPercent}% ({selectedCustomerObj?.name})
+                  </span>
+                </div>
+              )}
+
               <Field label="Forma de pago">
                 <select
                   className="field"
@@ -1191,23 +1371,28 @@ export default function VentaPage() {
                 <input className="field" value={notes} onChange={(e) => setNotes(e.target.value)} />
               </Field>
 
-              {priced && (
+              {cartLines.length > 0 && (
                 <dl className="space-y-1.5 border-t border-black/10 pt-3 text-sm">
                   <div className="flex justify-between">
                     <dt className="text-black/50">Subtotal</dt>
-                    <dd className="tabular-nums">{money(priced.subtotal)}</dd>
+                    <dd className="tabular-nums">{money(calculatedSubtotal)}</dd>
                   </div>
-                  {priced.discount_amount > 0 && (
+                  {calculatedDiscount > 0 && (
                     <div className="flex justify-between text-army-700">
                       <dt>
-                        Descuento{priced.discount_percent > 0 ? ` (${priced.discount_percent}%)` : ''}
+                        Descuento
+                        {customerBenefit?.type === 'discount'
+                          ? ` (${customerBenefit.discountPercent}%)`
+                          : priced?.discount_percent
+                          ? ` (${priced.discount_percent}%)`
+                          : ''}
                       </dt>
-                      <dd className="tabular-nums">−{money(priced.discount_amount)}</dd>
+                      <dd className="tabular-nums">−{money(calculatedDiscount)}</dd>
                     </div>
                   )}
                   <div className="flex items-baseline justify-between pt-1">
                     <dt className="font-medium">Total</dt>
-                    <dd className="font-display text-3xl font-semibold tabular-nums">{money(priced.total)}</dd>
+                    <dd className="font-display text-3xl font-semibold tabular-nums">{money(calculatedTotal)}</dd>
                   </div>
                 </dl>
               )}

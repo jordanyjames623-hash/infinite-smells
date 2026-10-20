@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState, useRef } from 'react'
+import { useMemo, useState, useRef, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import {
   Calendar,
@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Clock,
   Copy,
+  Crown,
   FileText,
   MessageCircle,
   Minus,
@@ -15,6 +16,7 @@ import {
   Printer,
   Search,
   Share2,
+  Tag,
   Trash2,
   User,
   X,
@@ -41,6 +43,7 @@ interface ProductCatalogItem {
   sku: string
   brand: string | null
   price: number
+  wholesale_price?: number | null
 }
 
 interface SavedQuotationOrder {
@@ -123,7 +126,7 @@ export default function CotizacionesPage() {
 
   // Cargar catálogo de productos y clientes
   const products = useLoad(async () => {
-    let q = supabase.from('products').select('id,name,sku,brand,price').eq('active', true).order('name')
+    let q = supabase.from('products').select('id,name,sku,brand,price,wholesale_price').eq('active', true).order('name')
     if (companyId) {
       if (companyId === 'c0000000-0000-0000-0000-000000000001') {
         q = q.or(`company_id.eq.${companyId},company_id.is.null`)
@@ -131,11 +134,29 @@ export default function CotizacionesPage() {
         q = q.eq('company_id', companyId)
       }
     }
-    return rows<ProductCatalogItem>(q)
+    const prods = await rows<ProductCatalogItem>(q)
+
+    // Combinar con precios mayoristas guardados en settings si existen
+    try {
+      const { data: setRow } = await supabase.from('settings').select('value').eq('key', 'product_wholesale_prices').maybeSingle()
+      if (setRow?.value && typeof setRow.value === 'object') {
+        const map = setRow.value as Record<string, number>
+        return prods.map((p) => ({
+          ...p,
+          wholesale_price: map[p.id] !== undefined ? map[p.id] : p.wholesale_price,
+        }))
+      }
+    } catch {}
+
+    return prods
   }, [companyId])
 
   const customers = useLoad(() => {
-    let q = supabase.from('customers').select('id,name,phone').eq('active', true).order('name')
+    let q = supabase
+      .from('customers')
+      .select('id,name,phone,notes,customer_type,wholesale_code,discount_percent,customer_codes')
+      .eq('active', true)
+      .order('name')
     if (companyId) {
       if (companyId === 'c0000000-0000-0000-0000-000000000001') {
         q = q.or(`company_id.eq.${companyId},company_id.is.null`)
@@ -143,8 +164,67 @@ export default function CotizacionesPage() {
         q = q.eq('company_id', companyId)
       }
     }
-    return rows<{ id: string; name: string; phone: string | null }>(q)
+    return rows<any>(q)
   }, [companyId])
+
+  // Detección automática del beneficio del cliente seleccionado (Mayorista vs Descuento %)
+  const selectedCustomerObj = useMemo(() => {
+    if (!customerId) return null
+    return (customers.data ?? []).find((c) => c.id === customerId) || null
+  }, [customerId, customers.data])
+
+  const customerBenefit = useMemo(() => {
+    if (!selectedCustomerObj) return null
+    const c = selectedCustomerObj
+
+    // 1. Cliente Mayorista: tiene estado/código mayorista activo
+    const isWholesale = Boolean(
+      c.customer_type === 'wholesale' ||
+      c.notes?.includes('[TIPO:MAYORISTA]') ||
+      c.notes?.includes('[MAYORISTA]') ||
+      Boolean(c.wholesale_code) ||
+      (c.customer_codes ?? []).some((k: any) => k.active && String(k.code).startsWith('MAY-'))
+    )
+
+    if (isWholesale) {
+      return {
+        type: 'wholesale' as const,
+        label: 'Precio mayorista aplicado (cliente)',
+        discountPercent: 0,
+      }
+    }
+
+    // 2. Cliente con descuento asignado: discount_percent o tag en notas [DESCUENTO:X%]
+    let discountPct = Number(c.discount_percent ?? 0)
+    if (!discountPct && c.notes) {
+      const m = c.notes.match(/\[DESCUENTO:(\d+(?:\.\d+)?)%?\]/i)
+      if (m && m[1]) {
+        discountPct = parseFloat(m[1])
+      }
+    }
+
+    if (discountPct > 0) {
+      return {
+        type: 'discount' as const,
+        label: `Descuento de cliente −${discountPct}%`,
+        discountPercent: discountPct,
+      }
+    }
+
+    return null
+  }, [selectedCustomerObj])
+
+  // Obtiene el precio unitario efectivo del producto según beneficio del cliente
+  const getItemPrice = useCallback(
+    (p: ProductCatalogItem): number => {
+      if (customerBenefit?.type === 'wholesale') {
+        const wp = Number(p.wholesale_price)
+        if (wp > 0) return wp
+      }
+      return Number(p.price) || 0
+    },
+    [customerBenefit],
+  )
 
   // Cargar historial de cotizaciones guardadas en orders
   const quotationOrders = useLoad(async () => {
@@ -171,8 +251,43 @@ export default function CotizacionesPage() {
     return !term || p.name.toLowerCase().includes(term) || p.sku.toLowerCase().includes(term) || (p.brand ?? '').toLowerCase().includes(term)
   })
 
+  // Recalcular precios de los productos en carrito al cambiar o quitar el cliente
+  useEffect(() => {
+    setCart((prevCart) => {
+      const entries = Object.entries(prevCart)
+      if (entries.length === 0) return prevCart
+      let changed = false
+      const updated: typeof prevCart = {}
+
+      for (const [key, line] of entries) {
+        if (!line.item.productId) {
+          updated[key] = line
+          continue
+        }
+        const prod = (products.data ?? []).find((p) => p.id === line.item.productId)
+        if (!prod) {
+          updated[key] = line
+          continue
+        }
+        const targetPrice = getItemPrice(prod)
+        if (line.item.price !== targetPrice) {
+          changed = true
+          updated[key] = {
+            ...line,
+            item: { ...line.item, price: targetPrice },
+          }
+        } else {
+          updated[key] = line
+        }
+      }
+
+      return changed ? updated : prevCart
+    })
+  }, [customerBenefit, products.data, getItemPrice])
+
   // Funciones del carrito de cotización
   function addItem(p: ProductCatalogItem) {
+    const unitPrice = getItemPrice(p)
     setCart((prev) => {
       const existing = prev[p.id]
       const qty = (existing?.qty ?? 0) + 1
@@ -183,7 +298,7 @@ export default function CotizacionesPage() {
             productId: p.id,
             name: p.name,
             sku: p.sku || undefined,
-            price: Number(p.price) || 0,
+            price: unitPrice,
             quantity: qty,
           },
           qty,
@@ -273,6 +388,16 @@ export default function CotizacionesPage() {
     return cartList.reduce((acc, c) => acc + c.item.price * c.qty, 0)
   }, [cartList])
 
+  // Auto-aplicar porcentaje de descuento si el cliente no es mayorista y tiene descuento asignado
+  useEffect(() => {
+    if (customerBenefit?.type === 'discount' && customerBenefit.discountPercent > 0) {
+      const autoDisc = Math.round((subtotal * customerBenefit.discountPercent) / 100)
+      setDiscount(String(autoDisc))
+    } else if (!customerBenefit || customerBenefit.type === 'wholesale') {
+      setDiscount('0')
+    }
+  }, [customerBenefit, subtotal])
+
   const discountNum = Math.max(0, Number(discount) || 0)
   const total = Math.max(0, subtotal - discountNum)
 
@@ -294,6 +419,14 @@ export default function CotizacionesPage() {
         quantity: c.qty,
       }))
 
+      let benefitTag = ''
+      if (customerBenefit?.type === 'wholesale') {
+        benefitTag = '[BENEFICIO:PRECIO_MAYORISTA]'
+      } else if (customerBenefit?.type === 'discount') {
+        benefitTag = `[BENEFICIO:DESCUENTO_${customerBenefit.discountPercent}%]`
+      }
+      const fullNotes = [notes.trim(), benefitTag].filter(Boolean).join(' · ')
+
       const res = await createQuotationOrder({
         storeId,
         companyId,
@@ -302,7 +435,7 @@ export default function CotizacionesPage() {
         customerPhone: finalClientPhone || null,
         items: itemsPayload,
         discountAmount: discountNum,
-        notes: notes.trim() || null,
+        notes: fullNotes || null,
       })
 
       if (!res.success || !res.quotation) {
@@ -341,7 +474,7 @@ export default function CotizacionesPage() {
         subtotal,
         discount: discountNum,
         total,
-        notes: notes.trim() || undefined,
+        notes: fullNotes || undefined,
       }
 
       // Guardar cotización reciente para acceso rápido
@@ -371,7 +504,7 @@ export default function CotizacionesPage() {
         discount: discountNum,
         total,
         paymentMethod: null,
-        notes: notes.trim() || null,
+        notes: fullNotes || null,
       })
       setPreviewInvoice(instantInvoice)
 
@@ -645,9 +778,16 @@ export default function CotizacionesPage() {
                       </div>
                       <p className="text-xs text-sand-200/60 mt-0.5 font-medium">{p.brand ?? p.sku}</p>
                       <div className="mt-3 flex items-center justify-between">
-                        <span className="font-display text-xl font-bold tracking-tight text-emerald-400 tabular-nums">
-                          {money(p.price)}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-display text-xl font-bold tracking-tight text-emerald-400 tabular-nums">
+                            {money(getItemPrice(p))}
+                          </span>
+                          {customerBenefit?.type === 'wholesale' && p.wholesale_price && Number(p.wholesale_price) > 0 && (
+                            <span className="rounded bg-purple-500/20 border border-purple-500/35 px-1.5 py-0.2 text-[9px] font-bold text-purple-300">
+                              Mayor
+                            </span>
+                          )}
+                        </div>
                         <span className="text-[11px] font-semibold text-amber-300/80 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">
                           + Agregar
                         </span>
@@ -698,7 +838,12 @@ export default function CotizacionesPage() {
                     <li key={lineId} className="flex items-center justify-between gap-2 text-xs border-b border-white/5 pb-2">
                       <div className="min-w-0 flex-1">
                         <p className="truncate font-semibold text-sand-50">{item.name}</p>
-                        <p className="text-sand-200/50">{money(item.price)} c/u</p>
+                        <p className="text-sand-200/50">
+                          {money(item.price)} c/u
+                          {customerBenefit?.type === 'wholesale' && (
+                            <span className="ml-1 text-purple-400 font-bold">(Precio Mayor)</span>
+                          )}
+                        </p>
                       </div>
                       <div className="inline-flex items-center rounded-full bg-white/[0.06] border border-white/10 p-0.5">
                         <button

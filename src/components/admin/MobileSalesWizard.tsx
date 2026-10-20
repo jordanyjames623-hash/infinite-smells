@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronRight,
   CreditCard,
+  Crown,
   Info,
   Landmark,
   Layers,
@@ -16,6 +17,7 @@ import {
   Minus,
   Search,
   ShoppingBasket,
+  Tag,
   Trash2,
   TrendingDown,
   User,
@@ -32,6 +34,7 @@ export interface WizardProduct {
   sku: string
   brand: string | null
   price: number
+  wholesale_price?: number | null
   stock: number
   image_url?: string | null
 }
@@ -41,6 +44,11 @@ export interface WizardCustomer {
   name: string
   phone?: string | null
   credit_enabled?: boolean
+  customer_type?: 'final' | 'wholesale'
+  wholesale_code?: string | null
+  discount_percent?: number | null
+  customer_codes?: any[]
+  notes?: string | null
 }
 
 interface Props {
@@ -116,13 +124,64 @@ export function MobileSalesWizard({
     })
   }
 
+  // Detección automática del beneficio del cliente seleccionado (Mayorista vs Descuento %)
+  const selectedCustomerObj = useMemo(() => {
+    if (!selectedCustomerId) return null
+    return customers.find((c) => c.id === selectedCustomerId) || null
+  }, [selectedCustomerId, customers])
+
+  const customerBenefit = useMemo(() => {
+    if (!selectedCustomerObj) return null
+    const c = selectedCustomerObj
+
+    // 1. Cliente Mayorista: tiene estado/código mayorista activo
+    const isWholesale = Boolean(
+      c.customer_type === 'wholesale' ||
+      c.notes?.includes('[TIPO:MAYORISTA]') ||
+      c.notes?.includes('[MAYORISTA]') ||
+      Boolean(c.wholesale_code) ||
+      (c.customer_codes ?? []).some((k: any) => k.active && String(k.code).startsWith('MAY-'))
+    )
+
+    if (isWholesale) {
+      return {
+        type: 'wholesale' as const,
+        label: 'Precio mayorista aplicado (cliente)',
+        discountPercent: 0,
+      }
+    }
+
+    // 2. Cliente con descuento asignado: discount_percent o tag en notas [DESCUENTO:X%]
+    let discountPct = Number(c.discount_percent ?? 0)
+    if (!discountPct && c.notes) {
+      const m = c.notes.match(/\[DESCUENTO:(\d+(?:\.\d+)?)%?\]/i)
+      if (m && m[1]) {
+        discountPct = parseFloat(m[1])
+      }
+    }
+
+    if (discountPct > 0) {
+      return {
+        type: 'discount' as const,
+        label: `Descuento de cliente −${discountPct}%`,
+        discountPercent: discountPct,
+      }
+    }
+
+    return null
+  }, [selectedCustomerObj])
+
   // Lista de productos seleccionados
   const selectedItems = useMemo(() => {
     return Object.entries(cartMap)
       .map(([id, qty]) => {
         const prod = products.find((p) => p.id === id)
         if (!prod || qty <= 0) return null
-        const unitPrice = customPrices[id] !== undefined ? customPrices[id] : prod.price
+        const defaultPrice =
+          customerBenefit?.type === 'wholesale' && prod.wholesale_price && Number(prod.wholesale_price) > 0
+            ? Number(prod.wholesale_price)
+            : prod.price
+        const unitPrice = customPrices[id] !== undefined ? customPrices[id] : defaultPrice
         return {
           product: prod,
           qty,
@@ -136,7 +195,7 @@ export function MobileSalesWizard({
       unitPrice: number
       total: number
     }[]
-  }, [cartMap, customPrices, products])
+  }, [cartMap, customPrices, products, customerBenefit])
 
   const totalItemsCount = useMemo(() => {
     return selectedItems.reduce((acc, it) => acc + it.qty, 0)
@@ -145,6 +204,16 @@ export function MobileSalesWizard({
   const subtotalAmount = useMemo(() => {
     return selectedItems.reduce((acc, it) => acc + it.total, 0)
   }, [selectedItems])
+
+  // Auto-aplicar descuento cuando cambia el beneficio de descuento del cliente o el subtotal
+  useEffect(() => {
+    if (customerBenefit?.type === 'discount' && customerBenefit.discountPercent > 0) {
+      const autoDisc = Math.round((subtotalAmount * customerBenefit.discountPercent) / 100)
+      setDiscountVal(String(autoDisc))
+    } else if (!customerBenefit || customerBenefit.type === 'wholesale') {
+      setDiscountVal('')
+    }
+  }, [customerBenefit, subtotalAmount])
 
   const discountAmount = useMemo(() => {
     const d = Number(discountVal) || 0
@@ -209,6 +278,14 @@ export function MobileSalesWizard({
     try {
       const customer = customers.find((c) => c.id === selectedCustomerId)
 
+      let benefitTag = ''
+      if (customerBenefit?.type === 'wholesale') {
+        benefitTag = '[BENEFICIO:PRECIO_MAYORISTA]'
+      } else if (customerBenefit?.type === 'discount') {
+        benefitTag = `[BENEFICIO:DESCUENTO_${customerBenefit.discountPercent}%]`
+      }
+      const fullNotes = [saleNotes.trim(), benefitTag].filter(Boolean).join(' · ')
+
       const payload = {
         storeId,
         companyId,
@@ -224,7 +301,7 @@ export function MobileSalesWizard({
         customerPhone: customer?.phone || null,
         paymentMethod: isCredit ? 'credito' : payMethod,
         discountAmount,
-        notes: saleNotes.trim() || null,
+        notes: fullNotes || null,
         isCredit,
         creditDays,
         advanceAmount: advanceNum,
@@ -829,6 +906,18 @@ export function MobileSalesWizard({
                     ))}
                   </select>
                 </div>
+                {customerBenefit?.type === 'wholesale' && (
+                  <div className="flex items-center gap-2 p-2.5 rounded-xl bg-purple-500/15 border border-purple-500/35 text-xs text-purple-300 font-bold animate-fade-in">
+                    <Crown size={15} className="text-purple-400 shrink-0" />
+                    <span>Precio mayorista aplicado (cliente)</span>
+                  </div>
+                )}
+                {customerBenefit?.type === 'discount' && (
+                  <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs text-emerald-300 font-bold animate-fade-in">
+                    <Tag size={15} className="text-emerald-400 shrink-0" />
+                    <span>{customerBenefit.label}</span>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -881,6 +970,18 @@ export function MobileSalesWizard({
                     ⚠️ Debes asignar un cliente con crédito habilitado para crear la deuda.
                   </p>
                 ) : null}
+                {customerBenefit?.type === 'wholesale' && (
+                  <div className="flex items-center gap-2 p-2.5 rounded-xl bg-purple-500/15 border border-purple-500/35 text-xs text-purple-300 font-bold animate-fade-in">
+                    <Crown size={15} className="text-purple-400 shrink-0" />
+                    <span>Precio mayorista aplicado (cliente)</span>
+                  </div>
+                )}
+                {customerBenefit?.type === 'discount' && (
+                  <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs text-emerald-300 font-bold animate-fade-in">
+                    <Tag size={15} className="text-emerald-400 shrink-0" />
+                    <span>{customerBenefit.label}</span>
+                  </div>
+                )}
               </div>
 
               {/* 2. Plazos de Crédito */}

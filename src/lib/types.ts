@@ -229,6 +229,7 @@ export interface Customer {
   notes: string | null
   customer_type?: 'final' | 'wholesale'
   wholesale_code?: string | null
+  discount_percent?: number | null
   credit_enabled?: boolean
   credit_limit?: number | null
   nextex_id?: string | null

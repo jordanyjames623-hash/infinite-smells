@@ -28,6 +28,7 @@ interface Editing {
   active: boolean
   customer_type: 'final' | 'wholesale'
   wholesale_code: string
+  discount_percent: string
   credit_enabled: boolean
   credit_limit: string
   codes: CodeRow[]
@@ -107,6 +108,7 @@ export default function ClientesPage() {
         active: true,
         customer_type: 'final',
         wholesale_code: '',
+        discount_percent: '0',
         credit_enabled: false,
         credit_limit: '',
         codes: [],
@@ -120,6 +122,12 @@ export default function ClientesPage() {
     const wholesaleCode = (c.customer_codes ?? []).find((k) => k.code.startsWith('MAY-'))?.code || ''
     const isCredit = Boolean(c.credit_enabled || c.notes?.includes('[CREDITO:HABILITADO]'))
     const creditLimit = c.credit_limit ? String(c.credit_limit) : ''
+    const discountVal =
+      c.discount_percent !== undefined && c.discount_percent !== null
+        ? String(c.discount_percent)
+        : (c.customer_codes?.find((k) => k.active && Number(k.discount_percent) > 0)?.discount_percent !== undefined
+            ? String(c.customer_codes.find((k) => k.active && Number(k.discount_percent) > 0)?.discount_percent)
+            : (c.notes?.match(/\[DESCUENTO:(\d+(?:\.\d+)?)%\]/)?.[1] || '0'))
 
     setEdit({
       id: c.id,
@@ -129,10 +137,12 @@ export default function ClientesPage() {
         .replace(/\[TIPO:MAYORISTA\]/g, '')
         .replace(/\[MAYORISTA\]/g, '')
         .replace(/\[CREDITO:HABILITADO\]/g, '')
+        .replace(/\[DESCUENTO:\d+(?:\.\d+)?%\]/g, '')
         .trim(),
       active: c.active,
       customer_type: isWholesale ? 'wholesale' : 'final',
       wholesale_code: wholesaleCode,
+      discount_percent: discountVal,
       credit_enabled: isCredit,
       credit_limit: creditLimit,
       codes: (c.customer_codes ?? [])
@@ -195,17 +205,22 @@ export default function ClientesPage() {
     }
     setBusy(true)
     try {
+      const discountNum = Math.max(0, Math.min(100, Number(edit.discount_percent) || 0))
       let cleanNotes = edit.notes
         .trim()
         .replace(/\[TIPO:MAYORISTA\]/g, '')
         .replace(/\[MAYORISTA\]/g, '')
         .replace(/\[CREDITO:HABILITADO\]/g, '')
+        .replace(/\[DESCUENTO:\d+(?:\.\d+)?%\]/g, '')
         .trim()
       if (edit.customer_type === 'wholesale') {
         cleanNotes = cleanNotes ? `${cleanNotes} [TIPO:MAYORISTA]` : '[TIPO:MAYORISTA]'
       }
       if (edit.credit_enabled) {
         cleanNotes = cleanNotes ? `${cleanNotes} [CREDITO:HABILITADO]` : '[CREDITO:HABILITADO]'
+      }
+      if (discountNum > 0 && edit.customer_type !== 'wholesale') {
+        cleanNotes = cleanNotes ? `${cleanNotes} [DESCUENTO:${discountNum}%]` : `[DESCUENTO:${discountNum}%]`
       }
 
       const payload: any = {
@@ -214,6 +229,8 @@ export default function ClientesPage() {
         phone: edit.phone.trim() || null,
         notes: cleanNotes || null,
         active: edit.active,
+        customer_type: edit.customer_type,
+        discount_percent: discountNum,
         credit_enabled: edit.credit_enabled,
         credit_limit: edit.credit_limit.trim() ? Number(edit.credit_limit) : null,
       }
@@ -223,9 +240,17 @@ export default function ClientesPage() {
         else id = (await one<{ id: string }>(supabase.from('customers').insert(payload).select('id').single())).id
       } catch (err: any) {
         const msg = errMsg(err)
-        if (msg.includes('credit_enabled') || msg.includes('credit_limit') || msg.includes('column')) {
+        if (
+          msg.includes('credit_enabled') ||
+          msg.includes('credit_limit') ||
+          msg.includes('discount_percent') ||
+          msg.includes('customer_type') ||
+          msg.includes('column')
+        ) {
           delete payload.credit_enabled
           delete payload.credit_limit
+          delete payload.discount_percent
+          delete payload.customer_type
           if (id) await run(supabase.from('customers').update(payload).eq('id', id))
           else id = (await one<{ id: string }>(supabase.from('customers').insert(payload).select('id').single())).id
         } else {
@@ -658,6 +683,31 @@ export default function ClientesPage() {
                 placeholder="Preferencias aromáticas, cumpleaños..."
               />
             </Field>
+
+            {/* DESCUENTO ASIGNADO AUTOMÁTICO (SOLO CLIENTES DETALLE / NO MAYORISTAS) */}
+            {edit.customer_type !== 'wholesale' && (
+              <Field label="Descuento automático asignado (%)" className="sm:col-span-2">
+                <div className="relative">
+                  <input
+                    className="field !py-2 text-xs font-mono font-bold text-emerald-400"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                    disabled={ro}
+                    value={edit.discount_percent}
+                    onChange={(e) => setEdit({ ...edit, discount_percent: e.target.value })}
+                    placeholder="0"
+                  />
+                  <span className="absolute right-3.5 top-2 text-xs font-bold text-sand-200/50 pointer-events-none">
+                    %
+                  </span>
+                </div>
+                <p className="text-[10px] text-sand-200/50 mt-1">
+                  Se aplicará automáticamente sobre el total de la venta o cotización al seleccionar a este cliente.
+                </p>
+              </Field>
+            )}
 
             {/* OPCIONES DE CRÉDITO Y FIADO */}
             <div className="sm:col-span-2 rounded-2xl border border-white/10 bg-white/[0.02] p-4 space-y-3">
