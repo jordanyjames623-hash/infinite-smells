@@ -185,24 +185,21 @@ export default function VentaPage() {
 
   const items = useLoad(async () => {
     if (!storeId) return [] as Item[]
-    let prodsQ = supabase
-      .from('products')
-      .select('id,name,sku,brand,price,wholesale_price,wholesale_price_2,image_url')
-      .eq('active', true)
-      .order('name')
-    if (companyId) prodsQ = prodsQ.eq('company_id', companyId)
+    let prodsQ = supabase.from('products').select('*').order('name')
+    if (companyId) {
+      if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+        prodsQ = prodsQ.or(`company_id.eq.${companyId},company_id.is.null`)
+      } else {
+        prodsQ = prodsQ.eq('company_id', companyId)
+      }
+    }
 
-    let prodsRes: any
+    let prodsRes: any[] = []
     try {
       prodsRes = await rows<any>(prodsQ)
-    } catch {
-      let fallbackProdsQ = supabase
-        .from('products')
-        .select('id,name,sku,brand,price,wholesale_price,image_url')
-        .eq('active', true)
-        .order('name')
-      if (companyId) fallbackProdsQ = fallbackProdsQ.eq('company_id', companyId)
-      prodsRes = await rows<any>(fallbackProdsQ)
+    } catch (err: any) {
+      console.error('[POS items] Error cargando productos:', err?.message || err)
+      prodsRes = []
     }
 
     const [inv, wsRes, wsRes2] = await Promise.all([
@@ -234,53 +231,61 @@ export default function VentaPage() {
       }
     }
 
-    return prodsRes.map((p: any) => {
-      const wp =
-        p.wholesale_price && Number(p.wholesale_price) > 0
-          ? Number(p.wholesale_price)
-          : wsMap[p.id] && Number(wsMap[p.id]) > 0
-          ? Number(wsMap[p.id])
-          : null
-      const wp2 =
-        p.wholesale_price_2 && Number(p.wholesale_price_2) > 0
-          ? Number(p.wholesale_price_2)
-          : wsMap2[p.id] && Number(wsMap2[p.id]) > 0
-          ? Number(wsMap2[p.id])
-          : null
-      return {
-        ...p,
-        price: Number(p.price),
-        wholesale_price: wp,
-        wholesale_price_2: wp2,
-        stock: m.get(p.id) ?? 0,
-        image_url: p.image_url || null,
-      }
-    }) as Item[]
+    return prodsRes
+      .filter((p: any) => p.active !== false)
+      .map((p: any) => {
+        const wp =
+          wsMap[p.id] && Number(wsMap[p.id]) > 0
+            ? Number(wsMap[p.id])
+            : p.wholesale_price && Number(p.wholesale_price) > 0
+            ? Number(p.wholesale_price)
+            : null
+        const wp2 =
+          wsMap2[p.id] && Number(wsMap2[p.id]) > 0
+            ? Number(wsMap2[p.id])
+            : p.wholesale_price_2 && Number(p.wholesale_price_2) > 0
+            ? Number(p.wholesale_price_2)
+            : null
+        return {
+          ...p,
+          price: Number(p.price),
+          wholesale_price: wp,
+          wholesale_price_2: wp2,
+          stock: m.get(p.id) ?? 0,
+          image_url: p.image_url || null,
+        }
+      }) as Item[]
   }, [storeId, companyId])
 
   const customers = useLoad(
     async () => {
-      let custQ = supabase
-        .from('customers')
-        .select('id,name,phone,notes,credit_enabled,customer_type,wholesale_code,wholesale_tier,discount_percent,customer_codes(id,code,wholesale_tier,discount_percent,active)')
-        .eq('active', true)
-        .order('name')
-      if (companyId) custQ = custQ.eq('company_id', companyId)
+      let custQ = supabase.from('customers').select('*, customer_codes(*)').order('name')
+      if (companyId) {
+        if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+          custQ = custQ.or(`company_id.eq.${companyId},company_id.is.null`)
+        } else {
+          custQ = custQ.eq('company_id', companyId)
+        }
+      }
       try {
-        return await rows<any>(custQ)
-      } catch {
-        let fallbackQ = supabase
-          .from('customers')
-          .select('id,name,phone,notes,credit_enabled,customer_type,wholesale_code,discount_percent,customer_codes(id,code,discount_percent,active)')
-          .eq('active', true)
-          .order('name')
-        if (companyId) fallbackQ = fallbackQ.eq('company_id', companyId)
+        const list = await rows<any>(custQ)
+        return (list ?? []).filter((c: any) => c.active !== false)
+      } catch (err: any) {
+        console.error('[POS customers] Error cargando clientes:', err?.message || err)
         try {
-          return await rows<any>(fallbackQ)
-        } catch {
-          return await rows<any>(
-            supabase.from('customers').select('id,name,phone,notes,credit_enabled').eq('active', true).order('name')
-          )
+          let fallbackQ = supabase.from('customers').select('*').order('name')
+          if (companyId) {
+            if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+              fallbackQ = fallbackQ.or(`company_id.eq.${companyId},company_id.is.null`)
+            } else {
+              fallbackQ = fallbackQ.eq('company_id', companyId)
+            }
+          }
+          const fallbackList = await rows<any>(fallbackQ)
+          return (fallbackList ?? []).filter((c: any) => c.active !== false)
+        } catch (fbErr: any) {
+          console.error('[POS customers fallback] Error:', fbErr?.message || fbErr)
+          return []
         }
       }
     },
@@ -374,6 +379,21 @@ export default function VentaPage() {
   const cartLines = Object.entries(cart).filter(([id]) => byId.has(id))
   const cartKey = JSON.stringify(cart)
 
+  // Auto-resolver cliente al escribir un código válido en el POS (ej. MAY-2728 o código de descuento)
+  useEffect(() => {
+    if (!code) return
+    const clean = code.trim().toUpperCase()
+    if (!clean) return
+    const found = (customers.data ?? []).find(
+      (c: any) =>
+        (c.customer_codes ?? []).some((k: any) => k.active && k.code && k.code.toUpperCase() === clean) ||
+        (c.wholesale_code && c.wholesale_code.toUpperCase() === clean),
+    )
+    if (found && found.id !== customerId) {
+      setCustomerId(found.id)
+    }
+  }, [code, customers.data, customerId])
+
   // Vista previa del total POS: la calcula el servidor
   useEffect(() => {
     if (cartLines.length === 0) {
@@ -389,11 +409,16 @@ export default function VentaPage() {
         p_delivery: 'pickup',
       })
       if (mine !== seq.current) return
-      if (error) return setErr(error.message)
+      if (error) {
+        if (code && !code.startsWith('MAY-')) return setErr(error.message)
+        return
+      }
       const d = data as Priced
       if (!d.ok) {
-        setErr('Código de cliente no válido o inactivo.')
-        setPriced(null)
+        if (code && !code.startsWith('MAY-')) {
+          setErr('Código de cliente no válido o inactivo.')
+          setPriced(null)
+        }
         return
       }
       setErr('')
@@ -1358,7 +1383,19 @@ export default function VentaPage() {
                 <select
                   className={`field ${pay === 'credito' ? '!border-amber-500/50 !bg-amber-950/20 font-medium' : ''}`}
                   value={customerId}
-                  onChange={(e) => setCustomerId(e.target.value)}
+                  onChange={(e) => {
+                    const newId = e.target.value
+                    setCustomerId(newId)
+                    if (newId) {
+                      const c = (customers.data ?? []).find((x: any) => x.id === newId)
+                      const wCode = (c?.customer_codes ?? []).find((k: any) => k.active && String(k.code).startsWith('MAY-'))?.code || c?.wholesale_code
+                      if (wCode) {
+                        setCode(wCode)
+                      }
+                    } else {
+                      if (code && code.startsWith('MAY-')) setCode('')
+                    }
+                  }}
                 >
                   <option value="">
                     {pay === 'credito'
@@ -1384,7 +1421,7 @@ export default function VentaPage() {
               {customerBenefit?.type === 'wholesale' && (
                 <div className="flex items-center gap-2 p-2.5 rounded-xl bg-purple-500/15 border border-purple-500/35 text-xs text-purple-300 font-bold animate-fade-in">
                   <Crown size={15} className="text-purple-400 shrink-0" />
-                  <span>Precio mayorista aplicado (cliente: {selectedCustomerObj?.name})</span>
+                  <span>{customerBenefit.label} ({selectedCustomerObj?.name})</span>
                 </div>
               )}
               {customerBenefit?.type === 'discount' && (

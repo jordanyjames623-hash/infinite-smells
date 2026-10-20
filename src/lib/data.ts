@@ -231,11 +231,7 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
   const { companyId, isMaster } = await resolveCompany(companyIdOrSlug)
   const db = serverClient()
 
-  let prodsQuery = db
-    .from('catalog_products')
-    .select(
-      'id, company_id, name, slug, brand, sku, price, original_price, wholesale_price, discount_percent, image_url, in_stock, availability, featured, active, size_type, size_value, parent_id, category_id, notes, description',
-    )
+  let prodsQuery = db.from('catalog_products').select('*')
   if (isMaster) {
     prodsQuery = prodsQuery.or(`company_id.eq.${companyId},company_id.is.null`)
   } else {
@@ -257,6 +253,31 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
     isMaster ? getPublicWholesalePrices2() : Promise.resolve<Record<string, number>>({}),
     storesQuery,
   ])
+
+  if (prodsRes.error) {
+    console.error('[getCatalog] Error cargando catalog_products:', prodsRes.error.message || prodsRes.error)
+  }
+
+  let prodsList = (prodsRes.data ?? []) as any[]
+
+  if (prodsList.length === 0) {
+    try {
+      let fallbackQ = db.from('products').select('*')
+      if (isMaster) {
+        fallbackQ = fallbackQ.or(`company_id.eq.${companyId},company_id.is.null`)
+      } else {
+        fallbackQ = fallbackQ.eq('company_id', companyId)
+      }
+      const { data: fbData, error: fbErr } = await fallbackQ.order('featured', { ascending: false }).order('name')
+      if (fbErr) {
+        console.error('[getCatalog] Error en fallback directo a products:', fbErr.message || fbErr)
+      } else if (fbData && fbData.length > 0) {
+        prodsList = fbData
+      }
+    } catch (fbErr) {
+      console.error('[getCatalog] Excepción en fallback directo a products:', fbErr)
+    }
+  }
 
   const activeStores = (storesRes.data ?? []).filter((s) => s.active)
   let onlineStore = activeStores.find((s) => s.is_online)
@@ -285,7 +306,7 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
       stockByProduct.set(inv.product_id, current + Number(inv.quantity || 0))
     }
   } else {
-    const prodIds = ((prodsRes.data ?? []) as any[]).map((p) => p.id)
+    const prodIds = prodsList.map((p) => p.id)
     if (prodIds.length > 0) {
       const { data: invRows } = await db
         .from('inventory')
@@ -305,13 +326,13 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
   }
 
   const variantCounts = new Map<string, number>()
-  for (const item of prodsRes.data ?? []) {
+  for (const item of prodsList) {
     if ((item as any).parent_id) {
       variantCounts.set((item as any).parent_id, (variantCounts.get((item as any).parent_id) || 0) + 1)
     }
   }
 
-  const rawList = ((prodsRes.data ?? []) as any[]).map((p) => {
+  const rawList = prodsList.map((p) => {
     const bottle = bottlesByProduct.get(p.id)
     const hasDecants = Boolean(bottle && Number(bottle.remainingMl) >= 5)
 
@@ -399,8 +420,23 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
     query = query.eq('company_id', companyId)
   }
 
-  const { data } = await query.maybeSingle()
-  if (!data) return null
+  let { data, error: catErr } = await query.maybeSingle()
+  if (catErr) {
+    console.error('[getProductBySlug] Error en catalog_products:', catErr.message || catErr)
+  }
+
+  if (!data) {
+    let pQ = db.from('products').select('*').eq('slug', slug)
+    if (isMaster) {
+      pQ = pQ.or(`company_id.eq.${companyId},company_id.is.null`)
+    } else {
+      pQ = pQ.eq('company_id', companyId)
+    }
+    const { data: pData, error: pErr } = await pQ.maybeSingle()
+    if (pErr) console.error('[getProductBySlug] Error en fallback directo a products:', pErr)
+    if (!pData) return null
+    data = pData
+  }
 
   try {
     const { data: prodData } = await db.from('products').select('*').eq('id', data.id).maybeSingle()

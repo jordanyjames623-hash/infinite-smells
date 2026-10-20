@@ -127,7 +127,7 @@ export default function CotizacionesPage() {
 
   // Cargar catálogo de productos y clientes
   const products = useLoad(async () => {
-    let q = supabase.from('products').select('id,name,sku,brand,price,wholesale_price,wholesale_price_2').eq('active', true).order('name')
+    let q = supabase.from('products').select('*').order('name')
     if (companyId) {
       if (companyId === 'c0000000-0000-0000-0000-000000000001') {
         q = q.or(`company_id.eq.${companyId},company_id.is.null`)
@@ -138,16 +138,9 @@ export default function CotizacionesPage() {
     let prods: any[] = []
     try {
       prods = await rows<ProductCatalogItem>(q)
-    } catch {
-      let fallbackQ = supabase.from('products').select('id,name,sku,brand,price,wholesale_price').eq('active', true).order('name')
-      if (companyId) {
-        if (companyId === 'c0000000-0000-0000-0000-000000000001') {
-          fallbackQ = fallbackQ.or(`company_id.eq.${companyId},company_id.is.null`)
-        } else {
-          fallbackQ = fallbackQ.eq('company_id', companyId)
-        }
-      }
-      prods = await rows<ProductCatalogItem>(fallbackQ)
+    } catch (err: any) {
+      console.error('[Cotizaciones products] Error cargando productos:', err?.message || err)
+      prods = []
     }
 
     // Combinar con precios mayoristas guardados en settings si existen
@@ -159,21 +152,25 @@ export default function CotizacionesPage() {
       const map1 = (setRow1.data?.value && typeof setRow1.data.value === 'object' ? setRow1.data.value : {}) as Record<string, number>
       const map2 = (setRow2.data?.value && typeof setRow2.data.value === 'object' ? setRow2.data.value : {}) as Record<string, number>
 
-      return prods.map((p) => ({
-        ...p,
-        wholesale_price: map1[p.id] !== undefined ? map1[p.id] : p.wholesale_price,
-        wholesale_price_2: map2[p.id] !== undefined ? map2[p.id] : p.wholesale_price_2,
-      }))
-    } catch {}
+      return prods
+        .filter((p) => p.active !== false)
+        .map((p) => ({
+          ...p,
+          price: Number(p.price),
+          wholesale_price: map1[p.id] !== undefined ? map1[p.id] : p.wholesale_price ? Number(p.wholesale_price) : null,
+          wholesale_price_2: map2[p.id] !== undefined ? map2[p.id] : p.wholesale_price_2 ? Number(p.wholesale_price_2) : null,
+        }))
+    } catch (err) {
+      console.error('[Cotizaciones settings] Error:', err)
+    }
 
-    return prods
+    return prods.filter((p) => p.active !== false)
   }, [companyId])
 
-  const customers = useLoad(() => {
+  const customers = useLoad(async () => {
     let q = supabase
       .from('customers')
-      .select('id,name,phone,notes,customer_type,wholesale_code,wholesale_tier,discount_percent,customer_codes')
-      .eq('active', true)
+      .select('*, customer_codes(*)')
       .order('name')
     if (companyId) {
       if (companyId === 'c0000000-0000-0000-0000-000000000001') {
@@ -182,7 +179,26 @@ export default function CotizacionesPage() {
         q = q.eq('company_id', companyId)
       }
     }
-    return rows<any>(q)
+    try {
+      const data = await rows<any>(q)
+      return (data ?? []).filter((c: any) => c.active !== false)
+    } catch (err: any) {
+      console.error('[Cotizaciones customers] Error:', err?.message || err)
+      try {
+        let fbQ = supabase.from('customers').select('*').order('name')
+        if (companyId) {
+          if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+            fbQ = fbQ.or(`company_id.eq.${companyId},company_id.is.null`)
+          } else {
+            fbQ = fbQ.eq('company_id', companyId)
+          }
+        }
+        const data = await rows<any>(fbQ)
+        return (data ?? []).filter((c: any) => c.active !== false)
+      } catch (e2) {
+        return []
+      }
+    }
   }, [companyId])
 
   // Detección automática del beneficio del cliente seleccionado (Mayorista vs Descuento %)

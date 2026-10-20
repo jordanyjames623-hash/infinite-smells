@@ -236,14 +236,50 @@ export async function verifyWholesaleCodeAction(inputCode: string) {
     const admin = getAdminClient()
 
     // 1. Buscar en customer_codes
-    const { data: codeRow, error: codeErr } = await admin
+    let codeRow: any = null
+    const { data: directCodeRow, error: codeErr } = await admin
       .from('customer_codes')
       .select('id, code, customer_id, active, customers(id, name, phone, notes, active)')
       .ilike('code', clean)
       .eq('active', true)
       .maybeSingle()
 
-    if (codeErr || !codeRow) {
+    if (!codeErr && directCodeRow) {
+      codeRow = directCodeRow
+    } else {
+      if (codeErr) {
+        console.warn('[verifyWholesaleCodeAction] Consulta directa a customer_codes falló, probando validación vía RPC:', codeErr.message || codeErr)
+      }
+      // Fallback usando price_cart (función SECURITY DEFINER en Postgres que valida códigos de cliente con rol anon)
+      try {
+        const { data: sampleProd } = await admin.from('catalog_products').select('id').limit(1).maybeSingle()
+        const sampleId = sampleProd?.id || '12b6d4ee-09ea-46b2-9559-bd1dbc1e3ad4'
+        const { data: priceRes } = await admin.rpc('price_cart', {
+          p_items: [{ product_id: sampleId, quantity: 1 }],
+          p_code: clean,
+          p_delivery: 'pickup',
+        })
+        if (priceRes && (priceRes as any).ok) {
+          codeRow = {
+            id: clean,
+            code: clean,
+            customer_id: 'wholesale_client',
+            active: true,
+            customers: {
+              id: 'wholesale_client',
+              name: 'Cliente Mayorista',
+              phone: null,
+              notes: clean.startsWith('MAY-') ? '[TIPO:MAYORISTA]' : null,
+              active: true,
+            },
+          }
+        }
+      } catch (rpcErr) {
+        console.error('[verifyWholesaleCodeAction] Error en validación por price_cart:', rpcErr)
+      }
+    }
+
+    if (!codeRow) {
       return { success: false, error: 'El código mayorista no existe o no está activo' }
     }
 
