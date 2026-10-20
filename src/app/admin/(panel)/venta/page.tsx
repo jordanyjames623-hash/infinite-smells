@@ -42,6 +42,7 @@ import { recordCashSaleMovementAction } from '@/actions/cash'
 import { registerCreditSaleOrderAction } from '@/actions/credits'
 import { getOrCreateInvoiceAction, getInvoiceByMovementAction } from '@/actions/invoices'
 import { InvoiceModal } from '@/components/admin/InvoiceModal'
+import { buildInstantInvoice } from '@/lib/invoiceUtils'
 
 interface Item {
   id: string
@@ -73,7 +74,7 @@ interface ExpenseSuccess {
 
 export default function VentaPage() {
   const router = useRouter()
-  const { supabase, companyId, storeId, myStores, toast } = useAdmin()
+  const { supabase, companyId, storeId, myStores, company, activeTemplate, toast } = useAdmin()
   const [q, setQ] = useState('')
   const [cart, setCart] = useState<Record<string, number>>({})
   const [code, setCode] = useState('')
@@ -315,14 +316,56 @@ export default function VentaPage() {
     }
 
     if (orderId) {
+      const selectedCustomer = (customers.data ?? []).find((c) => c.id === customerId)
+      const instantInvoice = buildInstantInvoice({
+        movementId: orderId,
+        type: 'venta',
+        orderNumber: res.order_number,
+        company,
+        activeTemplate,
+        customerName: selectedCustomer?.name || 'Consumidor Final',
+        customerPhone: selectedCustomer?.phone || null,
+        lines: cartLines.map(([id, n]) => {
+          const it = byId.get(id)
+          return {
+            description: it?.name || 'Producto',
+            quantity: n,
+            unit_price: it?.price || 0,
+            amount: n * (it?.price || 0),
+            sku: it?.sku || null,
+          }
+        }),
+        subtotal: Number(priced?.subtotal ?? res.total ?? 0),
+        discount: Number(priced?.discount_amount ?? 0),
+        total: Number(res.total ?? 0),
+        paymentMethod: pay,
+        notes: notes.trim() || null,
+      })
+      setPreviewInvoice(instantInvoice)
+
       void getOrCreateInvoiceAction({
         movementId: orderId,
         type: 'venta',
         companyId,
+        fallbackData: instantInvoice.data,
       }).then((invRes) => {
         if (invRes.success && invRes.invoice) {
           setPreviewInvoice(invRes.invoice)
         }
+      }).catch((err) => {
+        console.warn('Reintentando guardar factura en segundo plano...', err)
+        void getOrCreateInvoiceAction({
+          movementId: orderId,
+          type: 'venta',
+          companyId,
+          fallbackData: instantInvoice.data,
+        }).then((retryRes) => {
+          if (retryRes.success && retryRes.invoice) {
+            setPreviewInvoice(retryRes.invoice)
+          } else {
+            toast('Aviso: no se pudo sincronizar la factura en la nube', 'err')
+          }
+        })
       })
     }
 
@@ -408,14 +451,54 @@ export default function VentaPage() {
       }
 
       toast(`¡Venta Flash #${res.order.order_number} registrada! Ganancia: ${money(flashProfitNum)}`)
+      const instantInvoice = buildInstantInvoice({
+        movementId: res.order.id,
+        type: 'venta',
+        orderNumber: res.order.order_number,
+        company,
+        activeTemplate,
+        customerName: flashCustomerName.trim() || selectedCustomerObj?.name || 'Cliente Venta Rápida',
+        customerPhone: flashCustomerPhone.trim() || null,
+        lines: [
+          {
+            description: prodName,
+            quantity: 1,
+            unit_price: flashSaleNum,
+            amount: flashSaleNum,
+            sku: selectedFlashProduct?.sku || null,
+          },
+        ],
+        subtotal: flashSaleNum,
+        discount: 0,
+        total: flashSaleNum,
+        paymentMethod: flashPay,
+        notes: flashNotes.trim() || null,
+      })
+      setPreviewInvoice(instantInvoice)
+
       void getOrCreateInvoiceAction({
         movementId: res.order.id,
         type: 'venta',
         companyId,
+        fallbackData: instantInvoice.data,
       }).then((invRes) => {
         if (invRes.success && invRes.invoice) {
           setPreviewInvoice(invRes.invoice)
         }
+      }).catch((err) => {
+        console.warn('Reintento factura flash:', err)
+        void getOrCreateInvoiceAction({
+          movementId: res.order.id,
+          type: 'venta',
+          companyId,
+          fallbackData: instantInvoice.data,
+        }).then((retryRes) => {
+          if (retryRes.success && retryRes.invoice) {
+            setPreviewInvoice(retryRes.invoice)
+          } else {
+            toast('Aviso: no se pudo sincronizar la factura en la nube', 'err')
+          }
+        })
       })
 
       // Limpiar formulario flash
@@ -705,18 +788,44 @@ export default function VentaPage() {
           }))}
           storeId={storeId}
           companyId={companyId}
-          onSaleSuccess={(order?: any) => {
+          onSaleSuccess={(order?: any, details?: any) => {
             items.reload()
             loadHistory()
             if (order?.id) {
+              const instantInvoice = buildInstantInvoice({
+                movementId: order.id,
+                type: 'venta',
+                orderNumber: order.order_number,
+                company,
+                activeTemplate,
+                customerName: details?.customerName || order.customer_name || 'Consumidor Final',
+                customerPhone: details?.customerPhone || order.customer_phone || null,
+                lines: (details?.items || []).map((it: any) => ({
+                  description: it.name || it.product_name || 'Producto',
+                  quantity: it.quantity,
+                  unit_price: it.unitPrice || it.unit_price || 0,
+                  amount: (it.quantity || 1) * (it.unitPrice || it.unit_price || 0),
+                  sku: it.sku || null,
+                })),
+                subtotal: details?.subtotal || order.subtotal || order.total || 0,
+                discount: details?.discount || order.discount_amount || 0,
+                total: details?.total || order.total || 0,
+                paymentMethod: details?.paymentMethod || order.payment_method || 'Efectivo',
+                notes: details?.notes || order.notes || null,
+              })
+              setPreviewInvoice(instantInvoice)
+
               void getOrCreateInvoiceAction({
                 movementId: order.id,
                 type: 'venta',
                 companyId,
+                fallbackData: instantInvoice.data,
               }).then((invRes) => {
                 if (invRes.success && invRes.invoice) {
                   setPreviewInvoice(invRes.invoice)
                 }
+              }).catch((e) => {
+                console.warn('Reintento factura móvil:', e)
               })
             }
           }}

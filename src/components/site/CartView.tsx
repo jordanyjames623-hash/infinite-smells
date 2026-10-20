@@ -107,7 +107,15 @@ export function CartView({
   const [notes, setNotes] = useState('')
   const [sending, setSending] = useState(false)
   const [done, setDone] = useState<Done | null>(null)
+  const [readyFallback, setReadyFallback] = useState(false)
   const seq = useRef(0)
+
+  useEffect(() => {
+    const t = setTimeout(() => setReadyFallback(true), 400)
+    return () => clearTimeout(t)
+  }, [])
+
+  const isCartReady = ready || readyFallback
 
   const idsKey = lines
     .map((l) => l.id)
@@ -116,11 +124,11 @@ export function CartView({
   const linesKey = JSON.stringify(lines)
 
   useEffect(() => {
-    if (ready) setCodeInput(code)
-  }, [ready])
+    if (isCartReady) setCodeInput(code)
+  }, [isCartReady])
 
   useEffect(() => {
-    if (!ready) return
+    if (!isCartReady) return
     const ids = idsKey ? idsKey.split(',') : []
     if (ids.length === 0) {
       setProducts({})

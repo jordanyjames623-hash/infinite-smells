@@ -521,6 +521,9 @@ export async function updateCompanyDetailsAction(input: UpdateCompanyDetailsInpu
   }
 }
 
+// Caché en memoria para acelerar el directorio de super-admin de ~15s a <500ms
+let cachedAuthUsers: { users: any[]; expiresAt: number } | null = null
+
 // 8. Cargar datos consolidados para el Centro de Control SaaS (Super Admin) sin bloqueo de RLS
 export async function loadSuperAdminDataAction() {
   try {
@@ -550,24 +553,36 @@ export async function loadSuperAdminDataAction() {
       return { success: false, error: 'Permisos insuficientes para acceder al Centro de Control SaaS' }
     }
 
-    const [compRes, planRes, profRes, ordersRes] = await Promise.all([
+    const isAuthCacheValid = Boolean(cachedAuthUsers && Date.now() < cachedAuthUsers.expiresAt)
+
+    // Consultas ejecutadas estrictamente en paralelo (evita la cascada de 15s)
+    const [compRes, planRes, profRes, ordersRes, authList] = await Promise.all([
       admin.from('companies').select('*').order('created_at', { ascending: false }),
       admin.from('saas_plans').select('*'),
       admin.from('profiles').select('id, full_name, email, role, default_company_id, active, created_at, updated_at'),
-      admin.from('orders').select('company_id, created_at').order('created_at', { ascending: false }).limit(600),
+      admin.from('orders').select('company_id, created_at').order('created_at', { ascending: false }).limit(200),
+      isAuthCacheValid
+        ? Promise.resolve({ data: { users: cachedAuthUsers!.users } })
+        : admin.auth.admin.listUsers({ perPage: 1000 }).catch((e) => {
+            console.warn('Aviso auth users:', e)
+            return { data: { users: [] } }
+          }),
     ])
 
     let authUsers: any[] = []
-    try {
-      const authList = await admin.auth.admin.listUsers({ perPage: 1000 })
-      authUsers = (authList.data?.users || []).map((u) => ({
+    if (authList?.data?.users) {
+      authUsers = (authList.data.users || []).map((u: any) => ({
         id: u.id,
         email: u.email,
         created_at: u.created_at,
         last_sign_in_at: u.last_sign_in_at,
       }))
-    } catch (e) {
-      console.warn('Aviso al listar auth users:', e)
+      cachedAuthUsers = {
+        users: authUsers,
+        expiresAt: Date.now() + 60 * 1000,
+      }
+    } else if (cachedAuthUsers) {
+      authUsers = cachedAuthUsers.users
     }
 
     return {

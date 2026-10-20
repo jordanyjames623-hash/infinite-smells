@@ -48,7 +48,7 @@ interface Props {
   customers: WizardCustomer[]
   storeId: string
   companyId?: string | null
-  onSaleSuccess: (order: any) => void
+  onSaleSuccess: (order: any, details?: any) => void
   onOpenFlash: () => void
   onOpenQuotation: () => void
   onOpenExpense: () => void
@@ -242,7 +242,16 @@ export function MobileSalesWizard({
           : `¡Venta #${res.order.order_number} realizada con éxito!`,
         'ok',
       )
-      onSaleSuccess(res.order)
+      onSaleSuccess(res.order, {
+        items: payload.items,
+        customerName: payload.customerName,
+        customerPhone: payload.customerPhone,
+        subtotal: subtotalAmount,
+        discount: discountAmount,
+        total: finalTotalAmount,
+        paymentMethod: payload.paymentMethod,
+        notes: payload.notes,
+      })
 
       // Reiniciar estado
       setCartMap({})

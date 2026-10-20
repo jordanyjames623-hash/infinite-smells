@@ -32,6 +32,7 @@ import { registrarAuditoria } from '@/lib/audit'
 import { deleteOrderAction } from '@/actions/orders'
 import { getOrCreateInvoiceAction } from '@/actions/invoices'
 import { InvoiceModal } from '@/components/admin/InvoiceModal'
+import { buildInstantInvoice } from '@/lib/invoiceUtils'
 import type { Invoice } from '@/lib/types'
 
 interface ProductCatalogItem {
@@ -62,7 +63,7 @@ interface SavedQuotationOrder {
 }
 
 export default function CotizacionesPage() {
-  const { supabase, storeId, myStores, company, toast, companyId } = useAdmin()
+  const { supabase, storeId, myStores, company, activeTemplate, toast, companyId } = useAdmin()
   const asideRef = useRef<HTMLDivElement>(null)
 
   // Pestaña activa: 'create' (Nueva cotización) o 'history' (Historial y movimientos)
@@ -350,15 +351,53 @@ export default function CotizacionesPage() {
       clearQuote()
       quotationOrders.reload()
 
-      // Generar/obtener factura persistente de cotización y abrir vista previa modal automáticamente
+      // Generar/obtener factura persistente de cotización y abrir vista previa modal automáticamente al instante
+      const instantInvoice = buildInstantInvoice({
+        movementId: res.quotation.id,
+        type: 'cotizacion',
+        orderNumber: res.quotation.order_number,
+        company,
+        activeTemplate,
+        customerName: finalClientName,
+        customerPhone: finalClientPhone || null,
+        lines: itemsPayload.map((it) => ({
+          description: it.name,
+          quantity: it.quantity,
+          unit_price: it.price,
+          amount: it.price * it.quantity,
+          sku: it.sku || null,
+        })),
+        subtotal,
+        discount: discountNum,
+        total,
+        paymentMethod: null,
+        notes: notes.trim() || null,
+      })
+      setPreviewInvoice(instantInvoice)
+
       void getOrCreateInvoiceAction({
         movementId: res.quotation.id,
         type: 'cotizacion',
         companyId,
+        fallbackData: instantInvoice.data,
       }).then((invRes) => {
         if (invRes.success && invRes.invoice) {
           setPreviewInvoice(invRes.invoice)
         }
+      }).catch((err) => {
+        console.warn('Reintento cotizacion invoice:', err)
+        void getOrCreateInvoiceAction({
+          movementId: res.quotation.id,
+          type: 'cotizacion',
+          companyId,
+          fallbackData: instantInvoice.data,
+        }).then((retryRes) => {
+          if (retryRes.success && retryRes.invoice) {
+            setPreviewInvoice(retryRes.invoice)
+          } else {
+            toast('Aviso: no se pudo sincronizar la cotización en la nube', 'err')
+          }
+        })
       })
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e)

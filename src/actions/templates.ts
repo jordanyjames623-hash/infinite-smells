@@ -3,6 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { verifyServerTenantAccess } from '@/lib/serverAuth'
 import { registrarAuditoria } from '@/lib/audit'
+import { invalidatePublicCache } from '@/lib/data'
 import type { VisualTemplate } from '@/lib/types'
 
 export interface CreateTemplateInput {
@@ -83,27 +84,34 @@ export async function listTemplatesAction(companyId?: string) {
       return { success: false, error: 'Identificador de empresa no resuelto' }
     }
 
-    // 1. Obtener los IDs de plantillas asignadas a esta empresa
-    const { data: assignedRows, error: assignErr } = await admin
-      .from('company_templates')
-      .select('template_id')
-      .eq('company_id', targetCompId)
+    // 1 y 2. Obtener en paralelo los IDs de plantillas asignadas y la plantilla activa de la empresa
+    const [assignedRes, compRes] = await Promise.all([
+      admin
+        .from('company_templates')
+        .select('template_id')
+        .eq('company_id', targetCompId),
+      admin
+        .from('companies')
+        .select('active_template_id')
+        .eq('id', targetCompId)
+        .maybeSingle(),
+    ])
 
-    if (assignErr) {
+    if (assignedRes.error) {
       return { success: true, templates: [] as VisualTemplate[], activeTemplateId: null, isSuperAdmin }
     }
 
-    const assignedIds = (assignedRows || []).map((r) => r.template_id)
+    const assignedIds = (assignedRes.data || []).map((r) => r.template_id)
     if (assignedIds.length === 0) {
       return {
         success: true,
         templates: [] as VisualTemplate[],
-        activeTemplateId: null,
+        activeTemplateId: compRes.data?.active_template_id || null,
         isSuperAdmin,
       }
     }
 
-    // 2. Obtener los detalles de las plantillas asignadas activas
+    // 3. Obtener los detalles de las plantillas asignadas activas
     const { data: templates, error: tmplErr } = await admin
       .from('templates')
       .select('*')
@@ -115,17 +123,10 @@ export async function listTemplatesAction(companyId?: string) {
       return { success: false, error: tmplErr.message }
     }
 
-    // 3. Obtener la plantilla activa de la empresa
-    const { data: comp } = await admin
-      .from('companies')
-      .select('active_template_id')
-      .eq('id', targetCompId)
-      .maybeSingle()
-
     return {
       success: true,
       templates: (templates || []) as VisualTemplate[],
-      activeTemplateId: comp?.active_template_id || null,
+      activeTemplateId: compRes.data?.active_template_id || null,
       isSuperAdmin,
     }
   } catch (err: any) {
@@ -429,6 +430,8 @@ export async function setActiveTemplateAction(companyId: string, templateId: str
         detalle: { accion: 'desactivar_plantilla', active_template_id: null },
       })
 
+      invalidatePublicCache(targetCompanyId)
+
       return { success: true, message: 'Diseño predeterminado clásico activado' }
     }
 
@@ -482,6 +485,8 @@ export async function setActiveTemplateAction(companyId: string, templateId: str
         nombre_plantilla: tmpl.name,
       },
     })
+
+    invalidatePublicCache(targetCompanyId)
 
     return { success: true, message: `Plantilla "${tmpl.name}" activada exitosamente` }
   } catch (err: any) {

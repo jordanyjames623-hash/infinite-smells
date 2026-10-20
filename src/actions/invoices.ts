@@ -46,32 +46,66 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
     }
     const companyId = auth.effectiveCompanyId
 
-    // 1. Verificar si la factura ya existe registrada para este movimiento
-    try {
-      const { data: existing, error: existErr } = await admin
-        .from('invoices')
-        .select('*')
-        .eq('company_id', companyId)
-        .eq('movement_id', params.movementId)
-        .eq('type', params.type)
-        .maybeSingle()
+    // 1. Ejecutar en paralelo: verificar si ya existe, obtener empresa, consecutivo y orden (si hace falta)
+    const hasSufficientFallback = Boolean(
+      params.fallbackData?.lines &&
+        params.fallbackData.lines.length > 0 &&
+        params.fallbackData.total !== undefined,
+    )
 
-      if (existing && !existErr) {
-        return { success: true, invoice: existing as Invoice }
-      }
-    } catch {
-      // Continuar si la tabla aún se está creando
+    const [existingRes, compRes, latestSeqRes, orderRes] = await Promise.all([
+      (async () => {
+        try {
+          return await admin
+            .from('invoices')
+            .select('*')
+            .eq('company_id', companyId)
+            .eq('movement_id', params.movementId)
+            .eq('type', params.type)
+            .maybeSingle()
+        } catch {
+          return { data: null, error: null }
+        }
+      })(),
+      admin
+        .from('companies')
+        .select('id, name, logo_url, phone, address, rnc, settings, active_template_id')
+        .eq('id', companyId)
+        .maybeSingle(),
+      (async () => {
+        try {
+          return await admin
+            .from('invoices')
+            .select('number')
+            .eq('company_id', companyId)
+            .eq('type', params.type)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle()
+        } catch {
+          return { data: null, error: null }
+        }
+      })(),
+      hasSufficientFallback
+        ? Promise.resolve({ data: null, error: null })
+        : admin
+            .from('orders')
+            .select(
+              'id, order_number, customer_name, customer_phone, subtotal, discount_amount, total, payment_method, notes, created_at, order_items(id, product_name, sku, quantity, unit_price)',
+            )
+            .eq('id', params.movementId)
+            .maybeSingle(),
+    ])
+
+    if (existingRes?.data) {
+      return { success: true, invoice: existingRes.data as Invoice }
     }
 
-    // 2. Obtener datos de la empresa y plantilla activa
-    const { data: comp } = await admin
-      .from('companies')
-      .select('id, name, logo_url, phone, address, rnc, settings, active_template_id')
-      .eq('id', companyId)
-      .maybeSingle()
-
+    const comp = compRes?.data
     let activeTemplateLogo: string | null = null
-    if (comp?.active_template_id) {
+
+    // Si la empresa tiene active_template_id y no viene logo en fallback, consultar plantilla
+    if (comp?.active_template_id && !params.fallbackData?.company?.logo_url) {
       try {
         const { data: tmpl } = await admin
           .from('templates')
@@ -85,20 +119,31 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
 
     const compSettings = (comp?.settings as Record<string, any>) || {}
     const companyInfo = {
-      name: comp?.name || compSettings.business_name || 'Infinite Smells',
-      logo_url: activeTemplateLogo || comp?.logo_url || compSettings.logo_url || null,
-      phone: comp?.phone || compSettings.whatsapp_number || null,
-      address: comp?.address || compSettings.address || 'República Dominicana',
-      rnc: comp?.rnc || compSettings.rnc || null,
+      name:
+        params.fallbackData?.company?.name ||
+        comp?.name ||
+        compSettings.business_name ||
+        'Infinite Smells',
+      logo_url:
+        params.fallbackData?.company?.logo_url ||
+        activeTemplateLogo ||
+        comp?.logo_url ||
+        compSettings.logo_url ||
+        null,
+      phone:
+        params.fallbackData?.company?.phone ||
+        comp?.phone ||
+        compSettings.whatsapp_number ||
+        null,
+      address:
+        params.fallbackData?.company?.address ||
+        comp?.address ||
+        compSettings.address ||
+        'República Dominicana',
+      rnc: params.fallbackData?.company?.rnc || comp?.rnc || compSettings.rnc || null,
     }
 
-    // 3. Obtener movimiento de origen (orden o cotización)
-    const { data: order } = await admin
-      .from('orders')
-      .select('id, order_number, customer_name, customer_phone, subtotal, discount_amount, total, payment_method, notes, created_at, order_items(id, product_name, sku, quantity, unit_price)')
-      .eq('id', params.movementId)
-      .maybeSingle()
-
+    const order = orderRes?.data
     let lines: InvoiceLine[] = []
     let subtotal = 0
     let discount = 0
@@ -110,7 +155,9 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
     let issuedAt = new Date().toISOString()
 
     if (order) {
-      customerName = order.customer_name || (params.type === 'cotizacion' ? 'Cliente Cotización' : 'Consumidor Final')
+      customerName =
+        order.customer_name ||
+        (params.type === 'cotizacion' ? 'Cliente Cotización' : 'Consumidor Final')
       customerPhone = order.customer_phone || null
       subtotal = Number(order.subtotal ?? order.total ?? 0)
       discount = Number(order.discount_amount ?? 0)
@@ -135,25 +182,26 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
       }
     }
 
-    // Fallback con datos recibidos directamente si la orden aún no tenía líneas o items cargados
+    // Priorizar datos de fallback si fueron enviados en memoria
     if (params.fallbackData) {
       if (params.fallbackData.customer?.name) customerName = params.fallbackData.customer.name
       if (params.fallbackData.customer?.phone) customerPhone = params.fallbackData.customer.phone
       if (params.fallbackData.subtotal !== undefined) subtotal = params.fallbackData.subtotal
       if (params.fallbackData.discount !== undefined) discount = params.fallbackData.discount
       if (params.fallbackData.total !== undefined) total = params.fallbackData.total
-      if (params.fallbackData.payment_method !== undefined) paymentMethod = params.fallbackData.payment_method
+      if (params.fallbackData.payment_method !== undefined)
+        paymentMethod = params.fallbackData.payment_method
       if (params.fallbackData.notes !== undefined) rawNotes = params.fallbackData.notes
       if (params.fallbackData.lines && params.fallbackData.lines.length > 0) {
         lines = params.fallbackData.lines
       }
     }
 
-    // Si aún no hay líneas pero hay total
     if (lines.length === 0 && total > 0) {
       lines = [
         {
-          description: params.type === 'cotizacion' ? 'Cotización de artículos' : 'Venta de mostrador',
+          description:
+            params.type === 'cotizacion' ? 'Cotización de artículos' : 'Venta de mostrador',
           quantity: 1,
           unit_price: total,
           amount: total,
@@ -181,40 +229,21 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
       validity_note: validityNote,
     }
 
-    // 4. Generar número consecutivo en el servidor
+    // Consecutivo en paralelo
     const prefix = params.type === 'venta' ? 'VTA' : 'COT'
     let nextSeq = 1
 
-    try {
-      const { data: latest } = await admin
-        .from('invoices')
-        .select('number')
-        .eq('company_id', companyId)
-        .eq('type', params.type)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle()
-
-      if (latest?.number) {
-        const match = latest.number.match(/\d+$/)
-        if (match) {
-          nextSeq = parseInt(match[0], 10) + 1
-        }
-      } else {
-        const { count } = await admin
-          .from('invoices')
-          .select('id', { count: 'exact', head: true })
-          .eq('company_id', companyId)
-          .eq('type', params.type)
-        if (count && count > 0) nextSeq = count + 1
+    const latest = latestSeqRes?.data
+    if (latest?.number) {
+      const match = latest.number.match(/\d+$/)
+      if (match) {
+        nextSeq = parseInt(match[0], 10) + 1
       }
-    } catch {
-      // Fallback
     }
 
     const number = `${prefix}-${String(nextSeq).padStart(6, '0')}`
 
-    // 5. Guardar factura persistente
+    // Insertar factura persistente
     try {
       const { data: inserted, error: insErr } = await admin
         .from('invoices')
@@ -233,7 +262,6 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
         return { success: true, invoice: inserted as Invoice }
       }
 
-      // Si falló por duplicado concurrente (unique constraint), recuperar la existente
       if (insErr && insErr.code === '23505') {
         const { data: retry } = await admin
           .from('invoices')
@@ -250,7 +278,7 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
       console.warn('Excepción al insertar invoice:', insertCatchErr?.message)
     }
 
-    // Fallback en memoria si la tabla de invoices aún no ha sido migrada en Supabase
+    // Fallback si la inserción falló
     const fallbackInvoice: Invoice = {
       id: params.movementId,
       company_id: companyId,
@@ -269,7 +297,10 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
   }
 }
 
-export async function getInvoiceByMovementAction(movementId: string, companyId?: string | null): Promise<{
+export async function getInvoiceByMovementAction(
+  movementId: string,
+  companyId?: string | null,
+): Promise<{
   success: boolean
   invoice?: Invoice
   error?: string
@@ -282,7 +313,7 @@ export async function getInvoiceByMovementAction(movementId: string, companyId?:
     }
     const effCompanyId = auth.effectiveCompanyId
 
-    // 1. Buscar factura existente
+    // 1. Buscar factura existente con índice
     try {
       const { data: inv, error: invErr } = await admin
         .from('invoices')

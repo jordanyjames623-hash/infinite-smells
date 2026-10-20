@@ -1,3 +1,4 @@
+import { cache } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import { headers } from 'next/headers'
 import { getAdminClient } from '@/lib/supabase/admin'
@@ -9,7 +10,27 @@ import type { MotherBottle } from '@/actions/decants'
 export const INFINITE_SMELLS_COMPANY_ID =
   process.env.NEXT_PUBLIC_COMPANY_ID || 'c0000000-0000-0000-0000-000000000001'
 
-// Cliente anónimo y sin caché para consultas públicas
+// Caché en memoria para evitar cascadas y llamadas redundantes a Supabase en SSR
+const TTL_MS = 60 * 1000 // 60 segundos
+const companyCache = new Map<string, { data: Company | null; expiresAt: number }>()
+const publicSettingsCache = new Map<string, { data: PublicSettings; expiresAt: number }>()
+const categoriesCache = new Map<string, { data: Category[]; expiresAt: number }>()
+const storesCache = new Map<string, { data: Store[]; expiresAt: number }>()
+
+export function invalidatePublicCache(companyId?: string) {
+  if (companyId) {
+    const clean = companyId.toLowerCase()
+    companyCache.delete(clean)
+    publicSettingsCache.delete(clean)
+  } else {
+    companyCache.clear()
+    publicSettingsCache.clear()
+    categoriesCache.clear()
+    storesCache.clear()
+  }
+}
+
+// Cliente anónimo para consultas públicas
 function publicClient() {
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -28,42 +49,55 @@ function serverClient() {
 
 /**
  * Busca y retorna la empresa por su ID o por su slug alfanumérico único.
+ * Optimizado con React cache() y caché en memoria con TTL de 60s.
  */
-export async function getCompanyBySlugOrId(slugOrId?: string): Promise<Company | null> {
+export const getCompanyBySlugOrId = cache(async function getCompanyBySlugOrId(slugOrId?: string): Promise<Company | null> {
   if (!slugOrId) return null
+  const clean = slugOrId.toLowerCase().trim()
+
+  const cached = companyCache.get(clean)
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.data
+  }
+
   try {
     const db = serverClient()
-    const clean = slugOrId.toLowerCase().trim()
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clean)
     if (isUuid) {
       const { data } = await db.from('companies').select('*').eq('id', clean).maybeSingle()
-      if (data) return data as Company
+      if (data) {
+        const comp = data as Company
+        companyCache.set(clean, { data: comp, expiresAt: Date.now() + TTL_MS })
+        if (comp.slug) companyCache.set(comp.slug.toLowerCase(), { data: comp, expiresAt: Date.now() + TTL_MS })
+        return comp
+      }
     }
 
-    // 1. Coincidencia exacta por slug
-    const { data: exact } = await db.from('companies').select('*').eq('slug', clean).maybeSingle()
-    if (exact) return exact as Company
+    // Coincidencia rápida en una sola consulta
+    const { data } = await db
+      .from('companies')
+      .select('*')
+      .or(`slug.eq.${clean},slug.ilike.${clean}%,name.ilike.${clean.replace(/-/g, ' ')}%`)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
 
-    // 2. Coincidencia por prefijo (ej. si el slug tiene sufijo aleatorio fragacias-z-abcd)
-    const { data: prefix } = await db.from('companies').select('*').ilike('slug', `${clean}%`).order('created_at', { ascending: false }).limit(1).maybeSingle()
-    if (prefix) return prefix as Company
-
-    // 3. Coincidencia por nombre de la empresa
-    const { data: byName } = await db.from('companies').select('*').ilike('name', clean.replace(/-/g, ' ')).order('created_at', { ascending: false }).limit(1).maybeSingle()
-    if (byName) return byName as Company
-
-    return null
+    const result = (data as Company) || null
+    companyCache.set(clean, { data: result, expiresAt: Date.now() + TTL_MS })
+    if (result?.id) companyCache.set(result.id, { data: result, expiresAt: Date.now() + TTL_MS })
+    if (result?.slug) companyCache.set(result.slug.toLowerCase(), { data: result, expiresAt: Date.now() + TTL_MS })
+    return result
   } catch (err) {
     console.error('Error buscando empresa por slug/id:', err)
     return null
   }
-}
+})
 
 /**
  * Resuelve la empresa activa para el catálogo público.
- * Si no se especifica o es la cuenta principal, retorna Infinite Smells.
+ * Deduplicado por petición (React cache).
  */
-export async function resolveCompany(companyIdOrSlug?: string): Promise<{
+export const resolveCompany = cache(async function resolveCompany(companyIdOrSlug?: string): Promise<{
   company: Company | null
   companyId: string
   isMaster: boolean
@@ -87,9 +121,7 @@ export async function resolveCompany(companyIdOrSlug?: string): Promise<{
   }
 
   if (!target || target === 'infinite-smells' || target === INFINITE_SMELLS_COMPANY_ID) {
-    // 1. Intentar resolver por INFINITE_SMELLS_COMPANY_ID
     let master = await getCompanyBySlugOrId(INFINITE_SMELLS_COMPANY_ID)
-    // 2. Fallback dinámico si no coincide: buscar la empresa del dueño por slug 'infinite-smells'
     if (!master) {
       master = await getCompanyBySlugOrId('infinite-smells')
     }
@@ -114,7 +146,7 @@ export async function resolveCompany(companyIdOrSlug?: string): Promise<{
   }
   const resolvedId = master?.id || INFINITE_SMELLS_COMPANY_ID
   return { company: master, companyId: resolvedId, isMaster: true }
-}
+})
 
 export async function getPublicMotherBottles(): Promise<MotherBottle[]> {
   try {
@@ -162,19 +194,23 @@ export async function getPublicWholesalePrices(): Promise<Record<string, number>
     }
     return {}
   } catch {
-    return [] as any
+    return {}
   }
 }
 
 /**
- * Obtiene el catálogo de productos específico de la empresa indicada,
- * sincronizando estrictamente la disponibilidad y existencia en tiempo real con la tabla inventory.
+ * Obtiene el catálogo de productos de la empresa indicada.
+ * Optimizado para enviar un payload ligero a las tarjetas del catálogo sin campos pesados redundantes.
  */
 export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProduct[]> {
   const { companyId, isMaster } = await resolveCompany(companyIdOrSlug)
   const db = serverClient()
 
-  let prodsQuery = db.from('catalog_products').select('*')
+  let prodsQuery = db
+    .from('catalog_products')
+    .select(
+      'id, company_id, name, slug, brand, sku, price, original_price, wholesale_price, discount_percent, image_url, in_stock, availability, featured, active, size_type, size_value, parent_id, category_id, notes, description',
+    )
   if (isMaster) {
     prodsQuery = prodsQuery.or(`company_id.eq.${companyId},company_id.is.null`)
   } else {
@@ -199,16 +235,13 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
   const activeStores = (storesRes.data ?? []).filter((s) => s.active)
   let onlineStore = activeStores.find((s) => s.is_online)
 
-  // Si la empresa tiene tiendas activas pero ninguna está marcada como is_online, activar la primera automáticamente
   if (!onlineStore && activeStores.length > 0) {
     const firstStore = activeStores[0]
     try {
       await db.from('stores').update({ is_online: true }).eq('id', firstStore.id)
       firstStore.is_online = true
       onlineStore = firstStore
-    } catch {
-      // Continuar incluso si el índice stores_single_online bloquea el update en BD
-    }
+    } catch {}
   }
 
   const targetStoreIds = onlineStore ? [onlineStore.id] : activeStores.map((s) => s.id)
@@ -226,7 +259,7 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
       stockByProduct.set(inv.product_id, current + Number(inv.quantity || 0))
     }
   } else {
-    const prodIds = ((prodsRes.data ?? []) as CatalogProduct[]).map((p) => p.id)
+    const prodIds = ((prodsRes.data ?? []) as any[]).map((p) => p.id)
     if (prodIds.length > 0) {
       const { data: invRows } = await db
         .from('inventory')
@@ -252,11 +285,10 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
     }
   }
 
-  const rawList = ((prodsRes.data ?? []) as CatalogProduct[]).map((p) => {
+  const rawList = ((prodsRes.data ?? []) as any[]).map((p) => {
     const bottle = bottlesByProduct.get(p.id)
     const hasDecants = Boolean(bottle && Number(bottle.remainingMl) >= 5)
 
-    // Sincronización exacta con el inventario de la empresa
     let inStock = p.in_stock
     let availability: 'in' | 'low' | 'out' = p.availability
 
@@ -284,7 +316,11 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
       }
     }
 
-    const wPrice = wholesaleMap[p.id] ? Number(wholesaleMap[p.id]) : p.wholesale_price ? Number(p.wholesale_price) : null
+    const wPrice = wholesaleMap[p.id]
+      ? Number(wholesaleMap[p.id])
+      : p.wholesale_price
+      ? Number(p.wholesale_price)
+      : null
 
     const rawBrand = p.brand ? p.brand.trim() : null
     const normalizedBrand =
@@ -295,6 +331,8 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
     return {
       ...p,
       brand: normalizedBrand,
+      // Reducción quirúrgica de peso de payload: en la grilla del catálogo solo se necesita un extracto ligero
+      description: p.description ? String(p.description).slice(0, 80) : null,
       price: Number(p.price),
       wholesale_price: wPrice && wPrice > 0 ? wPrice : null,
       original_price: p.original_price ? Number(p.original_price) : null,
@@ -304,19 +342,18 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
       has_decants: hasDecants,
       remaining_ml: bottle ? Number(bottle.remainingMl) : undefined,
       decants: decantsObj,
-      size_type: (p as any).size_type || null,
-      size_value: (p as any).size_value || null,
-      parent_id: (p as any).parent_id || null,
+      size_type: p.size_type || null,
+      size_value: p.size_value || null,
+      parent_id: p.parent_id || null,
       variant_count: variantCounts.get(p.id) || 0,
-    }
+    } as CatalogProduct
   })
 
   return rawList.filter((p) => !p.slug.endsWith('-decant-5ml') && !p.slug.endsWith('-decant-10ml'))
 }
 
 /**
- * Obtiene el detalle de un producto por su slug, validando la empresa correspondiente
- * y sincronizando la disponibilidad con el inventario real.
+ * Obtiene el detalle completo de un producto por su slug, con su descripción íntegra e inventario.
  */
 export async function getProductBySlug(slug: string, companyIdOrSlug?: string): Promise<CatalogProduct | null> {
   const { companyId, isMaster } = await resolveCompany(companyIdOrSlug)
@@ -332,7 +369,6 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
   const { data } = await query.maybeSingle()
   if (!data) return null
 
-  // Asegurar descripción completa y marca normalizada desde la tabla de productos
   try {
     const { data: prodData } = await db.from('products').select('*').eq('id', data.id).maybeSingle()
     const foundDesc =
@@ -351,7 +387,10 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
     }
 
     const currentBrand = prodData?.brand || data.brand
-    if (currentBrand && (currentBrand.trim().toUpperCase() === 'LATAFFA' || currentBrand.trim().toUpperCase() === 'LATTAFA')) {
+    if (
+      currentBrand &&
+      (currentBrand.trim().toUpperCase() === 'LATAFFA' || currentBrand.trim().toUpperCase() === 'LATTAFA')
+    ) {
       data.brand = 'LATTAFA'
     }
   } catch (err) {
@@ -425,9 +464,12 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
     }
   }
 
-  const wPrice = wholesaleMap[data.id] ? Number(wholesaleMap[data.id]) : data.wholesale_price ? Number(data.wholesale_price) : null
+  const wPrice = wholesaleMap[data.id]
+    ? Number(wholesaleMap[data.id])
+    : data.wholesale_price
+    ? Number(data.wholesale_price)
+    : null
 
-  // Obtener variantes asociadas (mismo padre o hijos del padre)
   const parentId = (data as any).parent_id || data.id
   let rawVariants: any[] = []
   const variantStockMap = new Map<string, number>()
@@ -472,7 +514,11 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
       return {
         ...v,
         price: Number(v.price),
-        wholesale_price: wholesaleMap[v.id] ? Number(wholesaleMap[v.id]) : v.wholesale_price ? Number(v.wholesale_price) : null,
+        wholesale_price: wholesaleMap[v.id]
+          ? Number(wholesaleMap[v.id])
+          : v.wholesale_price
+          ? Number(v.wholesale_price)
+          : null,
         original_price: v.original_price ? Number(v.original_price) : null,
         discount_percent: v.discount_percent ? Number(v.discount_percent) : 0,
         in_stock: vInStock,
@@ -503,9 +549,15 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
 }
 
 /**
- * Obtiene las categorías de la empresa activa.
+ * Obtiene las categorías de la empresa activa con caché de 60s.
  */
 export async function getCategories(companyIdOrSlug?: string): Promise<Category[]> {
+  const cacheKey = (companyIdOrSlug || 'default').toLowerCase()
+  const cached = categoriesCache.get(cacheKey)
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.data
+  }
+
   const { companyId, isMaster } = await resolveCompany(companyIdOrSlug)
   const db = serverClient()
 
@@ -517,9 +569,8 @@ export async function getCategories(companyIdOrSlug?: string): Promise<Category[
   }
 
   const { data } = await query.order('sort_order')
-  const cats = ((data ?? []) as Category[])
+  const cats = (data ?? []) as Category[]
 
-  // Asegurar que exista la categoría 'Decants' para filtrar en el catálogo
   const hasDecants = cats.some((c) => c.slug === 'decants' || c.slug === 'decant')
   if (!hasDecants && isMaster) {
     cats.push({
@@ -530,10 +581,18 @@ export async function getCategories(companyIdOrSlug?: string): Promise<Category[
       active: true,
     })
   }
+
+  categoriesCache.set(cacheKey, { data: cats, expiresAt: Date.now() + TTL_MS })
   return cats
 }
 
 export async function getPublicStores(companyIdOrSlug?: string): Promise<Store[]> {
+  const cacheKey = (companyIdOrSlug || 'default').toLowerCase()
+  const cached = storesCache.get(cacheKey)
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.data
+  }
+
   const { companyId, isMaster } = await resolveCompany(companyIdOrSlug)
   const db = serverClient()
 
@@ -545,17 +604,25 @@ export async function getPublicStores(companyIdOrSlug?: string): Promise<Store[]
   }
 
   const { data } = await query.order('name')
-  return ((data ?? []) as Store[])
+  const stores = (data ?? []) as Store[]
+  storesCache.set(cacheKey, { data: stores, expiresAt: Date.now() + TTL_MS })
+  return stores
 }
 
 /**
- * Obtiene los ajustes públicos (identidad, WhatsApp, envío, redes) según la empresa activa.
+ * Obtiene los ajustes públicos según la empresa activa.
+ * Memorizado por petición y en memoria con TTL de 60s.
  */
-export async function getPublicSettings(companyIdOrSlug?: string): Promise<PublicSettings> {
+export const getPublicSettings = cache(async function getPublicSettings(companyIdOrSlug?: string): Promise<PublicSettings> {
+  const cacheKey = (companyIdOrSlug || 'default').toLowerCase()
+  const cached = publicSettingsCache.get(cacheKey)
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.data
+  }
+
   const { company, isMaster } = await resolveCompany(companyIdOrSlug)
   const db = serverClient()
 
-  // 0. Resolver plantilla visual activa si la empresa tiene una asignada
   let activeTemplate: import('./types').TemplateBranding | null = null
   const targetTemplateId = company?.active_template_id
 
@@ -580,9 +647,7 @@ export async function getPublicSettings(companyIdOrSlug?: string): Promise<Publi
           bannerUrl: tmpl.banner_url || null,
         }
       }
-    } catch {
-      // Continuar con fallback
-    }
+    } catch {}
   }
 
   if (!isMaster && company) {
@@ -591,11 +656,12 @@ export async function getPublicSettings(companyIdOrSlug?: string): Promise<Publi
     const baseFee = Number(map.shipping_fee ?? 150)
     const feeDelivery = map.shipping_fee_delivery !== undefined ? Number(map.shipping_fee_delivery) : baseFee
     const feeSfm = map.shipping_fee_sfm !== undefined ? Number(map.shipping_fee_sfm) : baseFee
-    const feeOtherCity = map.shipping_fee_other_city !== undefined
-      ? Number(map.shipping_fee_other_city)
-      : map.shipping_fee_otra_ciudad !== undefined
-      ? Number(map.shipping_fee_otra_ciudad)
-      : 300
+    const feeOtherCity =
+      map.shipping_fee_other_city !== undefined
+        ? Number(map.shipping_fee_other_city)
+        : map.shipping_fee_otra_ciudad !== undefined
+        ? Number(map.shipping_fee_otra_ciudad)
+        : 300
 
     const logoUrl = activeTemplate?.logoUrl || company.logo_url || (map.logo_url ? String(map.logo_url) : undefined)
     const slogan = map.catalog_slogan ? String(map.catalog_slogan) : undefined
@@ -610,11 +676,11 @@ export async function getPublicSettings(companyIdOrSlug?: string): Promise<Publi
     let bankAccounts: BankAccount[] = []
     if (Array.isArray(map.bank_accounts)) {
       bankAccounts = (map.bank_accounts as BankAccount[]).filter(
-        (b) => b && typeof b === 'object' && b.bank && b.account
+        (b) => b && typeof b === 'object' && b.bank && b.account,
       )
     }
 
-    return {
+    const result: PublicSettings = {
       name: activeTemplate?.name || company.name || String(map.business_name ?? BRAND),
       whatsapp: wa || FALLBACK_WHATSAPP,
       logoUrl,
@@ -634,6 +700,9 @@ export async function getPublicSettings(companyIdOrSlug?: string): Promise<Publi
       bankAccounts,
       template: activeTemplate,
     }
+
+    publicSettingsCache.set(cacheKey, { data: result, expiresAt: Date.now() + TTL_MS })
+    return result
   }
 
   // Ajustes de Infinite Smells (matriz)
@@ -671,7 +740,7 @@ export async function getPublicSettings(companyIdOrSlug?: string): Promise<Publi
       }
     } catch {}
   }
-  // Si para Infinite Smells aún no se han configurado cuentas en BD, proporcionar las predeterminadas de Infinite Smells
+
   if (bankAccounts.length === 0 && (!rawBankVal || rawBankVal === '')) {
     bankAccounts = [
       {
@@ -701,7 +770,7 @@ export async function getPublicSettings(companyIdOrSlug?: string): Promise<Publi
     ]
   }
 
-  return {
+  const result: PublicSettings = {
     name: activeTemplate?.name || String(map.get('business_name') ?? BRAND),
     whatsapp: wa || FALLBACK_WHATSAPP,
     logoUrl,
@@ -721,4 +790,7 @@ export async function getPublicSettings(companyIdOrSlug?: string): Promise<Publi
     bankAccounts,
     template: activeTemplate,
   }
-}
+
+  publicSettingsCache.set(cacheKey, { data: result, expiresAt: Date.now() + TTL_MS })
+  return result
+})
