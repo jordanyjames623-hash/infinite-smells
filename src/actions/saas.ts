@@ -906,6 +906,25 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
 
     const planName = dbPlan?.name || defaultPlan.name || 'Plan Free'
 
+    // 7. Cargar plantilla visual activa de la empresa si tiene una configurada
+    let activeTemplate: import('@/lib/types').VisualTemplate | null = null
+    if (activeCompany?.active_template_id) {
+      try {
+        const { data: tmpl } = await admin
+          .from('templates')
+          .select('id, name, description, logo_url, primary_color, secondary_color, accent_color, font_family, banner_url, is_active')
+          .eq('id', activeCompany.active_template_id)
+          .eq('is_active', true)
+          .maybeSingle()
+
+        if (tmpl) {
+          activeTemplate = tmpl as import('@/lib/types').VisualTemplate
+        }
+      } catch (tmplErr) {
+        console.warn('Aviso al cargar plantilla activa:', tmplErr)
+      }
+    }
+
     return {
       success: true,
       profile: profile as Profile,
@@ -913,6 +932,7 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
       companies: allowedCompanies,
       activeCompany,
       activeCompanyId,
+      activeTemplate,
       planId,
       planName,
       planLimits,

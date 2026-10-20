@@ -34,7 +34,7 @@ export function AddToCartButton({ id, disabled = false, compact = false, label }
   if (qty > 0) {
     return (
       <div
-        className={`flex w-full items-center justify-between rounded-full border border-army-800 bg-[#34d399] hover:bg-[#10b981] text-[#0b1712] text-sand-50 shadow-sm ${
+        className={`btn-cart-action flex w-full items-center justify-between rounded-full border border-army-800 bg-[#34d399] hover:bg-[#10b981] text-[#0b1712] text-sand-50 shadow-sm ${
           compact ? 'px-2 py-1' : 'px-3 py-1.5'
         }`}
       >
@@ -83,7 +83,7 @@ export function AddToCartButton({ id, disabled = false, compact = false, label }
         e.stopPropagation()
         add(id, 1)
       }}
-      className={`group/btn flex w-full items-center justify-center gap-1.5 rounded-full border border-army-800 bg-[#34d399] hover:bg-[#10b981] text-[#0b1712] font-medium text-sand-50 shadow-sm transition hover:bg-[#34d399] hover:bg-[#10b981] text-[#0b1712] active:scale-95 ${
+      className={`btn-cart-action group/btn flex w-full items-center justify-center gap-1.5 rounded-full border border-army-800 bg-[#34d399] hover:bg-[#10b981] text-[#0b1712] font-medium text-sand-50 shadow-sm transition active:scale-95 ${
         compact ? 'py-1.5 text-xs' : 'py-3 text-sm'
       }`}
     >
@@ -115,7 +115,7 @@ export function AddWithQuantity({ id, disabled = false }: { id: string; disabled
   // Si ya está agregado al carrito, se sincroniza el control directamente con el carrito
   if (inCartQty > 0) {
     return (
-      <div className="flex w-full items-center justify-between rounded-full border border-army-800 bg-[#34d399] hover:bg-[#10b981] text-[#0b1712] px-4 py-2 text-sand-50 shadow-sm">
+      <div className="btn-cart-action flex w-full items-center justify-between rounded-full border border-army-800 bg-[#34d399] hover:bg-[#10b981] text-[#0b1712] px-4 py-2 text-sand-50 shadow-sm">
         <button
           type="button"
           onClick={() => {
@@ -154,7 +154,7 @@ export function AddWithQuantity({ id, disabled = false }: { id: string; disabled
         <button
           type="button"
           onClick={() => setLocalQty((prev) => Math.max(1, prev - 1))}
-          className="flex h-8 w-8 items-center justify-center rounded-full text-army-900 transition hover:bg-[#34d399] hover:bg-[#10b981] text-[#0b1712]/5"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-army-900 transition hover:bg-black/5"
           aria-label="Disminuir"
         >
           <Minus size={15} />
@@ -163,7 +163,7 @@ export function AddWithQuantity({ id, disabled = false }: { id: string; disabled
         <button
           type="button"
           onClick={() => setLocalQty((prev) => prev + 1)}
-          className="flex h-8 w-8 items-center justify-center rounded-full text-army-900 transition hover:bg-[#34d399] hover:bg-[#10b981] text-[#0b1712]/5"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-army-900 transition hover:bg-black/5"
           aria-label="Aumentar"
         >
           <Plus size={15} />
@@ -173,7 +173,7 @@ export function AddWithQuantity({ id, disabled = false }: { id: string; disabled
       <button
         type="button"
         onClick={() => add(id, localQty)}
-        className="flex flex-1 items-center justify-center gap-2 rounded-full border border-army-800 bg-[#34d399] hover:bg-[#10b981] text-[#0b1712] py-3.5 text-sm font-medium text-sand-50 shadow-sm transition hover:bg-[#34d399] hover:bg-[#10b981] text-[#0b1712] active:scale-95"
+        className="btn-cart-action flex flex-1 items-center justify-center gap-2 rounded-full border border-army-800 bg-[#34d399] hover:bg-[#10b981] text-[#0b1712] py-3.5 text-sm font-medium text-sand-50 shadow-sm transition active:scale-95"
       >
         <ShoppingBag size={16} />
         <span>Agregar al carrito</span>

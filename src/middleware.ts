@@ -201,38 +201,89 @@ export async function middleware(request: NextRequest) {
     }
   } else {
     // Dominio raíz (infinite-smells.com) o modo de transición (infinite-smells-gmss.vercel.app / localhost)
-    let ownerTenant = getCachedTenant('infinite-smells')
-    if (ownerTenant === undefined) {
-      const { data: comp } = await supabase
-        .from('companies')
-        .select('id, slug, name, status, settings')
-        .eq('slug', 'infinite-smells')
-        .maybeSingle()
+    const catalogMatch = path.match(/^\/(?:catalogo|tienda)\/([^/?#]+)/)
+    const urlTenantSlug = catalogMatch
+      ? catalogMatch[1]
+      : request.nextUrl.searchParams.get('empresa') || request.nextUrl.searchParams.get('c')
 
-      if (comp) {
-        ownerTenant = {
-          id: comp.id,
-          slug: comp.slug,
-          name: comp.name,
-          active: comp.status === 'active',
-          settings: (comp.settings as Record<string, unknown>) || {},
-          cachedAt: Date.now(),
+    let clientTenant: CachedTenant | null = null
+    if (urlTenantSlug && urlTenantSlug !== 'infinite-smells') {
+      const sub = urlTenantSlug.toLowerCase().trim()
+      let cached = getCachedTenant(sub)
+      if (cached === undefined) {
+        const { data: comp } = await supabase
+          .from('companies')
+          .select('id, slug, name, status, settings')
+          .eq('slug', sub)
+          .maybeSingle()
+
+        if (comp && comp.status !== 'inactive' && comp.status !== 'suspended') {
+          cached = {
+            id: comp.id,
+            slug: comp.slug,
+            name: comp.name,
+            active: comp.status === 'active',
+            settings: (comp.settings as Record<string, unknown>) || {},
+            cachedAt: Date.now(),
+          }
+          setCachedTenant(sub, cached)
+        } else {
+          setCachedTenant(sub, null)
+          cached = null
         }
-        setCachedTenant('infinite-smells', ownerTenant)
-      } else {
-        ownerTenant = null
       }
+      clientTenant = cached || null
     }
 
-    const ownerCompanyId = ownerTenant?.id || getOwnerCompanyId()
-    const ownerCompanyName = ownerTenant?.name || 'Infinite Smells'
+    if (clientTenant) {
+      requestHeaders.set('x-company-id', clientTenant.id)
+      requestHeaders.set('x-company-slug', clientTenant.slug)
+      requestHeaders.set('x-company-name', clientTenant.name)
+      requestHeaders.set('x-is-admin-host', '0')
+      requestHeaders.set('x-tenant-subdomain', clientTenant.slug)
+    } else {
+      let ownerTenant = getCachedTenant('infinite-smells')
+      if (ownerTenant === undefined) {
+        const { data: comp } = await supabase
+          .from('companies')
+          .select('id, slug, name, status, settings')
+          .eq('slug', 'infinite-smells')
+          .maybeSingle()
 
-    requestHeaders.set('x-company-id', ownerCompanyId)
-    requestHeaders.set('x-company-slug', 'infinite-smells')
-    requestHeaders.set('x-company-name', ownerCompanyName)
-    requestHeaders.set('x-is-admin-host', '0')
-    requestHeaders.set('x-tenant-subdomain', '')
+        if (comp) {
+          ownerTenant = {
+            id: comp.id,
+            slug: comp.slug,
+            name: comp.name,
+            active: comp.status === 'active',
+            settings: (comp.settings as Record<string, unknown>) || {},
+            cachedAt: Date.now(),
+          }
+          setCachedTenant('infinite-smells', ownerTenant)
+        } else {
+          ownerTenant = null
+        }
+      }
+
+      const ownerCompanyId = ownerTenant?.id || getOwnerCompanyId()
+      const ownerCompanyName = ownerTenant?.name || 'Infinite Smells'
+
+      requestHeaders.set('x-company-id', ownerCompanyId)
+      requestHeaders.set('x-company-slug', 'infinite-smells')
+      requestHeaders.set('x-company-name', ownerCompanyName)
+      requestHeaders.set('x-is-admin-host', '0')
+      requestHeaders.set('x-tenant-subdomain', '')
+    }
   }
+
+  // Sincronizar headers de tenant resueltos en la respuesta downstream
+  const priorCookies = response.cookies.getAll()
+  response = NextResponse.next({
+    request: {
+      headers: requestHeaders,
+    },
+  })
+  priorCookies.forEach((c) => response.cookies.set(c))
 
   // 5. Control de acceso administrativo (OPTIMIZACIÓN: getUser solo se ejecuta en rutas admin)
   const isProtectedAdmin = path.startsWith('/admin') && !path.startsWith('/admin/login') && !path.startsWith('/admin/registro')

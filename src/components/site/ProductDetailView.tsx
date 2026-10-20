@@ -89,7 +89,7 @@ export function ProductDetailView({
                       onClick={() => setSelectedProduct(v)}
                       className={`px-3.5 py-2 rounded-2xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
                         isSelected
-                          ? 'bg-army-800 text-white shadow-lift ring-2 ring-emerald-500/30'
+                          ? 'variant-pill-active bg-army-800 text-white shadow-lift ring-2 ring-emerald-500/30'
                           : 'bg-white/80 text-army-900 border border-black/10 hover:bg-white hover:border-black/20'
                       }`}
                     >
@@ -114,18 +114,21 @@ export function ProductDetailView({
             selectedProduct.original_price &&
             Number(selectedProduct.original_price) > Number(selectedProduct.price) ? (
               <div className="flex flex-wrap items-baseline gap-3">
-                <span className="font-display text-4xl sm:text-5xl font-semibold text-emerald-800">
+                <span className="product-price font-display text-4xl sm:text-5xl font-semibold text-emerald-800">
                   {money(selectedProduct.price)}
                 </span>
                 <span className="text-2xl text-black/40 line-through tabular-nums">
                   {money(selectedProduct.original_price)}
                 </span>
-                <span className="rounded-full bg-gradient-to-r from-amber-600 to-red-600 px-3 py-1 text-xs font-bold text-white shadow-sm">
+                <span
+                  className="rounded-full bg-gradient-to-r from-amber-600 to-red-600 px-3 py-1 text-xs font-bold text-white shadow-sm"
+                  style={{ background: 'linear-gradient(135deg, var(--template-primary, #d97706), var(--template-accent, #dc2626))' }}
+                >
                   -{selectedProduct.discount_percent}% OFERTA
                 </span>
               </div>
             ) : (
-              <p className="font-display text-4xl sm:text-5xl font-semibold text-army-800">
+              <p className="product-price font-display text-4xl sm:text-5xl font-semibold text-army-800">
                 {money(selectedProduct.price)}
               </p>
             )}

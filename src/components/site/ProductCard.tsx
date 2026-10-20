@@ -261,7 +261,7 @@ export function ProductCard({
                   </span>
                 </div>
               ) : null}
-              <span className="font-display text-lg font-bold text-army-950 dark:text-emerald-400 tabular-nums">
+              <span className="product-price font-display text-lg font-bold text-army-950 dark:text-emerald-400 tabular-nums">
                 {money(currentPrice)}
               </span>
               {p.has_decants && (

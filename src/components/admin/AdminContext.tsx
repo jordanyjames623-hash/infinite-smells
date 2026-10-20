@@ -37,6 +37,7 @@ export interface AdminCtx {
   }
   planFeatures: Record<string, boolean>
   permissions: Record<string, RolePermission>
+  activeTemplate?: import('@/lib/types').VisualTemplate | null
 }
 
 export const AdminContext = createContext<AdminCtx | null>(null)

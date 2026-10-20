@@ -49,7 +49,7 @@ import {
 import { getSupabase } from '@/lib/supabase/client'
 import { LogoMark } from '@/components/site/Logo'
 import { AdminContext, type AdminCtx } from './AdminContext'
-import type { Company, Profile, Role, RolePermission, Store } from '@/lib/types'
+import type { Company, Profile, Role, RolePermission, Store, VisualTemplate } from '@/lib/types'
 import { loadAdminShellDataAction, confirmTenantEmailAction } from '@/actions/saas'
 import { getUnreadAlertsCountAction } from '@/actions/alerts'
 import { signOutServerAction } from '@/actions/auth'
@@ -146,6 +146,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [companies, setCompanies] = useState<Company[]>([])
   const [companyId, setCompanyIdState] = useState('c0000000-0000-0000-0000-000000000001')
   const [company, setCompany] = useState<Company | null>(null)
+  const [activeTemplate, setActiveTemplate] = useState<VisualTemplate | null>(null)
   const [permissions, setPermissions] = useState<Record<string, RolePermission>>({})
   const [planId, setPlanId] = useState('free')
   const [planName, setPlanName] = useState<string>('Plan Free')
@@ -363,6 +364,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       if (res.planName) setPlanName(res.planName)
       if (res.planLimits) setPlanLimits(res.planLimits)
       if (res.planFeatures) setPlanFeatures(res.planFeatures)
+      setActiveTemplate((res as any).activeTemplate || null)
       setState('ready')
 
       // Sincronizar localStorage con la empresa verdaderamente activa del usuario
@@ -410,6 +412,18 @@ export function AdminShell({ children }: { children: ReactNode }) {
   // Logo dinámico y aislado de la empresa activa
   const activeCompanyLogo =
     company?.logo_url || ((company?.settings as Record<string, any>)?.logo_url as string | undefined) || ''
+
+  const isMasterCompany = companyId === 'c0000000-0000-0000-0000-000000000001' || company?.slug === 'infinite-smells'
+  const isSuperAdminSection = pathname.startsWith('/super-admin')
+  const hasActiveTemplate = Boolean(activeTemplate && !isMasterCompany && !isSuperAdminSection)
+
+  const panelDisplayName = hasActiveTemplate
+    ? activeTemplate?.name || company?.name || 'Mi Tienda'
+    : company?.name || 'Infinite Platform'
+
+  const panelLogoUrl = hasActiveTemplate
+    ? activeTemplate?.logo_url || activeCompanyLogo
+    : activeCompanyLogo
 
   const myStores = useMemo(
     () => stores.filter((s) => s.active && (isManager || myIds.includes(s.id))),
@@ -739,6 +753,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     planLimits,
     planFeatures,
     permissions,
+    activeTemplate,
   }
 
   const navList = (
@@ -825,10 +840,60 @@ export function AdminShell({ children }: { children: ReactNode }) {
           adminTheme === 'light' ? 'admin-light bg-[#f7f5ee] text-[#161c16]' : 'bg-[#07130b] text-sand-50'
         } lg:grid lg:grid-cols-[280px_1fr]`}
       >
+        {hasActiveTemplate && activeTemplate && (
+          <style
+            dangerouslySetInnerHTML={{
+              __html: `
+                .admin-shell {
+                  --admin-primary: ${activeTemplate.primary_color};
+                  --admin-accent: ${activeTemplate.accent_color || activeTemplate.primary_color};
+                  --admin-secondary: ${activeTemplate.secondary_color || activeTemplate.primary_color};
+                  ${activeTemplate.font_family ? `--font-display: '${activeTemplate.font_family}', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;` : ''}
+                }
+                .admin-shell .btn-primary,
+                .admin-shell button.btn-primary {
+                  background-color: var(--admin-primary) !important;
+                  border-color: var(--admin-accent) !important;
+                  color: #ffffff !important;
+                }
+                .admin-shell .btn-primary:hover {
+                  filter: brightness(1.1);
+                }
+                .admin-shell aside nav a[class*="bg-white/[0.08]"] {
+                  border-color: color-mix(in srgb, var(--admin-primary) 50%, transparent) !important;
+                  background-color: color-mix(in srgb, var(--admin-primary) 15%, transparent) !important;
+                }
+                .admin-shell aside nav a[class*="bg-white/[0.08]"] svg {
+                  color: var(--admin-accent) !important;
+                }
+                .admin-shell nav a[title*="Crear Venta"],
+                .admin-shell nav a[title*="POS"] {
+                  background: linear-gradient(135deg, var(--admin-primary), var(--admin-accent)) !important;
+                  color: #ffffff !important;
+                  box-shadow: 0 10px 25px -5px color-mix(in srgb, var(--admin-primary) 50%, transparent) !important;
+                }
+                .admin-shell aside .border-emerald-400\\/40,
+                .admin-shell aside .border-emerald-500\\/20 {
+                  border-color: color-mix(in srgb, var(--admin-primary) 40%, transparent) !important;
+                }
+                .admin-shell aside .text-emerald-400 {
+                  color: var(--admin-primary) !important;
+                }
+                .admin-shell .admin-ambient-primary {
+                  background-color: color-mix(in srgb, var(--admin-primary) 25%, transparent) !important;
+                }
+                .admin-shell .admin-ambient-accent {
+                  background-color: color-mix(in srgb, var(--admin-accent) 20%, transparent) !important;
+                }
+              `,
+            }}
+          />
+        )}
+
         {/* Capas ambientales de profundidad Liquid Glass */}
         <div aria-hidden className="fixed inset-0 -z-10 pointer-events-none">
-          <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-army-700/20 blur-[130px]" />
-          <div className="absolute top-1/3 -right-32 w-[30rem] h-[30rem] rounded-full bg-emerald-900/15 blur-[150px]" />
+          <div className="admin-ambient-primary absolute -top-32 -left-32 w-96 h-96 rounded-full bg-army-700/20 blur-[130px]" />
+          <div className="admin-ambient-accent absolute top-1/3 -right-32 w-[30rem] h-[30rem] rounded-full bg-emerald-900/15 blur-[150px]" />
           <div className="absolute -bottom-32 left-1/3 w-96 h-96 rounded-full bg-sand-300/5 blur-[140px]" />
         </div>
 
@@ -843,10 +908,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
           <div className="flex flex-col overflow-hidden">
             {/* Branding Negocio Activo / Infinite Platform */}
             <div className="mb-6 flex items-center gap-3 px-2 text-sand-50">
-              {activeCompanyLogo ? (
+              {panelLogoUrl ? (
                 <img
-                  src={activeCompanyLogo}
-                  alt={company?.name || 'Logo'}
+                  src={panelLogoUrl}
+                  alt={panelDisplayName}
                   className="h-9 w-9 rounded-2xl object-cover border border-emerald-400/40 shadow-md shrink-0"
                   onError={(e) => {
                     ;(e.target as HTMLElement).style.display = 'none'
@@ -856,11 +921,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 <LogoMark className="h-7 w-7 text-sand-200" />
               )}
               <div className="min-w-0 flex-1">
-                <span className="font-display text-base font-semibold tracking-wider block text-sand-50 truncate" title={company?.name || 'Infinite Platform'}>
-                  {company?.name || 'Infinite Platform'}
+                <span className="font-display text-base font-semibold tracking-wider block text-sand-50 truncate" title={panelDisplayName}>
+                  {panelDisplayName}
                 </span>
                 <span className="text-[10px] uppercase tracking-[0.2em] text-sand-200/50 block truncate">
-                  {company ? 'Panel de Control' : 'Enterprise Suite'}
+                  {hasActiveTemplate ? 'Panel de Control' : company ? 'Panel de Control' : 'Enterprise Suite'}
                 </span>
               </div>
             </div>
@@ -950,10 +1015,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
             {/* VISTA MÓVIL: App Bar Nativa (lg:hidden) */}
             <div className="flex items-center gap-2.5 lg:hidden min-w-0">
               <Link href="/admin" className="flex items-center gap-2 min-w-0">
-                {activeCompanyLogo ? (
+                {panelLogoUrl ? (
                   <img
-                    src={activeCompanyLogo}
-                    alt={company?.name || 'Logo'}
+                    src={panelLogoUrl}
+                    alt={panelDisplayName}
                     className="h-8 w-8 rounded-xl object-cover border border-emerald-400/40 shadow-sm shrink-0"
                     onError={(e) => {
                       ;(e.target as HTMLElement).style.display = 'none'
@@ -961,12 +1026,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
                   />
                 ) : (
                   <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-emerald-600 to-army-800 border border-emerald-400/30 grid place-items-center text-white font-extrabold text-xs shadow-sm shrink-0">
-                    {(company?.name || 'IS').slice(0, 2).toUpperCase()}
+                    {panelDisplayName.slice(0, 2).toUpperCase()}
                   </div>
                 )}
                 <div className="min-w-0">
                   <span className="font-display text-sm font-bold text-sand-50 block truncate max-w-[130px] leading-tight">
-                    {company?.name || 'Infinite Smells'}
+                    {panelDisplayName}
                   </span>
                   <div className="flex items-center gap-1">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
