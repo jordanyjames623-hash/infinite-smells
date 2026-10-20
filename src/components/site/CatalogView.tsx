@@ -59,7 +59,11 @@ export function CatalogView({
   // Y si es catálogo normal, se muestran los productos activos como siempre.
   const baseProducts = useMemo(() => {
     if (isWholesale) {
-      return products.filter((p) => p.wholesale_price !== null && Number(p.wholesale_price) > 0)
+      return products.filter((p) => {
+        const has1 = p.wholesale_price !== null && Number(p.wholesale_price) > 0
+        const has2 = p.wholesale_price_2 !== null && Number(p.wholesale_price_2) > 0
+        return has1 || has2
+      })
     }
     return products
   }, [products, isWholesale])
@@ -175,6 +179,9 @@ export function CatalogView({
                   </h2>
                   <span className="rounded-full bg-purple-700 text-white border border-purple-800 px-3 py-0.5 text-xs font-mono font-extrabold shadow-sm">
                     {wholesaleCustomer.code}
+                  </span>
+                  <span className="rounded-full bg-purple-100 text-purple-900 border border-purple-300 px-2.5 py-0.5 text-[11px] font-extrabold shadow-xs">
+                    {wholesaleCustomer.tier === 2 ? 'Nivel 2: Mayorista' : 'Nivel 1: Al Mayor'}
                   </span>
                 </div>
                 <p className="text-xs text-purple-950 mt-1 font-medium">

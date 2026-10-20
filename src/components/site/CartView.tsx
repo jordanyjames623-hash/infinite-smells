@@ -190,7 +190,18 @@ export function CartView({
         let wsSubtotal = 0
         const wsLines = d.lines.map((l) => {
           const prod = products[l.product_id]
-          const wsPrice = prod?.wholesale_price && Number(prod.wholesale_price) > 0 ? Number(prod.wholesale_price) : l.unit_price
+          let wsPrice = l.unit_price
+          if (wholesaleCustomer?.tier === 2) {
+            if (prod?.wholesale_price_2 && Number(prod.wholesale_price_2) > 0) {
+              wsPrice = Number(prod.wholesale_price_2)
+            } else if (prod?.wholesale_price && Number(prod.wholesale_price) > 0) {
+              wsPrice = Number(prod.wholesale_price)
+            }
+          } else {
+            if (prod?.wholesale_price && Number(prod.wholesale_price) > 0) {
+              wsPrice = Number(prod.wholesale_price)
+            }
+          }
           const lineTot = wsPrice * l.quantity
           wsSubtotal += lineTot
           return {
@@ -395,7 +406,7 @@ export function CartView({
     }
 
     const wholesaleNote = isWholesale
-      ? `[PEDIDO MAYORISTA B2B] Cliente: ${wholesaleCustomer?.name || name} (Código: ${wholesaleCustomer?.code || ''})`
+      ? `[PEDIDO MAYORISTA B2B - ${wholesaleCustomer?.tier === 2 ? 'NIVEL 2 (MAYORISTA)' : 'NIVEL 1 (AL MAYOR)'}] Cliente: ${wholesaleCustomer?.name || name} (Código: ${wholesaleCustomer?.code || ''})`
       : ''
     const collabNote = appliedCollab
       ? `[Colaborador: ${appliedCollab.name} (${appliedCollab.code}) ID:${appliedCollab.id}]`

@@ -35,6 +35,7 @@ export interface WizardProduct {
   brand: string | null
   price: number
   wholesale_price?: number | null
+  wholesale_price_2?: number | null
   stock: number
   image_url?: string | null
 }
@@ -46,6 +47,7 @@ export interface WizardCustomer {
   credit_enabled?: boolean
   customer_type?: 'final' | 'wholesale'
   wholesale_code?: string | null
+  wholesale_tier?: 1 | 2 | null
   discount_percent?: number | null
   customer_codes?: any[]
   notes?: string | null
@@ -144,9 +146,19 @@ export function MobileSalesWizard({
     )
 
     if (isWholesale) {
+      let tier: 1 | 2 = 1
+      if (c.wholesale_tier === 2 || (c as any).wholesale_tier === '2') {
+        tier = 2
+      } else if ((c.customer_codes ?? []).some((k: any) => k.active && String(k.code).startsWith('MAY-') && ((k as any).wholesale_tier === 2 || (k as any).wholesale_tier === '2'))) {
+        tier = 2
+      } else if (c.notes?.includes('[NIVEL_MAYORISTA:2]') || c.notes?.includes('[TIER:2]')) {
+        tier = 2
+      }
+
       return {
         type: 'wholesale' as const,
-        label: 'Precio mayorista aplicado (cliente)',
+        label: tier === 2 ? 'Precio Mayorista aplicado (Nivel 2)' : 'Precio Al Mayor aplicado (Nivel 1)',
+        tier,
         discountPercent: 0,
       }
     }
@@ -177,10 +189,17 @@ export function MobileSalesWizard({
       .map(([id, qty]) => {
         const prod = products.find((p) => p.id === id)
         if (!prod || qty <= 0) return null
-        const defaultPrice =
-          customerBenefit?.type === 'wholesale' && prod.wholesale_price && Number(prod.wholesale_price) > 0
-            ? Number(prod.wholesale_price)
-            : prod.price
+        const defaultPrice = (() => {
+          if (customerBenefit?.type === 'wholesale') {
+            if (customerBenefit.tier === 2) {
+              const wp2 = Number(prod.wholesale_price_2)
+              if (wp2 > 0) return wp2
+            }
+            const wp1 = Number(prod.wholesale_price)
+            if (wp1 > 0) return wp1
+          }
+          return prod.price
+        })()
         const unitPrice = customPrices[id] !== undefined ? customPrices[id] : defaultPrice
         return {
           product: prod,
@@ -280,7 +299,7 @@ export function MobileSalesWizard({
 
       let benefitTag = ''
       if (customerBenefit?.type === 'wholesale') {
-        benefitTag = '[BENEFICIO:PRECIO_MAYORISTA]'
+        benefitTag = `[BENEFICIO:PRECIO_MAYORISTA_NIVEL_${customerBenefit.tier}]`
       } else if (customerBenefit?.type === 'discount') {
         benefitTag = `[BENEFICIO:DESCUENTO_${customerBenefit.discountPercent}%]`
       }

@@ -43,6 +43,7 @@ interface Editing {
   category_id: string
   price: string
   wholesale_price: string
+  wholesale_price_2: string
   cost: string
   marginPct: string
   active: boolean
@@ -66,6 +67,7 @@ const blank = (): Editing => ({
   category_id: '',
   price: '',
   wholesale_price: '',
+  wholesale_price_2: '',
   cost: '',
   marginPct: '50',
   active: true,
@@ -122,7 +124,7 @@ export default function ProductosPage() {
       }
     }
 
-    const [products, categories, costs, inv, wholesaleRes] = await Promise.all([
+    const [products, categories, costs, inv, wholesaleRes, wholesaleRes2] = await Promise.all([
       rows<Product>(prodsQ),
       rows<Category>(catsQ),
       isManager ? rows<{ product_id: string; unit_cost: number }>(supabase.from('product_costs').select('*')) : Promise.resolve([]),
@@ -130,6 +132,7 @@ export default function ProductosPage() {
         ? rows<{ product_id: string; quantity: number }>(supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId))
         : Promise.resolve([]),
       supabase.from('settings').select('value').eq('key', 'product_wholesale_prices').maybeSingle(),
+      supabase.from('settings').select('value').eq('key', 'product_wholesale_prices_2').maybeSingle(),
     ])
     let wholesalePrices: Record<string, number> = {}
     if (wholesaleRes.data?.value) {
@@ -139,7 +142,15 @@ export default function ProductosPage() {
         try { wholesalePrices = JSON.parse(wholesaleRes.data.value) } catch {}
       }
     }
-    return { products, categories, costs, inv, wholesalePrices }
+    let wholesalePrices2: Record<string, number> = {}
+    if (wholesaleRes2.data?.value) {
+      if (typeof wholesaleRes2.data.value === 'object' && !Array.isArray(wholesaleRes2.data.value)) {
+        wholesalePrices2 = wholesaleRes2.data.value as Record<string, number>
+      } else if (typeof wholesaleRes2.data.value === 'string') {
+        try { wholesalePrices2 = JSON.parse(wholesaleRes2.data.value) } catch {}
+      }
+    }
+    return { products, categories, costs, inv, wholesalePrices, wholesalePrices2 }
   }, [storeId, isManager, companyId])
 
   const costOf = useMemo(() => new Map((data.data?.costs ?? []).map((c) => [c.product_id, Number(c.unit_cost)])), [data.data])
@@ -262,7 +273,18 @@ export default function ProductosPage() {
       description: p.description ?? '',
       category_id: p.category_id ?? '',
       price: String(p.price),
-      wholesale_price: p.id && data.data?.wholesalePrices?.[p.id] ? String(data.data.wholesalePrices[p.id]) : '',
+      wholesale_price:
+        p.id && data.data?.wholesalePrices?.[p.id]
+          ? String(data.data.wholesalePrices[p.id])
+          : p.wholesale_price
+          ? String(p.wholesale_price)
+          : '',
+      wholesale_price_2:
+        p.id && data.data?.wholesalePrices2?.[p.id]
+          ? String(data.data.wholesalePrices2[p.id])
+          : (p as any).wholesale_price_2
+          ? String((p as any).wholesale_price_2)
+          : '',
       cost: curCost,
       marginPct: mStr,
       active: p.active,
@@ -440,7 +462,8 @@ export default function ProductosPage() {
         )
       }
       if (id) {
-        await saveProductWholesalePriceAction(id, edit.wholesale_price.trim() !== '' ? Number(edit.wholesale_price) : null)
+        await saveProductWholesalePriceAction(id, edit.wholesale_price.trim() !== '' ? Number(edit.wholesale_price) : null, 1)
+        await saveProductWholesalePriceAction(id, edit.wholesale_price_2.trim() !== '' ? Number(edit.wholesale_price_2) : null, 2)
       }
       if (edit.id) {
         try {
@@ -1145,13 +1168,18 @@ export default function ProductosPage() {
                       </span>
                       {data.data?.wholesalePrices?.[p.id] ? (
                         <span className="text-[10px] font-mono text-purple-300 font-bold block">
-                          👑 Mayor: {money(data.data.wholesalePrices[p.id])}
+                          👑 Al Mayor: {money(data.data.wholesalePrices[p.id])}
                         </span>
                       ) : (
                         <span className="text-[9px] text-sand-200/40 block">
                           Sin precio mayor
                         </span>
                       )}
+                      {data.data?.wholesalePrices2?.[p.id] ? (
+                        <span className="text-[10px] font-mono text-purple-200 font-bold block">
+                          👑 Mayorista: {money(data.data.wholesalePrices2[p.id])}
+                        </span>
+                      ) : null}
                     </div>
 
                     {isManager && cost !== undefined && (
@@ -1253,13 +1281,18 @@ export default function ProductosPage() {
                     <span className="font-mono text-xl font-bold text-emerald-400">{money(p.price)}</span>
                     {data.data?.wholesalePrices?.[p.id] ? (
                       <span className="text-[11px] font-mono text-purple-300 font-bold block">
-                        👑 Mayor: {money(data.data.wholesalePrices[p.id])}
+                        👑 Al Mayor: {money(data.data.wholesalePrices[p.id])}
                       </span>
                     ) : (
                       <span className="text-[10px] text-sand-200/40 block">
                         Sin precio mayor
                       </span>
                     )}
+                    {data.data?.wholesalePrices2?.[p.id] ? (
+                      <span className="text-[11px] font-mono text-purple-200 font-bold block">
+                        👑 Mayorista: {money(data.data.wholesalePrices2[p.id])}
+                      </span>
+                    ) : null}
                     {isManager && cost !== undefined && (
                       <p className="text-[11px] font-mono text-sand-200/50 mt-0.5">
                         Costo: {money(cost)} {marginPct !== null && <span className="text-emerald-300 font-bold">(+{marginPct}%)</span>}
@@ -1289,8 +1322,10 @@ export default function ProductosPage() {
               <tr className="border-b border-black/5">
                 <th className={th}>Producto</th>
                 <th className={th}>Categoría</th>
-                <th className={`${th} text-right`}>Precio</th>
+                <th className={`${th} text-right`}>PVP</th>
                 {isManager && <th className={`${th} text-right`}>Costo</th>}
+                <th className={`${th} text-right`}>Al Mayor</th>
+                <th className={`${th} text-right`}>Mayorista</th>
                 <th className={`${th} text-right`}>Existencia</th>
                 <th className={th}>Estado</th>
               </tr>
@@ -1298,6 +1333,8 @@ export default function ProductosPage() {
             <tbody>
               {filteredList.map((p) => {
                 const stock = stockOf.get(p.id) ?? 0
+                const w1 = data.data?.wholesalePrices?.[p.id] || p.wholesale_price
+                const w2 = data.data?.wholesalePrices2?.[p.id] || (p as any).wholesale_price_2
                 return (
                   <tr
                     key={p.id}
@@ -1339,6 +1376,12 @@ export default function ProductosPage() {
                     <td className={td}>{catName(p.category_id)}</td>
                     <td className={`${td} text-right tabular-nums font-mono text-emerald-400 font-bold`}>{money(p.price)}</td>
                     {isManager && <td className={`${td} text-right tabular-nums text-sand-200/55 font-mono`}>{costOf.has(p.id) ? money(costOf.get(p.id)) : '—'}</td>}
+                    <td className={`${td} text-right tabular-nums text-purple-300 font-mono text-xs font-bold`}>
+                      {w1 ? money(Number(w1)) : '—'}
+                    </td>
+                    <td className={`${td} text-right tabular-nums text-purple-200 font-mono text-xs font-bold`}>
+                      {w2 ? money(Number(w2)) : (w1 ? `${money(Number(w1))} (Respaldo)` : '—')}
+                    </td>
                     <td className={`${td} text-right tabular-nums`}>
                       <Badge tone={stock === 0 ? 'red' : stock <= 3 ? 'amber' : 'green'}>{stock}</Badge>
                     </td>
@@ -1466,7 +1509,7 @@ export default function ProductosPage() {
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
                   {/* 1. Costo */}
                   <div>
                     <label className="text-[11px] font-semibold text-sand-200/70 block mb-1">
@@ -1527,11 +1570,11 @@ export default function ProductosPage() {
                     />
                   </div>
 
-                  {/* 4. Precio al por Mayor B2B */}
+                  {/* 4. Precio Al Mayor (Nivel 1) */}
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-[11px] font-semibold text-purple-300 block flex items-center gap-1">
-                        <span>👑 Mayorista (RD$)</span>
+                        <span>👑 Al Mayor (RD$)</span>
                       </label>
                       {Number(edit.wholesale_price) > 0 && Number(edit.cost) > 0 && (
                         <span className="text-[10px] font-mono text-purple-300 font-bold shrink-0">
@@ -1545,15 +1588,39 @@ export default function ProductosPage() {
                       min="0"
                       step="1"
                       inputMode="decimal"
-                      placeholder="Vacío = Oculto B2B"
+                      placeholder="Nivel 1"
                       value={edit.wholesale_price}
                       onChange={(e) => set('wholesale_price', e.target.value)}
+                    />
+                  </div>
+
+                  {/* 5. Precio Mayorista (Nivel 2) */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-semibold text-purple-200 block flex items-center gap-1">
+                        <span>👑 Mayorista (RD$)</span>
+                      </label>
+                      {Number(edit.wholesale_price_2) > 0 && Number(edit.cost) > 0 && (
+                        <span className="text-[10px] font-mono text-purple-200 font-bold shrink-0">
+                          +{Math.round(((Number(edit.wholesale_price_2) - Number(edit.cost)) / Number(edit.cost)) * 100)}%
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      className="field !py-2 font-mono font-bold text-sm text-purple-100 !border-purple-400/40 bg-purple-900/20 placeholder:text-sand-200/30"
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputMode="decimal"
+                      placeholder="Nivel 2 (Vacío = usa Al Mayor)"
+                      value={edit.wholesale_price_2}
+                      onChange={(e) => set('wholesale_price_2', e.target.value)}
                     />
                   </div>
                 </div>
 
                 <div className="rounded-xl border border-purple-500/20 bg-purple-950/15 p-2.5 text-[11px] text-purple-200/80 leading-relaxed">
-                  ℹ️ <strong>Catálogo Mayorista:</strong> Dejar vacío para ocultar B2B. Asigna un precio para habilitarlo a mayoristas.
+                  ℹ️ <strong>Niveles Mayoristas B2B:</strong> Nivel 1 = <em>Precio Al Mayor</em>. Nivel 2 = <em>Precio Mayorista</em> (si se deja vacío, en nivel 2 se aplica automáticamente el Precio Al Mayor como respaldo).
                 </div>
 
                 {/* Presets rápidos de margen */}
@@ -1811,7 +1878,7 @@ export default function ProductosPage() {
 
                 <div>
                   <label className="text-[11px] font-semibold text-purple-300 block mb-1">
-                    👑 Mayorista (RD$)
+                    👑 Al Mayor (Nivel 1) (RD$)
                   </label>
                   <input
                     className="field !py-2 font-mono font-bold text-sm text-purple-200 !border-purple-500/40 bg-purple-950/20 placeholder:text-sand-200/30"
@@ -1819,9 +1886,25 @@ export default function ProductosPage() {
                     min="0"
                     step="1"
                     inputMode="decimal"
-                    placeholder="Vacío = Oculto B2B"
+                    placeholder="Nivel 1 (Vacío = Oculto B2B)"
                     value={edit.wholesale_price}
                     onChange={(e) => set('wholesale_price', e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-purple-200 block mb-1">
+                    👑 Mayorista (Nivel 2) (RD$)
+                  </label>
+                  <input
+                    className="field !py-2 font-mono font-bold text-sm text-purple-100 !border-purple-400/40 bg-purple-900/20 placeholder:text-sand-200/30"
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputMode="decimal"
+                    placeholder="Nivel 2 (Vacío = usa Al Mayor)"
+                    value={edit.wholesale_price_2}
+                    onChange={(e) => set('wholesale_price_2', e.target.value)}
                   />
                 </div>
               </div>

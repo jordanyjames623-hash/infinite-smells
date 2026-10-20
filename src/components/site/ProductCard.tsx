@@ -50,9 +50,25 @@ export function ProductCard({
   const productHref = activeTenant ? `/producto/${p.slug}?empresa=${activeTenant}` : `/producto/${p.slug}`
 
   const sizeLabel = formatProductSize(p.size_type, p.size_value)
-  const { isWholesale } = useCart()
+  const { isWholesale, wholesaleCustomer } = useCart()
   const [showNotes, setShowNotes] = useState(false)
   const isList = viewMode === 'list'
+
+  // Precio mayorista efectivo según el nivel (tier) del cliente activo
+  const effectiveWholesalePrice = useMemo(() => {
+    if (!isWholesale) return null
+    if (wholesaleCustomer?.tier === 2) {
+      if (p.wholesale_price_2 && Number(p.wholesale_price_2) > 0) {
+        return Number(p.wholesale_price_2)
+      }
+    }
+    if (p.wholesale_price && Number(p.wholesale_price) > 0) {
+      return Number(p.wholesale_price)
+    }
+    return null
+  }, [isWholesale, wholesaleCustomer?.tier, p.wholesale_price, p.wholesale_price_2])
+
+  const wholesaleTierLabel = wholesaleCustomer?.tier === 2 ? 'Mayorista' : 'Al Mayor'
 
   // Si tiene decants y el frasco de 100ml está agotado, selecciona automáticamente 5ml
   const [selectedVariant, setSelectedVariant] = useState<'5ml' | '10ml' | 'bottle'>(() => {
@@ -233,7 +249,7 @@ export function ProductCard({
           )}
 
           {/* Precio y Rebajas */}
-          {isWholesale && p.wholesale_price ? (
+          {isWholesale && effectiveWholesalePrice ? (
             <div className="mt-2.5 space-y-0.5">
               <div className="flex items-center gap-1.5">
                 <span className="text-[11px] text-white/50 line-through font-mono">
@@ -242,10 +258,10 @@ export function ProductCard({
               </div>
               <div className="flex items-baseline gap-1.5">
                 <span className="font-display text-lg font-extrabold text-purple-300 tabular-nums">
-                  👑 {money(p.wholesale_price)}
+                  👑 {money(effectiveWholesalePrice)}
                 </span>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-purple-400">
-                  Por Mayor
+                  {wholesaleTierLabel}
                 </span>
               </div>
             </div>

@@ -1,11 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ImageOff, Layers, Sparkles } from 'lucide-react'
 import { money } from '@/lib/format'
 import { AddWithQuantity } from '@/components/site/AddToCart'
 import { AvailabilityBadge } from '@/components/site/ProductCard'
+import { useCart } from '@/components/site/CartProvider'
 import type { CatalogProduct } from '@/lib/types'
 import { formatProductSize } from '@/lib/types'
 
@@ -16,11 +17,28 @@ export function ProductDetailView({
   product: CatalogProduct
   backLink: string
 }) {
+  const { isWholesale, wholesaleCustomer } = useCart()
   const [selectedProduct, setSelectedProduct] = useState<CatalogProduct>(product)
   const variants = product.variants && product.variants.length > 0 ? product.variants : []
   const hasVariants = variants.length > 1
 
   const currentSizeLabel = formatProductSize(selectedProduct.size_type, selectedProduct.size_value)
+
+  // Precio mayorista efectivo según el nivel asignado
+  const effectiveWholesalePrice = useMemo(() => {
+    if (!isWholesale) return null
+    if (wholesaleCustomer?.tier === 2) {
+      if (selectedProduct.wholesale_price_2 && Number(selectedProduct.wholesale_price_2) > 0) {
+        return Number(selectedProduct.wholesale_price_2)
+      }
+    }
+    if (selectedProduct.wholesale_price && Number(selectedProduct.wholesale_price) > 0) {
+      return Number(selectedProduct.wholesale_price)
+    }
+    return null
+  }, [isWholesale, wholesaleCustomer?.tier, selectedProduct.wholesale_price, selectedProduct.wholesale_price_2])
+
+  const wholesaleTierLabel = wholesaleCustomer?.tier === 2 ? 'Mayorista (Nivel 2)' : 'Al Mayor (Nivel 1)'
 
   return (
     <div className="mx-auto max-w-6xl px-6 pb-24 pt-32 sm:pt-36">
@@ -109,7 +127,21 @@ export function ProductDetailView({
 
           {/* Precio y Oferta */}
           <div>
-            {selectedProduct.discount_percent &&
+            {isWholesale && effectiveWholesalePrice ? (
+              <div className="space-y-1">
+                <span className="text-sm text-black/40 line-through font-mono">
+                  PVP: {money(selectedProduct.price)}
+                </span>
+                <div className="flex flex-wrap items-baseline gap-3">
+                  <span className="product-price font-display text-4xl sm:text-5xl font-extrabold text-purple-700">
+                    👑 {money(effectiveWholesalePrice)}
+                  </span>
+                  <span className="rounded-full bg-purple-100 text-purple-900 border border-purple-300 px-3 py-1 text-xs font-bold uppercase tracking-wider">
+                    {wholesaleTierLabel}
+                  </span>
+                </div>
+              </div>
+            ) : selectedProduct.discount_percent &&
             Number(selectedProduct.discount_percent) > 0 &&
             selectedProduct.original_price &&
             Number(selectedProduct.original_price) > Number(selectedProduct.price) ? (

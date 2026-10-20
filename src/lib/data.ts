@@ -198,6 +198,31 @@ export async function getPublicWholesalePrices(): Promise<Record<string, number>
   }
 }
 
+export async function getPublicWholesalePrices2(): Promise<Record<string, number>> {
+  try {
+    const { data } = await publicClient()
+      .from('settings')
+      .select('value')
+      .eq('key', 'product_wholesale_prices_2')
+      .maybeSingle()
+
+    if (!data || !data.value) return {}
+    if (typeof data.value === 'object' && !Array.isArray(data.value)) {
+      return data.value as Record<string, number>
+    }
+    if (typeof data.value === 'string') {
+      try {
+        return JSON.parse(data.value)
+      } catch {
+        return {}
+      }
+    }
+    return {}
+  } catch {
+    return {}
+  }
+}
+
 /**
  * Obtiene el catálogo de productos de la empresa indicada.
  * Optimizado para enviar un payload ligero a las tarjetas del catálogo sin campos pesados redundantes.
@@ -225,10 +250,11 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
     storesQuery = storesQuery.eq('company_id', companyId)
   }
 
-  const [prodsRes, bottles, wholesaleMap, storesRes] = await Promise.all([
+  const [prodsRes, bottles, wholesaleMap, wholesaleMap2, storesRes] = await Promise.all([
     prodsQuery.order('featured', { ascending: false }).order('name'),
     isMaster ? getPublicMotherBottles() : Promise.resolve([]),
     isMaster ? getPublicWholesalePrices() : Promise.resolve<Record<string, number>>({}),
+    isMaster ? getPublicWholesalePrices2() : Promise.resolve<Record<string, number>>({}),
     storesQuery,
   ])
 
@@ -322,6 +348,12 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
       ? Number(p.wholesale_price)
       : null
 
+    const wPrice2 = wholesaleMap2[p.id]
+      ? Number(wholesaleMap2[p.id])
+      : (p as any).wholesale_price_2
+      ? Number((p as any).wholesale_price_2)
+      : null
+
     const rawBrand = p.brand ? p.brand.trim() : null
     const normalizedBrand =
       rawBrand && (rawBrand.toUpperCase() === 'LATAFFA' || rawBrand.toUpperCase() === 'LATTAFA')
@@ -335,6 +367,7 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
       description: p.description ? String(p.description).slice(0, 80) : null,
       price: Number(p.price),
       wholesale_price: wPrice && wPrice > 0 ? wPrice : null,
+      wholesale_price_2: wPrice2 && wPrice2 > 0 ? wPrice2 : null,
       original_price: p.original_price ? Number(p.original_price) : null,
       discount_percent: p.discount_percent ? Number(p.discount_percent) : 0,
       in_stock: inStock,
@@ -405,9 +438,10 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
     storesQuery = storesQuery.eq('company_id', companyId)
   }
 
-  const [bottles, wholesaleMap, storesRes] = await Promise.all([
+  const [bottles, wholesaleMap, wholesaleMap2, storesRes] = await Promise.all([
     isMaster ? getPublicMotherBottles() : Promise.resolve([]),
     isMaster ? getPublicWholesalePrices() : Promise.resolve<Record<string, number>>({}),
+    isMaster ? getPublicWholesalePrices2() : Promise.resolve<Record<string, number>>({}),
     storesQuery,
   ])
 
@@ -470,6 +504,12 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
     ? Number(data.wholesale_price)
     : null
 
+  const wPrice2 = wholesaleMap2[data.id]
+    ? Number(wholesaleMap2[data.id])
+    : (data as any).wholesale_price_2
+    ? Number((data as any).wholesale_price_2)
+    : null
+
   const parentId = (data as any).parent_id || data.id
   let rawVariants: any[] = []
   const variantStockMap = new Map<string, number>()
@@ -519,6 +559,11 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
           : v.wholesale_price
           ? Number(v.wholesale_price)
           : null,
+        wholesale_price_2: wholesaleMap2[v.id]
+          ? Number(wholesaleMap2[v.id])
+          : (v as any).wholesale_price_2
+          ? Number((v as any).wholesale_price_2)
+          : null,
         original_price: v.original_price ? Number(v.original_price) : null,
         discount_percent: v.discount_percent ? Number(v.discount_percent) : 0,
         in_stock: vInStock,
@@ -533,6 +578,7 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
     ...data,
     price: Number(data.price),
     wholesale_price: wPrice && wPrice > 0 ? wPrice : null,
+    wholesale_price_2: wPrice2 && wPrice2 > 0 ? wPrice2 : null,
     original_price: data.original_price ? Number(data.original_price) : null,
     discount_percent: data.discount_percent ? Number(data.discount_percent) : 0,
     in_stock: inStock,

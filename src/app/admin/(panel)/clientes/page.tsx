@@ -28,6 +28,7 @@ interface Editing {
   active: boolean
   customer_type: 'final' | 'wholesale'
   wholesale_code: string
+  wholesale_tier: 1 | 2
   discount_percent: string
   credit_enabled: boolean
   credit_limit: string
@@ -108,6 +109,7 @@ export default function ClientesPage() {
         active: true,
         customer_type: 'final',
         wholesale_code: '',
+        wholesale_tier: 1,
         discount_percent: '0',
         credit_enabled: false,
         credit_limit: '',
@@ -120,6 +122,16 @@ export default function ClientesPage() {
       (c.customer_codes ?? []).some((k) => k.code.startsWith('MAY-'))
     )
     const wholesaleCode = (c.customer_codes ?? []).find((k) => k.code.startsWith('MAY-'))?.code || ''
+
+    let tier: 1 | 2 = 1
+    if (c.wholesale_tier === 2 || (c as any).wholesale_tier === '2') {
+      tier = 2
+    } else if ((c.customer_codes ?? []).some((k) => k.code.startsWith('MAY-') && ((k as any).wholesale_tier === 2 || (k as any).wholesale_tier === '2'))) {
+      tier = 2
+    } else if (c.notes?.includes('[NIVEL_MAYORISTA:2]') || c.notes?.includes('[TIER:2]')) {
+      tier = 2
+    }
+
     const isCredit = Boolean(c.credit_enabled || c.notes?.includes('[CREDITO:HABILITADO]'))
     const creditLimit = c.credit_limit ? String(c.credit_limit) : ''
     const discountVal =
@@ -138,10 +150,13 @@ export default function ClientesPage() {
         .replace(/\[MAYORISTA\]/g, '')
         .replace(/\[CREDITO:HABILITADO\]/g, '')
         .replace(/\[DESCUENTO:\d+(?:\.\d+)?%\]/g, '')
+        .replace(/\[NIVEL_MAYORISTA:\d+\]/g, '')
+        .replace(/\[TIER:\d+\]/g, '')
         .trim(),
       active: c.active,
       customer_type: isWholesale ? 'wholesale' : 'final',
       wholesale_code: wholesaleCode,
+      wholesale_tier: tier,
       discount_percent: discountVal,
       credit_enabled: isCredit,
       credit_limit: creditLimit,
@@ -212,9 +227,12 @@ export default function ClientesPage() {
         .replace(/\[MAYORISTA\]/g, '')
         .replace(/\[CREDITO:HABILITADO\]/g, '')
         .replace(/\[DESCUENTO:\d+(?:\.\d+)?%\]/g, '')
+        .replace(/\[NIVEL_MAYORISTA:\d+\]/g, '')
+        .replace(/\[TIER:\d+\]/g, '')
         .trim()
       if (edit.customer_type === 'wholesale') {
-        cleanNotes = cleanNotes ? `${cleanNotes} [TIPO:MAYORISTA]` : '[TIPO:MAYORISTA]'
+        const tierTag = `[NIVEL_MAYORISTA:${edit.wholesale_tier}]`
+        cleanNotes = cleanNotes ? `${cleanNotes} [TIPO:MAYORISTA] ${tierTag}` : `[TIPO:MAYORISTA] ${tierTag}`
       }
       if (edit.credit_enabled) {
         cleanNotes = cleanNotes ? `${cleanNotes} [CREDITO:HABILITADO]` : '[CREDITO:HABILITADO]'
@@ -230,6 +248,7 @@ export default function ClientesPage() {
         notes: cleanNotes || null,
         active: edit.active,
         customer_type: edit.customer_type,
+        wholesale_tier: edit.customer_type === 'wholesale' ? edit.wholesale_tier : null,
         discount_percent: discountNum,
         credit_enabled: edit.credit_enabled,
         credit_limit: edit.credit_limit.trim() ? Number(edit.credit_limit) : null,
@@ -245,12 +264,14 @@ export default function ClientesPage() {
           msg.includes('credit_limit') ||
           msg.includes('discount_percent') ||
           msg.includes('customer_type') ||
+          msg.includes('wholesale_tier') ||
           msg.includes('column')
         ) {
           delete payload.credit_enabled
           delete payload.credit_limit
           delete payload.discount_percent
           delete payload.customer_type
+          delete payload.wholesale_tier
           if (id) await run(supabase.from('customers').update(payload).eq('id', id))
           else id = (await one<{ id: string }>(supabase.from('customers').insert(payload).select('id').single())).id
         } else {
@@ -267,14 +288,20 @@ export default function ClientesPage() {
         }
         if (wCode) {
           await supabase.from('customer_codes').delete().eq('customer_id', id).ilike('code', 'MAY-%')
-          await supabase.from('customer_codes').insert({
+          const codePayload: any = {
             company_id: companyId,
             customer_id: id,
             code: wCode.toUpperCase(),
+            wholesale_tier: edit.wholesale_tier,
             discount_percent: 0,
             discount_fixed: 0,
             active: true,
-          })
+          }
+          const { error: codeErr } = await supabase.from('customer_codes').insert(codePayload)
+          if (codeErr && codeErr.message?.includes('wholesale_tier')) {
+            delete codePayload.wholesale_tier
+            await supabase.from('customer_codes').insert(codePayload)
+          }
         }
       } else {
         await supabase.from('customer_codes').delete().eq('customer_id', id).ilike('code', 'MAY-%')
@@ -425,7 +452,10 @@ export default function ClientesPage() {
                           <p className="font-semibold text-sand-50">{c.name}</p>
                           {(c.notes?.includes('[TIPO:MAYORISTA]') || (c.customer_codes ?? []).some((k) => k.code.startsWith('MAY-'))) ? (
                             <span className="rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 px-2 py-0.5 text-[10px] font-bold flex items-center gap-1 shrink-0">
-                              <Crown size={10} /> Mayorista
+                              <Crown size={10} />{' '}
+                              {c.wholesale_tier === 2 || (c as any).wholesale_tier === '2' || c.notes?.includes('[NIVEL_MAYORISTA:2]') || (c.customer_codes ?? []).some((k) => k.code.startsWith('MAY-') && ((k as any).wholesale_tier === 2 || (k as any).wholesale_tier === '2'))
+                                ? 'Mayorista (Nivel 2)'
+                                : 'Al Mayor (Nivel 1)'}
                             </span>
                           ) : (
                             <span className="rounded-full bg-white/5 text-sand-200/50 border border-white/10 px-2 py-0.5 text-[10px] shrink-0">
@@ -651,6 +681,50 @@ export default function ClientesPage() {
                       Haz clic en <strong className="text-purple-950 dark:text-white font-bold">"Generar código único"</strong> para asignarle su código mayorista.
                     </div>
                   )}
+
+                  {/* SELECTOR DE NIVEL MAYORISTA */}
+                  <div className="pt-2.5 border-t border-purple-200 dark:border-purple-500/20 space-y-2">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-purple-950 dark:text-purple-300">
+                      Nivel de Precio Mayorista Asignado *
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEdit({ ...edit, wholesale_tier: 1 })}
+                        className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                          edit.wholesale_tier === 1
+                            ? 'border-purple-700 bg-purple-700 text-white shadow-sm font-bold'
+                            : 'border-purple-200 dark:border-white/10 bg-white dark:bg-white/5 text-purple-950 dark:text-sand-100 hover:bg-purple-100/50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-extrabold">Nivel 1: Al Mayor</span>
+                          <span className="text-[10px] font-mono opacity-80">Precio Al Mayor</span>
+                        </div>
+                        <p className="text-[10px] mt-1 opacity-80 leading-snug">
+                          El cliente ve el <strong>Precio Al Mayor</strong> estándar del producto.
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setEdit({ ...edit, wholesale_tier: 2 })}
+                        className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                          edit.wholesale_tier === 2
+                            ? 'border-purple-700 bg-purple-700 text-white shadow-sm font-bold'
+                            : 'border-purple-200 dark:border-white/10 bg-white dark:bg-white/5 text-purple-950 dark:text-sand-100 hover:bg-purple-100/50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-extrabold">Nivel 2: Mayorista</span>
+                          <span className="text-[10px] font-mono opacity-80">Precio Mayorista</span>
+                        </div>
+                        <p className="text-[10px] mt-1 opacity-80 leading-snug">
+                          El cliente ve el segundo <strong>Precio Mayorista</strong> (con respaldo en Al Mayor si está vacío).
+                        </p>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

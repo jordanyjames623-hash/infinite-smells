@@ -74,7 +74,7 @@ export async function saveWholesaleSettingsAction(params: {
 }
 
 /**
- * Obtiene el mapa completo de precios al por mayor { [productId]: wholesalePrice }.
+ * Obtiene el mapa completo de precios al por mayor (Nivel 1: Al Mayor) { [productId]: wholesalePrice }.
  */
 export async function getWholesalePricesAction(): Promise<Record<string, number>> {
   try {
@@ -104,9 +104,43 @@ export async function getWholesalePricesAction(): Promise<Record<string, number>
 }
 
 /**
- * Guarda o actualiza el precio al por mayor de un producto específico.
+ * Obtiene el mapa de precios mayoristas (Nivel 2: Mayorista) { [productId]: wholesalePrice2 }.
  */
-export async function saveProductWholesalePriceAction(productId: string, price: number | null) {
+export async function getWholesalePrices2Action(): Promise<Record<string, number>> {
+  try {
+    const admin = getAdminClient()
+    const { data } = await admin
+      .from('settings')
+      .select('value')
+      .eq('key', 'product_wholesale_prices_2')
+      .maybeSingle()
+
+    if (!data?.value) return {}
+    if (typeof data.value === 'object' && !Array.isArray(data.value)) {
+      return data.value as Record<string, number>
+    }
+    if (typeof data.value === 'string') {
+      try {
+        return JSON.parse(data.value)
+      } catch {
+        return {}
+      }
+    }
+    return {}
+  } catch (err) {
+    console.error('Error en getWholesalePrices2Action:', err)
+    return {}
+  }
+}
+
+/**
+ * Guarda o actualiza el precio al por mayor (Nivel 1 o Nivel 2) de un producto específico.
+ */
+export async function saveProductWholesalePriceAction(
+  productId: string,
+  price: number | null,
+  tier: 1 | 2 = 1,
+) {
   try {
     const userClient = createSupabaseServer()
     const {
@@ -116,16 +150,19 @@ export async function saveProductWholesalePriceAction(productId: string, price: 
     if (!user) return { success: false, error: 'No autorizado' }
 
     const admin = getAdminClient()
-    const current = await getWholesalePricesAction()
+    const settingsKey = tier === 2 ? 'product_wholesale_prices_2' : 'product_wholesale_prices'
+    const current = tier === 2 ? await getWholesalePrices2Action() : await getWholesalePricesAction()
 
-    if (price === null || price <= 0 || isNaN(price)) {
+    const cleanPrice = price === null || price <= 0 || isNaN(price) ? null : Number(price)
+
+    if (cleanPrice === null) {
       delete current[productId]
     } else {
-      current[productId] = Number(price)
+      current[productId] = cleanPrice
     }
 
     const payload = {
-      key: 'product_wholesale_prices',
+      key: settingsKey,
       value: current,
       is_public: true,
     }
@@ -135,6 +172,12 @@ export async function saveProductWholesalePriceAction(productId: string, price: 
       const userRes = await userClient.from('settings').upsert(payload, { onConflict: 'key' })
       error = userRes.error
     }
+
+    // Actualizar también la columna física en la tabla products si existe
+    try {
+      const col = tier === 2 ? 'wholesale_price_2' : 'wholesale_price'
+      await admin.from('products').update({ [col]: cleanPrice }).eq('id', productId)
+    } catch {}
 
     if (error) return { success: false, error: error.message }
     return { success: true }
@@ -224,6 +267,16 @@ export async function verifyWholesaleCodeAction(inputCode: string) {
 
     const settings = await getWholesaleSettingsAction()
 
+    // Determinar nivel mayorista asignado: 1 = Al Mayor, 2 = Mayorista
+    let tier: 1 | 2 = 1
+    if ((codeRow as any).wholesale_tier === 2 || (codeRow as any).wholesale_tier === '2') {
+      tier = 2
+    } else if ((customer as any).wholesale_tier === 2 || (customer as any).wholesale_tier === '2') {
+      tier = 2
+    } else if (customer.notes?.includes('[NIVEL_MAYORISTA:2]') || customer.notes?.includes('[TIER:2]')) {
+      tier = 2
+    }
+
     return {
       success: true,
       customer: {
@@ -231,6 +284,7 @@ export async function verifyWholesaleCodeAction(inputCode: string) {
         name: customer.name,
         code: codeRow.code,
         phone: customer.phone,
+        tier,
       },
       settings,
     }

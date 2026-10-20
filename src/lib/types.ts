@@ -160,6 +160,7 @@ export interface CatalogProduct {
   image_url: string | null
   price: number
   wholesale_price?: number | null
+  wholesale_price_2?: number | null
   original_price?: number | null
   discount_percent?: number | null
   featured: boolean
@@ -193,6 +194,7 @@ export interface Product {
   category_id: string | null
   price: number
   wholesale_price?: number | null
+  wholesale_price_2?: number | null
   original_price?: number | null
   discount_percent?: number | null
   image_url: string | null
@@ -229,6 +231,7 @@ export interface Customer {
   notes: string | null
   customer_type?: 'final' | 'wholesale'
   wholesale_code?: string | null
+  wholesale_tier?: 1 | 2 | null
   discount_percent?: number | null
   credit_enabled?: boolean
   credit_limit?: number | null
@@ -245,6 +248,7 @@ export interface CustomerCode {
   customer_id: string
   code: string
   code_norm: string
+  wholesale_tier?: 1 | 2 | null
   discount_percent: number
   discount_fixed: number
   active: boolean

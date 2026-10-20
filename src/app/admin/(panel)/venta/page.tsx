@@ -54,6 +54,7 @@ interface Item {
   brand: string | null
   price: number
   wholesale_price?: number | null
+  wholesale_price_2?: number | null
   stock: number
   image_url?: string | null
 }
@@ -186,17 +187,30 @@ export default function VentaPage() {
     if (!storeId) return [] as Item[]
     let prodsQ = supabase
       .from('products')
-      .select('id,name,sku,brand,price,wholesale_price,image_url')
+      .select('id,name,sku,brand,price,wholesale_price,wholesale_price_2,image_url')
       .eq('active', true)
       .order('name')
     if (companyId) prodsQ = prodsQ.eq('company_id', companyId)
 
-    const [products, inv, wsRes] = await Promise.all([
-      rows<any>(prodsQ),
+    let prodsRes: any
+    try {
+      prodsRes = await rows<any>(prodsQ)
+    } catch {
+      let fallbackProdsQ = supabase
+        .from('products')
+        .select('id,name,sku,brand,price,wholesale_price,image_url')
+        .eq('active', true)
+        .order('name')
+      if (companyId) fallbackProdsQ = fallbackProdsQ.eq('company_id', companyId)
+      prodsRes = await rows<any>(fallbackProdsQ)
+    }
+
+    const [inv, wsRes, wsRes2] = await Promise.all([
       rows<{ product_id: string; quantity: number }>(
         supabase.from('inventory').select('product_id,quantity').eq('store_id', storeId),
       ),
       supabase.from('settings').select('value').eq('key', 'product_wholesale_prices').maybeSingle(),
+      supabase.from('settings').select('value').eq('key', 'product_wholesale_prices_2').maybeSingle(),
     ])
     const m = new Map(inv.map((i) => [i.product_id, i.quantity]))
     let wsMap: Record<string, number> = {}
@@ -209,18 +223,35 @@ export default function VentaPage() {
         } catch {}
       }
     }
+    let wsMap2: Record<string, number> = {}
+    if (wsRes2.data?.value) {
+      if (typeof wsRes2.data.value === 'object' && !Array.isArray(wsRes2.data.value)) {
+        wsMap2 = wsRes2.data.value as Record<string, number>
+      } else if (typeof wsRes2.data.value === 'string') {
+        try {
+          wsMap2 = JSON.parse(wsRes2.data.value)
+        } catch {}
+      }
+    }
 
-    return products.map((p) => {
+    return prodsRes.map((p: any) => {
       const wp =
         p.wholesale_price && Number(p.wholesale_price) > 0
           ? Number(p.wholesale_price)
           : wsMap[p.id] && Number(wsMap[p.id]) > 0
           ? Number(wsMap[p.id])
           : null
+      const wp2 =
+        p.wholesale_price_2 && Number(p.wholesale_price_2) > 0
+          ? Number(p.wholesale_price_2)
+          : wsMap2[p.id] && Number(wsMap2[p.id]) > 0
+          ? Number(wsMap2[p.id])
+          : null
       return {
         ...p,
         price: Number(p.price),
         wholesale_price: wp,
+        wholesale_price_2: wp2,
         stock: m.get(p.id) ?? 0,
         image_url: p.image_url || null,
       }
@@ -231,7 +262,7 @@ export default function VentaPage() {
     async () => {
       let custQ = supabase
         .from('customers')
-        .select('id,name,phone,notes,credit_enabled,customer_type,wholesale_code,discount_percent,customer_codes(id,code,discount_percent,active)')
+        .select('id,name,phone,notes,credit_enabled,customer_type,wholesale_code,wholesale_tier,discount_percent,customer_codes(id,code,wholesale_tier,discount_percent,active)')
         .eq('active', true)
         .order('name')
       if (companyId) custQ = custQ.eq('company_id', companyId)
@@ -240,7 +271,7 @@ export default function VentaPage() {
       } catch {
         let fallbackQ = supabase
           .from('customers')
-          .select('id,name,phone,notes,credit_enabled,customer_codes(id,code,discount_percent,active)')
+          .select('id,name,phone,notes,credit_enabled,customer_type,wholesale_code,discount_percent,customer_codes(id,code,discount_percent,active)')
           .eq('active', true)
           .order('name')
         if (companyId) fallbackQ = fallbackQ.eq('company_id', companyId)
@@ -281,9 +312,19 @@ export default function VentaPage() {
     )
 
     if (isWholesale) {
+      let tier: 1 | 2 = 1
+      if (c.wholesale_tier === 2 || (c as any).wholesale_tier === '2') {
+        tier = 2
+      } else if ((c.customer_codes ?? []).some((k: any) => k.active && String(k.code).startsWith('MAY-') && ((k as any).wholesale_tier === 2 || (k as any).wholesale_tier === '2'))) {
+        tier = 2
+      } else if (c.notes?.includes('[NIVEL_MAYORISTA:2]') || c.notes?.includes('[TIER:2]')) {
+        tier = 2
+      }
+
       return {
         type: 'wholesale' as const,
-        label: 'Precio mayorista aplicado (cliente)',
+        label: tier === 2 ? 'Precio Mayorista aplicado (Nivel 2)' : 'Precio Al Mayor aplicado (Nivel 1)',
+        tier,
         discountPercent: 0,
       }
     }
@@ -317,6 +358,10 @@ export default function VentaPage() {
   const getItemPrice = useCallback(
     (it: Item): number => {
       if (customerBenefit?.type === 'wholesale') {
+        if (customerBenefit.tier === 2) {
+          const wp2 = Number(it.wholesale_price_2)
+          if (wp2 > 0) return wp2
+        }
         const wp = Number(it.wholesale_price)
         if (wp > 0) return wp
       }
@@ -436,7 +481,7 @@ export default function VentaPage() {
 
     let benefitTag = ''
     if (customerBenefit?.type === 'wholesale') {
-      benefitTag = '[BENEFICIO:PRECIO_MAYORISTA]'
+      benefitTag = `[BENEFICIO:PRECIO_MAYORISTA_NIVEL_${customerBenefit.tier}]`
     } else if (customerBenefit?.type === 'discount') {
       benefitTag = `[BENEFICIO:DESCUENTO_${customerBenefit.discountPercent}%]`
     }
@@ -906,6 +951,7 @@ export default function VentaPage() {
             brand: i.brand,
             price: i.price,
             wholesale_price: i.wholesale_price,
+            wholesale_price_2: i.wholesale_price_2,
             stock: i.stock,
             image_url: i.image_url || null,
           }))}
@@ -916,6 +962,7 @@ export default function VentaPage() {
             credit_enabled: Boolean(c.credit_enabled || c.notes?.includes('[CREDITO:HABILITADO]')),
             customer_type: c.customer_type,
             wholesale_code: c.wholesale_code,
+            wholesale_tier: c.wholesale_tier,
             discount_percent: c.discount_percent,
             customer_codes: c.customer_codes,
             notes: c.notes,
@@ -1075,9 +1122,9 @@ export default function VentaPage() {
                         <span className="font-display text-xl font-bold tracking-tight text-emerald-400 tabular-nums">
                           {money(getItemPrice(i))}
                         </span>
-                        {customerBenefit?.type === 'wholesale' && i.wholesale_price && Number(i.wholesale_price) > 0 && (
+                        {customerBenefit?.type === 'wholesale' && (
                           <span className="rounded bg-purple-500/20 border border-purple-500/35 px-1.5 py-0.2 text-[9px] font-bold text-purple-300">
-                            Mayor
+                            {customerBenefit.tier === 2 ? 'Mayorista' : 'Al Mayor'}
                           </span>
                         )}
                       </div>
@@ -1250,9 +1297,7 @@ export default function VentaPage() {
                     const effectivePrice = getItemPrice(it)
                     const isWholesaleLower =
                       customerBenefit?.type === 'wholesale' &&
-                      it.wholesale_price &&
-                      Number(it.wholesale_price) > 0 &&
-                      Number(it.wholesale_price) < it.price
+                      effectivePrice < it.price
 
                     return (
                       <li key={id} className="flex items-center gap-2 text-sm">
@@ -1261,7 +1306,9 @@ export default function VentaPage() {
                           <p className="text-[11px] text-sand-200/50">
                             {money(effectivePrice)} c/u
                             {isWholesaleLower && (
-                              <span className="ml-1 text-purple-400 font-bold">(Precio Mayor)</span>
+                              <span className="ml-1 text-purple-400 font-bold">
+                                ({customerBenefit?.tier === 2 ? 'Mayorista' : 'Al Mayor'})
+                              </span>
                             )}
                           </p>
                         </div>

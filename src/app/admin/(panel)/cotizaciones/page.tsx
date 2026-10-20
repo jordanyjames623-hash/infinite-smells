@@ -44,6 +44,7 @@ interface ProductCatalogItem {
   brand: string | null
   price: number
   wholesale_price?: number | null
+  wholesale_price_2?: number | null
 }
 
 interface SavedQuotationOrder {
@@ -126,7 +127,7 @@ export default function CotizacionesPage() {
 
   // Cargar catálogo de productos y clientes
   const products = useLoad(async () => {
-    let q = supabase.from('products').select('id,name,sku,brand,price,wholesale_price').eq('active', true).order('name')
+    let q = supabase.from('products').select('id,name,sku,brand,price,wholesale_price,wholesale_price_2').eq('active', true).order('name')
     if (companyId) {
       if (companyId === 'c0000000-0000-0000-0000-000000000001') {
         q = q.or(`company_id.eq.${companyId},company_id.is.null`)
@@ -134,18 +135,35 @@ export default function CotizacionesPage() {
         q = q.eq('company_id', companyId)
       }
     }
-    const prods = await rows<ProductCatalogItem>(q)
+    let prods: any[] = []
+    try {
+      prods = await rows<ProductCatalogItem>(q)
+    } catch {
+      let fallbackQ = supabase.from('products').select('id,name,sku,brand,price,wholesale_price').eq('active', true).order('name')
+      if (companyId) {
+        if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+          fallbackQ = fallbackQ.or(`company_id.eq.${companyId},company_id.is.null`)
+        } else {
+          fallbackQ = fallbackQ.eq('company_id', companyId)
+        }
+      }
+      prods = await rows<ProductCatalogItem>(fallbackQ)
+    }
 
     // Combinar con precios mayoristas guardados en settings si existen
     try {
-      const { data: setRow } = await supabase.from('settings').select('value').eq('key', 'product_wholesale_prices').maybeSingle()
-      if (setRow?.value && typeof setRow.value === 'object') {
-        const map = setRow.value as Record<string, number>
-        return prods.map((p) => ({
-          ...p,
-          wholesale_price: map[p.id] !== undefined ? map[p.id] : p.wholesale_price,
-        }))
-      }
+      const [setRow1, setRow2] = await Promise.all([
+        supabase.from('settings').select('value').eq('key', 'product_wholesale_prices').maybeSingle(),
+        supabase.from('settings').select('value').eq('key', 'product_wholesale_prices_2').maybeSingle(),
+      ])
+      const map1 = (setRow1.data?.value && typeof setRow1.data.value === 'object' ? setRow1.data.value : {}) as Record<string, number>
+      const map2 = (setRow2.data?.value && typeof setRow2.data.value === 'object' ? setRow2.data.value : {}) as Record<string, number>
+
+      return prods.map((p) => ({
+        ...p,
+        wholesale_price: map1[p.id] !== undefined ? map1[p.id] : p.wholesale_price,
+        wholesale_price_2: map2[p.id] !== undefined ? map2[p.id] : p.wholesale_price_2,
+      }))
     } catch {}
 
     return prods
@@ -154,7 +172,7 @@ export default function CotizacionesPage() {
   const customers = useLoad(() => {
     let q = supabase
       .from('customers')
-      .select('id,name,phone,notes,customer_type,wholesale_code,discount_percent,customer_codes')
+      .select('id,name,phone,notes,customer_type,wholesale_code,wholesale_tier,discount_percent,customer_codes')
       .eq('active', true)
       .order('name')
     if (companyId) {
@@ -187,9 +205,19 @@ export default function CotizacionesPage() {
     )
 
     if (isWholesale) {
+      let tier: 1 | 2 = 1
+      if (c.wholesale_tier === 2 || (c as any).wholesale_tier === '2') {
+        tier = 2
+      } else if ((c.customer_codes ?? []).some((k: any) => k.active && String(k.code).startsWith('MAY-') && ((k as any).wholesale_tier === 2 || (k as any).wholesale_tier === '2'))) {
+        tier = 2
+      } else if (c.notes?.includes('[NIVEL_MAYORISTA:2]') || c.notes?.includes('[TIER:2]')) {
+        tier = 2
+      }
+
       return {
         type: 'wholesale' as const,
-        label: 'Precio mayorista aplicado (cliente)',
+        label: tier === 2 ? 'Precio Mayorista aplicado (Nivel 2)' : 'Precio Al Mayor aplicado (Nivel 1)',
+        tier,
         discountPercent: 0,
       }
     }
@@ -218,6 +246,10 @@ export default function CotizacionesPage() {
   const getItemPrice = useCallback(
     (p: ProductCatalogItem): number => {
       if (customerBenefit?.type === 'wholesale') {
+        if (customerBenefit.tier === 2) {
+          const wp2 = Number(p.wholesale_price_2)
+          if (wp2 > 0) return wp2
+        }
         const wp = Number(p.wholesale_price)
         if (wp > 0) return wp
       }
@@ -421,7 +453,7 @@ export default function CotizacionesPage() {
 
       let benefitTag = ''
       if (customerBenefit?.type === 'wholesale') {
-        benefitTag = '[BENEFICIO:PRECIO_MAYORISTA]'
+        benefitTag = `[BENEFICIO:PRECIO_MAYORISTA_NIVEL_${customerBenefit.tier}]`
       } else if (customerBenefit?.type === 'discount') {
         benefitTag = `[BENEFICIO:DESCUENTO_${customerBenefit.discountPercent}%]`
       }
@@ -782,9 +814,9 @@ export default function CotizacionesPage() {
                           <span className="font-display text-xl font-bold tracking-tight text-emerald-400 tabular-nums">
                             {money(getItemPrice(p))}
                           </span>
-                          {customerBenefit?.type === 'wholesale' && p.wholesale_price && Number(p.wholesale_price) > 0 && (
+                          {customerBenefit?.type === 'wholesale' && (
                             <span className="rounded bg-purple-500/20 border border-purple-500/35 px-1.5 py-0.2 text-[9px] font-bold text-purple-300">
-                              Mayor
+                              {customerBenefit.tier === 2 ? 'Mayorista' : 'Al Mayor'}
                             </span>
                           )}
                         </div>
@@ -841,7 +873,9 @@ export default function CotizacionesPage() {
                         <p className="text-sand-200/50">
                           {money(item.price)} c/u
                           {customerBenefit?.type === 'wholesale' && (
-                            <span className="ml-1 text-purple-400 font-bold">(Precio Mayor)</span>
+                            <span className="ml-1 text-purple-400 font-bold">
+                              ({customerBenefit.tier === 2 ? 'Mayorista' : 'Al Mayor'})
+                            </span>
                           )}
                         </p>
                       </div>
