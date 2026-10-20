@@ -165,10 +165,22 @@ export function MobileSalesWizard({
 
     // 2. Cliente con descuento asignado: discount_percent o tag en notas [DESCUENTO:X%]
     let discountPct = Number(c.discount_percent ?? 0)
-    if (!discountPct && c.notes) {
-      const m = c.notes.match(/\[DESCUENTO:(\d+(?:\.\d+)?)%?\]/i)
-      if (m && m[1]) {
-        discountPct = parseFloat(m[1])
+    if (!discountPct) {
+      const activeCode = (c.customer_codes ?? []).find((k: any) => {
+        if (!k.active || !(Number(k.discount_percent) > 0)) return false
+        if (k.expires_at) {
+          const expTime = new Date(k.expires_at.includes('T') ? k.expires_at : `${k.expires_at}T23:59:59`).getTime()
+          if (!isNaN(expTime) && expTime < Date.now()) return false
+        }
+        return true
+      })
+      if (activeCode) {
+        discountPct = Number(activeCode.discount_percent)
+      } else if (c.notes) {
+        const m = c.notes.match(/\[DESCUENTO:(\d+(?:\.\d+)?)%?\]/i)
+        if (m && m[1]) {
+          discountPct = parseFloat(m[1])
+        }
       }
     }
 

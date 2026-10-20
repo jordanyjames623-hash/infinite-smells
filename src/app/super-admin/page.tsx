@@ -364,6 +364,7 @@ export default function SuperAdminPage() {
 
       if (!res.success) throw new Error(res.error)
       toast(`Configuración de ${plan.name} guardada correctamente`)
+      data.reload()
     } catch (e: any) {
       toast(e?.message || 'Error al guardar plan', 'err')
     } finally {
@@ -731,7 +732,9 @@ export default function SuperAdminPage() {
               <Sparkles size={14} className="text-blue-400" />
             </div>
             <p className="font-display text-2xl font-bold text-blue-300 mt-1">{freeCount}</p>
-            <span className="text-[10px] text-sand-200/40 block mt-0.5">hasta 25 productos</span>
+            <span className="text-[10px] text-sand-200/40 block mt-0.5">
+              hasta {planConfigs.free?.max_products ?? 25} productos
+            </span>
           </button>
 
           <button
@@ -751,7 +754,9 @@ export default function SuperAdminPage() {
               <ShieldCheck size={14} className="text-purple-400" />
             </div>
             <p className="font-display text-2xl font-bold text-purple-300 mt-1">{proCount}</p>
-            <span className="text-[10px] text-sand-200/40 block mt-0.5">RD$ 1,950 / mes</span>
+            <span className="text-[10px] text-sand-200/40 block mt-0.5">
+              RD$ {(planConfigs.pro?.price_monthly ?? 1950).toLocaleString()} / mes
+            </span>
           </button>
 
           <button
@@ -771,7 +776,9 @@ export default function SuperAdminPage() {
               <Building2 size={14} className="text-emerald-400" />
             </div>
             <p className="font-display text-2xl font-bold text-emerald-300 mt-1">{enterpriseCount}</p>
-            <span className="text-[10px] text-sand-200/40 block mt-0.5">RD$ 3,950 / mes</span>
+            <span className="text-[10px] text-sand-200/40 block mt-0.5">
+              RD$ {(planConfigs.enterprise?.price_monthly ?? 3950).toLocaleString()} / mes
+            </span>
           </button>
         </div>
 

@@ -441,6 +441,11 @@ export default function ClientesPage() {
                 {list.map((c) => {
                   const s = stat(c.id)
                   const k = (c.customer_codes ?? []).find((x) => x.active) ?? (c.customer_codes ?? [])[0]
+                  const isKExpired = Boolean(
+                    k?.expires_at &&
+                      !isNaN(new Date(k.expires_at.includes('T') ? k.expires_at : `${k.expires_at}T23:59:59`).getTime()) &&
+                      new Date(k.expires_at.includes('T') ? k.expires_at : `${k.expires_at}T23:59:59`).getTime() < Date.now(),
+                  )
                   return (
                     <tr
                       key={c.id}
@@ -507,7 +512,15 @@ export default function ClientesPage() {
                       </td>
                       <td className={`${td} font-mono text-xs text-sand-200/70`}>{k?.code ?? '—'}</td>
                       <td className={td}>
-                        {k ? `${Number(k.discount_percent)}%${Number(k.discount_fixed) > 0 ? ` + ${money(k.discount_fixed)}` : ''}` : '—'}
+                        {k ? (
+                          isKExpired ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 text-xs font-semibold">
+                              Vencido
+                            </span>
+                          ) : (
+                            `${Number(k.discount_percent)}%${Number(k.discount_fixed) > 0 ? ` + ${money(k.discount_fixed)}` : ''}`
+                          )
+                        ) : '—'}
                       </td>
                       <td className={`${td} text-right tabular-nums font-mono text-sand-200/70`}>
                         {s?.orders_count ?? 0}
@@ -926,7 +939,11 @@ export default function ClientesPage() {
                         checked={c.active}
                         onChange={(e) => patchCode(i, { active: e.target.checked })}
                       />
-                      <span>Activo</span>
+                      {c.expires && !isNaN(new Date(`${c.expires}T23:59:59`).getTime()) && new Date(`${c.expires}T23:59:59`).getTime() < Date.now() ? (
+                        <span className="font-bold text-amber-300 bg-amber-500/20 border border-amber-500/30 px-2 py-0.5 rounded-full text-[10px]">Vencido</span>
+                      ) : (
+                        <span>{c.active ? 'Activo' : 'Inactivo'}</span>
+                      )}
                     </label>
                   </div>
                 ))}

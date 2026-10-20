@@ -31,8 +31,18 @@ export default function DescuentosPage() {
   const [saving, setSaving] = useState('')
 
   const data = useLoad(
-    () => rows<CodeWithCustomer>(supabase.from('customer_codes').select('*, customers(name,active)').order('created_at', { ascending: false })),
-    [],
+    () => {
+      let q = supabase.from('customer_codes').select('*, customers(name,active)').order('created_at', { ascending: false })
+      if (companyId) {
+        if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+          q = q.or(`company_id.eq.${companyId},company_id.is.null`)
+        } else {
+          q = q.eq('company_id', companyId)
+        }
+      }
+      return rows<CodeWithCustomer>(q)
+    },
+    [companyId],
   )
 
   useEffect(() => {
@@ -111,6 +121,11 @@ export default function DescuentosPage() {
               {(data.data ?? []).map((c) => {
                 const d = draft[c.id]
                 if (!d) return null
+                const isExpired = Boolean(
+                  d.expires &&
+                    !isNaN(new Date(`${d.expires}T23:59:59`).getTime()) &&
+                    new Date(`${d.expires}T23:59:59`).getTime() < Date.now(),
+                )
                 return (
                   <tr key={c.id} className="border-b border-black/5 last:border-0">
                     <td className={td}>
@@ -132,10 +147,25 @@ export default function DescuentosPage() {
                       <input className="field !w-40 !py-1.5 font-mono text-xs text-sand-50" type="date" value={d.expires} onChange={(e) => patch(c.id, { expires: e.target.value })} />
                     </td>
                     <td className={td}>
-                      <label className="flex items-center gap-2 cursor-pointer">
-                        <input type="checkbox" className="h-4 w-4 accent-emerald-500 rounded cursor-pointer" checked={d.active} onChange={(e) => patch(c.id, { active: e.target.checked })} />
-                        {d.active ? <span className="text-xs font-semibold text-emerald-300">Activo</span> : <span className="text-xs font-semibold text-rose-300">Inactivo</span>}
-                      </label>
+                      {isExpired ? (
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 accent-amber-500 rounded cursor-pointer opacity-70"
+                            checked={d.active}
+                            onChange={(e) => patch(c.id, { active: e.target.checked })}
+                            title="Habilitado en sistema (pero vencido por fecha)"
+                          />
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2.5 py-0.5 text-xs font-semibold">
+                            Vencido
+                          </span>
+                        </div>
+                      ) : (
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <input type="checkbox" className="h-4 w-4 accent-emerald-500 rounded cursor-pointer" checked={d.active} onChange={(e) => patch(c.id, { active: e.target.checked })} />
+                          {d.active ? <span className="text-xs font-semibold text-emerald-300">Activo</span> : <span className="text-xs font-semibold text-rose-300">Inactivo</span>}
+                        </label>
+                      )}
                     </td>
                     <td className={`${td} text-right`}>
                       <button type="button" className="btn-primary btn-sm" disabled={!changed(c) || saving === c.id} onClick={() => save(c)}>

@@ -17,20 +17,31 @@ export default function OfertasPage() {
   const [busy, setBusy] = useState(false)
 
   const products = useLoad(async () => {
-    const list = await rows<Product>(
-      supabase
-        .from('products')
-        .select('*')
-        .eq('active', true)
-        .order('name')
-    )
-    return list.map((p) => ({
-      ...p,
-      price: Number(p.price),
-      original_price: p.original_price ? Number(p.original_price) : Number(p.price),
-      discount_percent: p.discount_percent ? Number(p.discount_percent) : 0,
-    }))
-  }, [])
+    let prodsQ = supabase
+      .from('products')
+      .select('*')
+      .order('name')
+    if (companyId) {
+      if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+        prodsQ = prodsQ.or(`company_id.eq.${companyId},company_id.is.null`)
+      } else {
+        prodsQ = prodsQ.eq('company_id', companyId)
+      }
+    }
+    const list = await rows<Product>(prodsQ)
+    return list
+      .filter((p) => p.active !== false)
+      .map((p) => {
+        const hasValidSale = Number(p.discount_percent) > 0 && Number(p.original_price) > Number(p.price)
+        const regularPrice = hasValidSale ? Number(p.original_price) : Number(p.price)
+        return {
+          ...p,
+          price: Number(p.price),
+          original_price: regularPrice,
+          discount_percent: hasValidSale ? Number(p.discount_percent) : 0,
+        }
+      })
+  }, [companyId])
 
   const filtered = useMemo(() => {
     const term = q.trim().toLowerCase()
@@ -52,7 +63,7 @@ export default function OfertasPage() {
     }
   }, [products.data])
 
-  // Cálculos para la oferta en edición
+  // Cálculos para la oferta en edición (el precio base se lee del PVP actual del producto)
   const basePrice = selectedProduct?.original_price || selectedProduct?.price || 0
   const validPercent = typeof percent === 'number' && percent > 0 && percent < 100 ? percent : 0
   const discountAmount = Math.round((basePrice * validPercent) / 100)
@@ -95,7 +106,9 @@ export default function OfertasPage() {
   }
 
   async function removeDiscount(prod: Product) {
-    const orig = prod.original_price || prod.price
+    const orig = (prod.discount_percent && prod.discount_percent > 0 && prod.original_price && prod.original_price > prod.price)
+      ? Number(prod.original_price)
+      : Number(prod.price)
     setBusy(true)
     try {
       await run(
@@ -103,6 +116,7 @@ export default function OfertasPage() {
           .from('products')
           .update({
             price: orig,
+            original_price: null,
             discount_percent: 0,
           })
           .eq('id', prod.id)
@@ -115,12 +129,12 @@ export default function OfertasPage() {
         detalle: { id: prod.id, nombre: prod.name, precio_restaurado: orig },
       })
       toast(`Oferta removida de ${prod.name}`)
-      if (selectedProduct?.id === prod.id) setSelectedProduct(null);
-      products.reload();
+      if (selectedProduct?.id === prod.id) setSelectedProduct(null)
+      products.reload()
     } catch (e: any) {
-      toast(errMsg(e), "err");
+      toast(errMsg(e), 'err')
     } finally {
-      setBusy(false);
+      setBusy(false)
     }
   }
 
@@ -201,7 +215,7 @@ export default function OfertasPage() {
                         </div>
                       </td>
                       <td className="py-3 px-4 font-mono">
-                        {money(p.original_price || p.price)}
+                        {money(p.original_price)}
                       </td>
                       <td className="py-3 px-4">
                         {hasDiscount ? (

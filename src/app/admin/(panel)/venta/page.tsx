@@ -339,7 +339,14 @@ export default function VentaPage() {
     if (c.discount_percent !== undefined && c.discount_percent !== null && Number(c.discount_percent) > 0) {
       discountPct = Number(c.discount_percent)
     } else {
-      const activeCode = (c.customer_codes ?? []).find((k: any) => k.active && Number(k.discount_percent) > 0)
+      const activeCode = (c.customer_codes ?? []).find((k: any) => {
+        if (!k.active || !(Number(k.discount_percent) > 0)) return false
+        if (k.expires_at) {
+          const expTime = new Date(k.expires_at.includes('T') ? k.expires_at : `${k.expires_at}T23:59:59`).getTime()
+          if (!isNaN(expTime) && expTime < Date.now()) return false
+        }
+        return true
+      })
       if (activeCode) {
         discountPct = Number(activeCode.discount_percent)
       } else {
@@ -379,14 +386,21 @@ export default function VentaPage() {
   const cartLines = Object.entries(cart).filter(([id]) => byId.has(id))
   const cartKey = JSON.stringify(cart)
 
-  // Auto-resolver cliente al escribir un código válido en el POS (ej. MAY-2728 o código de descuento)
+  // Auto-resolver cliente al escribir un código válido en el POS (ej. MAY-2728 o código de descuento no vencido)
   useEffect(() => {
     if (!code) return
     const clean = code.trim().toUpperCase()
     if (!clean) return
     const found = (customers.data ?? []).find(
       (c: any) =>
-        (c.customer_codes ?? []).some((k: any) => k.active && k.code && k.code.toUpperCase() === clean) ||
+        (c.customer_codes ?? []).some((k: any) => {
+          if (!k.active || !k.code || k.code.toUpperCase() !== clean) return false
+          if (k.expires_at) {
+            const expTime = new Date(k.expires_at.includes('T') ? k.expires_at : `${k.expires_at}T23:59:59`).getTime()
+            if (!isNaN(expTime) && expTime < Date.now()) return false
+          }
+          return true
+        }) ||
         (c.wholesale_code && c.wholesale_code.toUpperCase() === clean),
     )
     if (found && found.id !== customerId) {
@@ -416,7 +430,7 @@ export default function VentaPage() {
       const d = data as Priced
       if (!d.ok) {
         if (code && !code.startsWith('MAY-')) {
-          setErr('Código de cliente no válido o inactivo.')
+          setErr('Código no válido, inactivo o vencido.')
           setPriced(null)
         }
         return
