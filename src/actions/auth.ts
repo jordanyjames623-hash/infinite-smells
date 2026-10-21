@@ -3,6 +3,7 @@
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { headers } from 'next/headers'
+import { reportSecurityEvent } from '@/lib/nextex-report'
 
 // Lista de IPs de QA exentas de rate limit (IPv4 e IPv6, y localhost)
 const QA_WHITELIST = new Set([
@@ -64,6 +65,10 @@ export async function checkLoginRateLimitAction(): Promise<{
       const retryAfter = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000))
       const retryMinutes = Math.ceil(retryAfter / 60)
       const errorMsg = `Demasiados intentos, espera ${retryMinutes > 1 ? `${retryMinutes} minutos` : `${retryAfter} segundos`}.`
+
+      // Reportar bloqueo de IP por rate limit a NEXTEХ VIGÍA (solo al bloquear)
+      await reportSecurityEvent('rate_limited', ip, { target: 'admin_login' })
+
       return {
         success: false,
         status: 429,
@@ -77,6 +82,28 @@ export async function checkLoginRateLimitAction(): Promise<{
     return { success: true }
   } catch {
     return { success: true }
+  }
+}
+
+/**
+ * Server Action para reportar eventos de login a NEXTEХ VIGÍA
+ */
+export async function reportLoginEventAction(
+  kind: 'failed_login' | 'rate_limited',
+  identifier?: string
+): Promise<void> {
+  try {
+    const hdrs = headers()
+    const rawForwarded = hdrs.get('x-forwarded-for') || ''
+    const realIp = hdrs.get('x-real-ip') || ''
+    const ip = rawForwarded.split(',')[0].trim() || realIp || '127.0.0.1'
+
+    await reportSecurityEvent(kind, ip, {
+      target: 'admin_login',
+      identifier: identifier ? identifier.trim() : undefined,
+    })
+  } catch (err) {
+    console.error('Error en reportLoginEventAction:', err)
   }
 }
 
