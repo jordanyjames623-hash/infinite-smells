@@ -1,4 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { reportSecurityEvent } from '@/lib/nextex-report'
+import { createClient } from '@supabase/supabase-js'
+import { resolveLoginIdentifierAction } from '@/actions/employees'
 
 // IPs de QA exentas de rate limiting (IPv4 e IPv6, y localhost)
 const QA_WHITELIST = new Set([
@@ -50,6 +53,10 @@ export async function POST(req: NextRequest) {
     const retryAfter = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000))
     const retryMinutes = Math.ceil(retryAfter / 60)
     const errorMsg = `Demasiados intentos, espera ${retryMinutes > 1 ? `${retryMinutes} minutos` : `${retryAfter} segundos`}.`
+
+    // Reportar bloqueo de IP por rate limit a NEXTEХ VIGÍA
+    await reportSecurityEvent('rate_limited', ip, { target: 'admin_login' })
+
     return new NextResponse(
       JSON.stringify({ error: errorMsg, retryAfter }),
       {
@@ -64,6 +71,62 @@ export async function POST(req: NextRequest) {
 
   timestamps.push(now)
   ipAttempts.set(ip, timestamps)
+
+  // Procesar credenciales de inicio de sesión si se enviaron en el cuerpo JSON
+  try {
+    const body = await req.json().catch(() => null)
+    if (body && typeof body === 'object') {
+      const rawIdentifier = (body.identifier || body.email || body.username || '').toString().trim()
+      const password = typeof body.password === 'string' ? body.password : ''
+
+      if (rawIdentifier || password) {
+        let loginEmail = rawIdentifier
+
+        // Resolver identificador si es código de empleado (ej: IS-101)
+        if (loginEmail && !loginEmail.includes('@')) {
+          try {
+            const res = await resolveLoginIdentifierAction(loginEmail)
+            if (res.success && res.email) {
+              loginEmail = res.email
+            }
+          } catch {
+            // Continuar con el identificador original si falla la resolución
+          }
+        }
+
+        const supabase = createClient(
+          process.env.NEXT_PUBLIC_SUPABASE_URL!,
+          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+          { auth: { persistSession: false } }
+        )
+
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: loginEmail,
+          password,
+        })
+
+        if (error || !data?.user) {
+          // Reportar fallo de autenticación a NEXTEХ VIGÍA (NUNCA incluir la contraseña)
+          await reportSecurityEvent('failed_login', ip, {
+            target: 'admin_login',
+            identifier: rawIdentifier || 'desconocido',
+          })
+
+          return NextResponse.json(
+            { error: 'Credenciales inválidas' },
+            { status: 401 }
+          )
+        }
+
+        return NextResponse.json({
+          success: true,
+          user: { id: data.user.id, email: data.user.email },
+        })
+      }
+    }
+  } catch (err: any) {
+    console.error('Error procesando login en API:', err?.message || err)
+  }
 
   return NextResponse.json({ success: true, remaining: maxAttempts - timestamps.length })
 }
