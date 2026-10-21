@@ -177,6 +177,7 @@ export default function SuperAdminPage() {
   const profiles = data.data?.profiles ?? []
   const authUsers: any[] = (data.data as any)?.authUsers ?? []
   const recentOrders: any[] = (data.data as any)?.recentOrders ?? []
+  const isLoading = data.loading || !data.data
 
   function getAccountAge(createdAt?: string | null): { text: string; dateStr: string } {
     if (!createdAt) return { text: '—', dateStr: '' }
@@ -691,7 +692,13 @@ export default function SuperAdminPage() {
               <span className="text-[11px] font-semibold text-sand-200/60">Cuentas Activas</span>
               <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
             </div>
-            <p className="font-display text-2xl font-bold text-emerald-300 mt-1">{activeCount}</p>
+            <p className="font-display text-2xl font-bold text-emerald-300 mt-1">
+              {isLoading ? (
+                <span className="inline-block h-7 w-8 rounded-lg bg-emerald-500/20 animate-pulse align-middle" />
+              ) : (
+                activeCount
+              )}
+            </p>
             <span className="text-[10px] text-sand-200/40 block mt-0.5">operando normalmente</span>
           </button>
 
@@ -711,7 +718,13 @@ export default function SuperAdminPage() {
               <span className="text-[11px] font-semibold text-sand-200/60">Cuentas Inactivas</span>
               <span className="h-2 w-2 rounded-full bg-amber-400" />
             </div>
-            <p className="font-display text-2xl font-bold text-amber-300 mt-1">{inactiveCount}</p>
+            <p className="font-display text-2xl font-bold text-amber-300 mt-1">
+              {isLoading ? (
+                <span className="inline-block h-7 w-8 rounded-lg bg-amber-500/20 animate-pulse align-middle" />
+              ) : (
+                inactiveCount
+              )}
+            </p>
             <span className="text-[10px] text-sand-200/40 block mt-0.5">pausadas o suspendidas</span>
           </button>
 
@@ -731,9 +744,19 @@ export default function SuperAdminPage() {
               <span className="text-[11px] font-semibold text-blue-200/70">Usuarios en Free</span>
               <Sparkles size={14} className="text-blue-400" />
             </div>
-            <p className="font-display text-2xl font-bold text-blue-300 mt-1">{freeCount}</p>
+            <p className="font-display text-2xl font-bold text-blue-300 mt-1">
+              {isLoading ? (
+                <span className="inline-block h-7 w-8 rounded-lg bg-blue-500/20 animate-pulse align-middle" />
+              ) : (
+                freeCount
+              )}
+            </p>
             <span className="text-[10px] text-sand-200/40 block mt-0.5">
-              hasta {planConfigs.free?.max_products ?? 25} productos
+              {isLoading ? (
+                <span className="inline-block h-3.5 w-24 rounded bg-white/10 animate-pulse align-middle" />
+              ) : (
+                `hasta ${planConfigs.free?.max_products ?? 0} productos`
+              )}
             </span>
           </button>
 
@@ -753,9 +776,19 @@ export default function SuperAdminPage() {
               <span className="text-[11px] font-semibold text-purple-200/70">Usuarios Pro</span>
               <ShieldCheck size={14} className="text-purple-400" />
             </div>
-            <p className="font-display text-2xl font-bold text-purple-300 mt-1">{proCount}</p>
+            <p className="font-display text-2xl font-bold text-purple-300 mt-1">
+              {isLoading ? (
+                <span className="inline-block h-7 w-8 rounded-lg bg-purple-500/20 animate-pulse align-middle" />
+              ) : (
+                proCount
+              )}
+            </p>
             <span className="text-[10px] text-sand-200/40 block mt-0.5">
-              RD$ {(planConfigs.pro?.price_monthly ?? 1950).toLocaleString()} / mes
+              {isLoading ? (
+                <span className="inline-block h-3.5 w-28 rounded bg-white/10 animate-pulse align-middle" />
+              ) : (
+                `RD$ ${(planConfigs.pro?.price_monthly ?? 0).toLocaleString()} / mes`
+              )}
             </span>
           </button>
 
@@ -775,9 +808,19 @@ export default function SuperAdminPage() {
               <span className="text-[11px] font-semibold text-emerald-200/70">Usuarios Enterprise</span>
               <Building2 size={14} className="text-emerald-400" />
             </div>
-            <p className="font-display text-2xl font-bold text-emerald-300 mt-1">{enterpriseCount}</p>
+            <p className="font-display text-2xl font-bold text-emerald-300 mt-1">
+              {isLoading ? (
+                <span className="inline-block h-7 w-8 rounded-lg bg-emerald-500/20 animate-pulse align-middle" />
+              ) : (
+                enterpriseCount
+              )}
+            </p>
             <span className="text-[10px] text-sand-200/40 block mt-0.5">
-              RD$ {(planConfigs.enterprise?.price_monthly ?? 3950).toLocaleString()} / mes
+              {isLoading ? (
+                <span className="inline-block h-3.5 w-28 rounded bg-white/10 animate-pulse align-middle" />
+              ) : (
+                `RD$ ${(planConfigs.enterprise?.price_monthly ?? 0).toLocaleString()} / mes`
+              )}
             </span>
           </button>
         </div>
@@ -843,9 +886,13 @@ export default function SuperAdminPage() {
                       <div>
                         <div className="flex items-center gap-2">
                           <h3 className="font-display text-lg font-bold text-sand-50">{plan.name}</h3>
-                          <span className="font-mono text-xs font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">
-                            {plan.price_monthly === 0 ? 'GRATIS' : `RD$ ${plan.price_monthly.toLocaleString()} / mes`}
-                          </span>
+                          {isLoading ? (
+                            <span className="inline-block h-5 w-24 rounded-full bg-white/10 animate-pulse" />
+                          ) : (
+                            <span className="font-mono text-xs font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">
+                              {plan.price_monthly === 0 ? 'GRATIS' : `RD$ ${plan.price_monthly.toLocaleString()} / mes`}
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-sand-200/60 mt-0.5">{plan.description}</p>
                       </div>
@@ -853,9 +900,15 @@ export default function SuperAdminPage() {
 
                     <div className="flex items-center gap-4">
                       <div className="hidden sm:flex items-center gap-4 text-xs font-mono text-sand-200/60">
-                        <span>Límite: <strong>{plan.max_products}</strong> prod.</span>
-                        <span>•</span>
-                        <span><strong>{plan.max_stores}</strong> suc.</span>
+                        {isLoading ? (
+                          <span className="inline-block h-4 w-28 rounded bg-white/10 animate-pulse" />
+                        ) : (
+                          <>
+                            <span>Límite: <strong>{plan.max_products}</strong> prod.</span>
+                            <span>•</span>
+                            <span><strong>{plan.max_stores}</strong> suc.</span>
+                          </>
+                        )}
                       </div>
                       <div className="rounded-full border border-white/10 p-1 text-sand-200/70">
                         {isExpanded ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
@@ -866,6 +919,13 @@ export default function SuperAdminPage() {
                   {/* Contenido desplegado del plan */}
                   {isExpanded && (
                     <div className="border-t border-white/10 p-6 space-y-6 animate-fade-in">
+                      {isLoading ? (
+                        <div className="py-12 flex flex-col items-center justify-center gap-2 text-sand-200/50 text-xs">
+                          <Loader2 size={20} className="animate-spin text-emerald-400" />
+                          <span>Cargando configuración del plan...</span>
+                        </div>
+                      ) : (
+                        <>
                       {/* Parámetros numéricos y límites del plan */}
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-black/30 p-4 rounded-2xl border border-white/5">
                         <div>
@@ -997,6 +1057,8 @@ export default function SuperAdminPage() {
                           <span>{isSaving ? 'Guardando plan…' : `Guardar Cambios de ${plan.name}`}</span>
                         </button>
                       </div>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1011,7 +1073,12 @@ export default function SuperAdminPage() {
             <div>
               <h2 className="font-display text-xl font-bold text-sand-50 flex items-center gap-2">
                 <Building2 size={20} className="text-emerald-400" />
-                Directorio de Empresas & Usuarios Registrados ({filteredCompanies.length})
+                Directorio de Empresas & Usuarios Registrados{' '}
+                {isLoading ? (
+                  <span className="inline-block h-5 w-8 rounded-lg bg-white/10 animate-pulse align-middle" />
+                ) : (
+                  `(${filteredCompanies.length})`
+                )}
               </h2>
               <p className="text-xs text-sand-200/60 mt-0.5">
                 Toca <strong>Editar</strong> en cualquier cliente para personalizar directamente su usuario, contraseña, plan o habilitarle opciones específicas.
@@ -1072,7 +1139,16 @@ export default function SuperAdminPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
-                {filteredCompanies.length === 0 ? (
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={8} className="p-12 text-center text-sand-200/40 text-xs">
+                      <div className="flex items-center justify-center gap-2">
+                        <Loader2 size={16} className="animate-spin text-emerald-400" />
+                        <span>Cargando directorio de empresas...</span>
+                      </div>
+                    </td>
+                  </tr>
+                ) : filteredCompanies.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="p-8 text-center text-sand-200/40">
                       No se encontraron empresas con los filtros seleccionados.
