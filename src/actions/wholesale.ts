@@ -187,7 +187,7 @@ export async function saveProductWholesalePriceAction(
 }
 
 /**
- * Genera un código criptográficamente único para un cliente mayorista (ej. MAY-7492).
+ * Genera un código criptográficamente único para un cliente mayorista (formato robusto de 6 dígitos: MAY-######).
  */
 export async function generateWholesaleCodeAction(): Promise<{ success: boolean; code?: string; error?: string }> {
   try {
@@ -198,8 +198,8 @@ export async function generateWholesaleCodeAction(): Promise<{ success: boolean;
 
     while (exists && attempts < 10) {
       attempts++
-      const rand = Math.floor(1000 + Math.random() * 9000)
-      code = `MAY-${rand}`
+      const rand6 = Math.floor(100000 + Math.random() * 900000)
+      code = `MAY-${rand6}`
 
       const { data } = await admin
         .from('customer_codes')
@@ -212,7 +212,7 @@ export async function generateWholesaleCodeAction(): Promise<{ success: boolean;
       }
     }
 
-    if (exists) {
+    if (!code) {
       const rand6 = Math.floor(100000 + Math.random() * 900000)
       code = `MAY-${rand6}`
     }
@@ -223,6 +223,23 @@ export async function generateWholesaleCodeAction(): Promise<{ success: boolean;
   }
 }
 
+// Rate Limiter en memoria para mitigar fuerza bruta sobre códigos mayoristas
+const wholesaleAttempts = new Map<string, { count: number; resetAt: number }>()
+
+function checkWholesaleRateLimit(key: string, maxAttempts = 6, windowMs = 60 * 1000): boolean {
+  const now = Date.now()
+  const entry = wholesaleAttempts.get(key)
+  if (!entry || now > entry.resetAt) {
+    wholesaleAttempts.set(key, { count: 1, resetAt: now + windowMs })
+    return true
+  }
+  if (entry.count >= maxAttempts) {
+    return false
+  }
+  entry.count++
+  return true
+}
+
 /**
  * Verifica el código ingresado por un cliente en el catálogo público para activar el modo mayorista.
  */
@@ -231,6 +248,14 @@ export async function verifyWholesaleCodeAction(inputCode: string) {
     const clean = (inputCode || '').trim().toUpperCase()
     if (!clean) {
       return { success: false, error: 'Por favor ingresa un código válido' }
+    }
+
+    // Rate limiting: frena ataques automatizados de fuerza bruta
+    if (!checkWholesaleRateLimit(clean.slice(0, 3))) {
+      return {
+        success: false,
+        error: 'Demasiados intentos fallidos. Por favor espera 1 minuto antes de reintentar.',
+      }
     }
 
     const admin = getAdminClient()

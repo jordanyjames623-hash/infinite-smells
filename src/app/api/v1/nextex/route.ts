@@ -184,3 +184,46 @@ export async function GET(req: Request) {
     )
   }
 }
+
+import crypto from 'crypto'
+
+export async function POST(req: Request) {
+  try {
+    const signature = req.headers.get('x-nextex-signature') || req.headers.get('x-signature-256') || req.headers.get('x-hub-signature-256')
+    const secret = process.env.NEXTEX_WEBHOOK_SECRET || process.env.NEXT_PUBLIC_NEXTEX_WIDGET_KEY || ''
+
+    if (!signature) {
+      return NextResponse.json(
+        { error: 'No autorizado: firma HMAC ausente' },
+        { status: 401, headers: CORS_HEADERS }
+      )
+    }
+
+    const rawBody = await req.text()
+    const cleanSig = signature.replace(/^sha256=/i, '').trim()
+    const hmac = crypto.createHmac('sha256', secret).update(rawBody).digest('hex')
+
+    if (!crypto.timingSafeEqual(Buffer.from(cleanSig, 'hex'), Buffer.from(hmac, 'hex'))) {
+      return NextResponse.json(
+        { error: 'No autorizado: firma HMAC no coincide' },
+        { status: 401, headers: CORS_HEADERS }
+      )
+    }
+
+    let payload: any = {}
+    try {
+      payload = JSON.parse(rawBody)
+    } catch {
+      return NextResponse.json({ error: 'Cuerpo de webhook inválido' }, { status: 400, headers: CORS_HEADERS })
+    }
+
+    // Procesar evento del webhook autenticado
+    return NextResponse.json({ success: true, received: true, event: payload.event || 'generic' }, { status: 200, headers: CORS_HEADERS })
+  } catch (err: any) {
+    console.error('Error procesando webhook de NexTex:', err)
+    return NextResponse.json(
+      { error: err?.message || 'Error interno del webhook' },
+      { status: 500, headers: CORS_HEADERS }
+    )
+  }
+}
