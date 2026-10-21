@@ -11,9 +11,11 @@ export async function reportSecurityEvent(
 ): Promise<void> {
   const siteKey = process.env.NEXTEX_SITE_KEY;
   if (!siteKey || !siteKey.trim()) {
-    // Reporte desactivado silenciosamente si no existe la clave configurada
+    console.warn("[nextex-report] SIN CLAVE configurada");
     return;
   }
+
+  console.log(`[nextex-report] clave presente, longitud: ${siteKey.trim().length}`);
 
   const endpoint = "https://nextex-seven.vercel.app/api/vigia/events";
   const controller = new AbortController();
@@ -34,16 +36,17 @@ export async function reportSecurityEvent(
       signal: controller.signal,
     });
 
+    console.log(`[nextex-report] status de nextex: ${res.status}`);
+
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
       console.warn(
-        `[VIGIA] Aviso: HTTP ${res.status} al reportar evento ${event_type}: ${errText}`
+        `[nextex-report] error response: HTTP ${res.status} al reportar evento ${event_type}: ${errText}`
       );
     }
   } catch (err: any) {
-    // NUNCA relanzar la excepción: todo error se captura y solo se loguea
     console.error(
-      `[VIGIA] Error reportando evento de seguridad (${event_type}):`,
+      `[nextex-report] error de red al reportar evento (${event_type}):`,
       err?.message || err
     );
   } finally {
