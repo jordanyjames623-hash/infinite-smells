@@ -7,7 +7,7 @@ import { getSupabase } from '@/lib/supabase/client'
 import { LogoMark } from '@/components/site/Logo'
 import { resolveLoginIdentifierAction } from '@/actions/employees'
 import { confirmTenantEmailAction } from '@/actions/saas'
-import { checkLoginRateLimitAction, reportLoginEventAction } from '@/actions/auth'
+import { checkLoginRateLimitAction } from '@/actions/auth'
 import { registrarAuditoria } from '@/lib/audit'
 import { CheckCircle2 } from 'lucide-react'
 
@@ -67,13 +67,23 @@ export default function LoginPage() {
           const res = await resolveLoginIdentifierAction(loginEmail)
           if (!res.success || !res.email) {
             setBusy(false)
-            reportLoginEventAction('failed_login', loginEmail).catch(() => {})
+            fetch('/api/security/report', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ kind: 'failed_login', identifier: loginEmail }),
+              keepalive: true,
+            }).catch(() => {})
             return setErr('Credenciales inválidas')
           }
           loginEmail = res.email
         } catch {
           setBusy(false)
-          reportLoginEventAction('failed_login', loginEmail).catch(() => {})
+          fetch('/api/security/report', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kind: 'failed_login', identifier: loginEmail }),
+            keepalive: true,
+          }).catch(() => {})
           return setErr('Credenciales inválidas')
         }
       }
@@ -87,7 +97,12 @@ export default function LoginPage() {
           msg.includes('over_request_rate_limit') ||
           (error as unknown as { status?: number })?.status === 429
         ) {
-          reportLoginEventAction('rate_limited', loginEmail).catch(() => {})
+          fetch('/api/security/report', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kind: 'rate_limited', identifier: loginEmail }),
+            keepalive: true,
+          }).catch(() => {})
           return setErr('Demasiados intentos, espera 15 minutos o desbloquea la IP en el panel de Supabase.')
         }
         if (
@@ -97,7 +112,12 @@ export default function LoginPage() {
           setUnconfirmedEmail(loginEmail)
           return setErr('Tu correo no ha sido verificado aún. Ingresa el código de 6 dígitos enviado a tu correo:')
         }
-        reportLoginEventAction('failed_login', loginEmail).catch(() => {})
+        fetch('/api/security/report', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ kind: 'failed_login', identifier: loginEmail }),
+          keepalive: true,
+        }).catch(() => {})
         return setErr('Credenciales inválidas')
       }
 
@@ -111,7 +131,12 @@ export default function LoginPage() {
 
       window.location.href = '/admin'
     } catch {
-      reportLoginEventAction('failed_login', identifier).catch(() => {})
+      fetch('/api/security/report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'failed_login', identifier }),
+        keepalive: true,
+      }).catch(() => {})
       setErr('Credenciales inválidas')
     } finally {
       setBusy(false)
