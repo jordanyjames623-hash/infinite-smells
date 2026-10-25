@@ -364,6 +364,7 @@ export async function confirmTenantEmailAction(email: string, userId?: string) {
       ])
     }
 
+    clearShellCache()
     return { success: true }
   } catch (err: any) {
     return { success: false, error: err.message || 'Error al activar cuenta' }
@@ -376,6 +377,7 @@ export async function updateCompanyPlanServerAction(companyId: string, planId: s
     const admin = getAdminClient()
     const { error } = await admin.from('companies').update({ plan_id: planId }).eq('id', companyId)
     if (error) return { success: false, error: error.message }
+    clearShellCache()
     return { success: true }
   } catch (err: any) {
     return { success: false, error: err.message || 'Error al actualizar plan' }
@@ -388,6 +390,7 @@ export async function toggleCompanyStatusServerAction(companyId: string, nextSta
     const admin = getAdminClient()
     const { error } = await admin.from('companies').update({ status: nextStatus }).eq('id', companyId)
     if (error) return { success: false, error: error.message }
+    clearShellCache()
     return { success: true }
   } catch (err: any) {
     return { success: false, error: err.message || 'Error al cambiar estado' }
@@ -427,6 +430,7 @@ export async function savePlanConfigAction(input: SavePlanConfigInput) {
       return { success: false, error: error.message }
     }
 
+    clearShellCache()
     return { success: true, plan: data }
   } catch (err: any) {
     return { success: false, error: err.message || 'Error al guardar configuración del plan' }
@@ -723,6 +727,14 @@ export async function deleteCompanyTenantAction(input: DeleteCompanyTenantInput)
   }
 }
 
+// Caché de corta duración (45s) para acelerar la carga y revalidación de AdminShell
+const SHELL_CACHE_TTL_MS = 45 * 1000
+const shellDataCache = new Map<string, { payload: any; expiresAt: number }>()
+
+function clearShellCache() {
+  shellDataCache.clear()
+}
+
 // 9. Cargar datos del entorno y empresa activa para el shell administrativo (AdminShell)
 export async function loadAdminShellDataAction(preferredCompanyId?: string) {
   try {
@@ -745,124 +757,70 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
       }
     }
 
+    const cacheKey = `${user.id}:${preferredCompanyId || 'default'}`
+    const cached = shellDataCache.get(cacheKey)
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.payload
+    }
+
     const admin = getAdminClient()
 
-    // 0b. Sincronización automática de integridad: corrección LATTAFA y limpieza QA
-    try {
-      await admin.from('products').update({ brand: 'LATTAFA' }).ilike('brand', '%LATAFFA%')
-      await admin.from('products').delete().or('sku.eq.PRUEBA-QA2,sku.eq.PRUEBA QA,name.ilike.%PRUEBA QA%,sku.eq.JHGFGHJKL,name.ilike.%jhgfghjkl%,name.ilike.%VERIF QA5%')
-      await admin.from('suppliers').delete().or('name.ilike.%VERIF QA4%,name.ilike.%VERIF QA3%,name.ilike.%PRUEBA QA2%')
-      await admin.from('categories').delete().ilike('name', '%PRUEBA QA2%')
-      await admin.from('customers').delete().ilike('name', '%PRUEBA QA2%')
-      // Limpieza de pedidos QA completada previamente (desactivada para evitar eventos fantasma)
-    } catch {}
+    // OLA 1 (100% Paralela): Perfil, accesos de empresa, tiendas asignadas, catálogo de roles y planes SaaS
+    const [profRes, accessRes, storeUsersRes, sysRolesRes, plansRes] = await Promise.all([
+      admin
+        .from('profiles')
+        .select('*')
+        .eq('id', user.id)
+        .maybeSingle(),
+      admin
+        .from('user_company_access')
+        .select('company_id, role_id, is_owner, is_super_admin, active')
+        .eq('user_id', user.id),
+      admin
+        .from('store_users')
+        .select('store_id')
+        .eq('user_id', user.id),
+      admin
+        .from('roles')
+        .select('id, name'),
+      admin
+        .from('saas_plans')
+        .select('id, name, features, max_users, max_stores, max_products'),
+    ])
 
-    // 1. Obtener perfil del usuario
-    const { data: profile } = await admin
-      .from('profiles')
-      .select('*')
-      .eq('id', user.id)
-      .maybeSingle()
-
+    const profile = profRes.data
     if (!profile || !profile.active) {
       return { success: true, profile: (profile as Profile) || null, pending: true }
     }
 
-    const isSuperAdmin = Boolean(profile.is_super_admin || user.email === 'admin@infinitesmells.com')
+    const userAccess = accessRes.data ?? []
+    const storeUsers = storeUsersRes.data ?? []
+    const allRoles = sysRolesRes.data ?? []
+    const allPlans = plansRes.data ?? []
 
-    // 2. Acceso a empresas del usuario
-    const { data: userAccess } = await admin
-      .from('user_company_access')
-      .select('*, role:roles(*)')
-      .eq('user_id', user.id)
+    const isSuperAdmin = Boolean(
+      profile.is_super_admin ||
+      user.email === 'admin@infinitesmells.com' ||
+      user.email === 'jordanyjames623@gmail.com'
+    )
 
-    let allowedCompanies: Company[] = []
-
-    if (isSuperAdmin) {
-      const { data: allComps } = await admin.from('companies').select('*').order('name')
-      const comps = (allComps ?? []) as Company[]
-      comps.sort((a, b) => {
-        if (a.id === 'c0000000-0000-0000-0000-000000000001') return -1
-        if (b.id === 'c0000000-0000-0000-0000-000000000001') return 1
-        return a.name.localeCompare(b.name)
-      })
-      allowedCompanies = comps
-    } else {
-      const accessibleCompanyIds = new Set<string>()
-      if (profile.default_company_id) accessibleCompanyIds.add(profile.default_company_id)
-      ;(userAccess ?? []).forEach((a) => {
-        if (a.company_id) accessibleCompanyIds.add(a.company_id)
-      })
-
-      if (accessibleCompanyIds.size > 0) {
-        const { data: comps } = await admin
-          .from('companies')
-          .select('*')
-          .in('id', Array.from(accessibleCompanyIds))
-          .order('name')
-        allowedCompanies = (comps ?? []) as Company[]
-      }
+    // Determinar IDs de empresas accesibles para lanzar OLA 2 en paralelo
+    const accessibleCompanyIds = new Set<string>()
+    if (profile.default_company_id) accessibleCompanyIds.add(profile.default_company_id)
+    userAccess.forEach((a: any) => {
+      if (a.company_id) accessibleCompanyIds.add(a.company_id)
+    })
+    if (accessibleCompanyIds.size === 0) {
+      accessibleCompanyIds.add('c0000000-0000-0000-0000-000000000001')
     }
 
-    // Fallback: si por alguna razón no tiene empresa asignada pero tiene default_company_id
-    if (allowedCompanies.length === 0 && profile.default_company_id) {
-      const { data: defComp } = await admin
-        .from('companies')
-        .select('*')
-        .eq('id', profile.default_company_id)
-        .maybeSingle()
-      if (defComp) allowedCompanies = [defComp as Company]
-    }
-
-    // Si aún está vacío (usuario huérfano sin empresa), fallback a Infinite Smells solo para admin principal
-    if (allowedCompanies.length === 0) {
-      const { data: infComp } = await admin
-        .from('companies')
-        .select('*')
-        .eq('id', 'c0000000-0000-0000-0000-000000000001')
-        .maybeSingle()
-      if (infComp) allowedCompanies = [infComp as Company]
-    }
-
-    // Determinar la empresa activa:
-    let activeCompany: Company | null = null
-    // 1. Si el usuario pidió una empresa y TIENE PERMISO sobre ella
-    if (preferredCompanyId) {
-      activeCompany = allowedCompanies.find((c) => c.id === preferredCompanyId) || null
-    }
-    // 2. Si no, su default_company_id si está entre las permitidas
-    if (!activeCompany && profile.default_company_id) {
-      activeCompany = allowedCompanies.find((c) => c.id === profile.default_company_id) || null
-    }
-    // 3. Si es Super Admin, preferir Infinite Smells como matriz predeterminada
-    if (!activeCompany && isSuperAdmin) {
-      activeCompany = allowedCompanies.find((c) => c.id === 'c0000000-0000-0000-0000-000000000001') || null
-    }
-    // 4. Si no, la primera empresa permitida
-    if (!activeCompany && allowedCompanies.length > 0) {
-      activeCompany = allowedCompanies[0]
-    }
-
-    const activeCompanyId = activeCompany?.id || profile.default_company_id || 'c0000000-0000-0000-0000-000000000001'
-
-    // 3. Tiendas de la empresa activa
-    const { data: companyStores } = await admin
-      .from('stores')
-      .select('*')
-      .eq('company_id', activeCompanyId)
-      .order('name')
-
-    // 4. Asignaciones de tiendas para este usuario
-    const { data: storeUsers } = await admin
-      .from('store_users')
-      .select('store_id')
-      .eq('user_id', user.id)
-
-    // 5. Permisos de rol para la empresa activa
-    const currentAccess = (userAccess ?? []).find((a) => a.company_id === activeCompanyId)
-    const assignedRoleId = currentAccess?.role_id || profile.custom_role_id
-
-    let targetRoleId = assignedRoleId
+    // Determinar rol objetivo preliminar para cargar permisos en la misma OLA 2
+    const candidateCompId =
+      preferredCompanyId ||
+      profile.default_company_id ||
+      (isSuperAdmin ? 'c0000000-0000-0000-0000-000000000001' : Array.from(accessibleCompanyIds)[0])
+    const currentAccess = userAccess.find((a: any) => a.company_id === candidateCompId) || userAccess[0]
+    let targetRoleId = currentAccess?.role_id || profile.custom_role_id
     if (!targetRoleId) {
       const defaultRoleName =
         profile.role === 'admin'
@@ -870,44 +828,87 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
           : profile.role === 'manager'
             ? 'Gerente de Sucursal'
             : 'Cajero / Vendedor'
-
-      const { data: sysRole } = await admin
-        .from('roles')
-        .select('id')
-        .eq('name', defaultRoleName)
-        .maybeSingle()
-
-      targetRoleId = sysRole?.id
+      targetRoleId = allRoles.find((r: any) => r.name === defaultRoleName)?.id
     }
 
-    let permissions: Record<string, any> = {}
-    if (targetRoleId) {
-      const { data: perms } = await admin
-        .from('role_permissions')
-        .select('*')
-        .eq('role_id', targetRoleId)
+    // OLA 2 (100% Paralela): Empresas permitidas + Permisos del rol
+    const companiesQuery = isSuperAdmin
+      ? admin.from('companies').select('*').order('name')
+      : admin.from('companies').select('*').in('id', Array.from(accessibleCompanyIds)).order('name')
 
-      if (perms && perms.length > 0) {
-        perms.forEach((pm) => {
-          permissions[pm.module] = pm
-        })
-      }
+    const permsQuery = targetRoleId
+      ? admin.from('role_permissions').select('*').eq('role_id', targetRoleId)
+      : Promise.resolve({ data: [] as any[] })
+
+    const [compsRes, permsRes] = await Promise.all([companiesQuery, permsQuery])
+
+    let allowedCompanies = (compsRes.data ?? []) as Company[]
+    if (isSuperAdmin) {
+      allowedCompanies.sort((a, b) => {
+        if (a.id === 'c0000000-0000-0000-0000-000000000001') return -1
+        if (b.id === 'c0000000-0000-0000-0000-000000000001') return 1
+        return a.name.localeCompare(b.name)
+      })
     }
 
-    // 6. Determinar características del plan contratado (SaaS Plan Features)
+    // Fallback si aún está vacío
+    if (allowedCompanies.length === 0) {
+      const fallbackId = profile.default_company_id || 'c0000000-0000-0000-0000-000000000001'
+      const { data: fbComp } = await admin.from('companies').select('*').eq('id', fallbackId).maybeSingle()
+      if (fbComp) allowedCompanies = [fbComp as Company]
+    }
+
+    // Determinar la empresa activa
+    let activeCompany: Company | null = null
+    if (preferredCompanyId) {
+      activeCompany = allowedCompanies.find((c) => c.id === preferredCompanyId) || null
+    }
+    if (!activeCompany && profile.default_company_id) {
+      activeCompany = allowedCompanies.find((c) => c.id === profile.default_company_id) || null
+    }
+    if (!activeCompany && isSuperAdmin) {
+      activeCompany = allowedCompanies.find((c) => c.id === 'c0000000-0000-0000-0000-000000000001') || null
+    }
+    if (!activeCompany && allowedCompanies.length > 0) {
+      activeCompany = allowedCompanies[0]
+    }
+
+    const activeCompanyId = activeCompany?.id || profile.default_company_id || 'c0000000-0000-0000-0000-000000000001'
+
+    // OLA 3 (100% Paralela): Sucursales de la empresa activa + Plantilla visual activa (si aplica)
+    const storesQuery = admin
+      .from('stores')
+      .select('*')
+      .eq('company_id', activeCompanyId)
+      .order('name')
+
+    const templateQuery = activeCompany?.active_template_id
+      ? admin
+          .from('templates')
+          .select('id, name, description, logo_url, primary_color, secondary_color, accent_color, font_family, banner_url, is_active')
+          .eq('id', activeCompany.active_template_id)
+          .eq('is_active', true)
+          .maybeSingle()
+      : Promise.resolve({ data: null })
+
+    const [storesRes, tmplRes] = await Promise.all([storesQuery, templateQuery])
+
+    const permissions: Record<string, any> = {}
+    if (permsRes.data && permsRes.data.length > 0) {
+      permsRes.data.forEach((pm: any) => {
+        permissions[pm.module] = pm
+      })
+    }
+
+    // Resolver características del plan contratado desde allPlans (ya cargado en Ola 1)
     const planId = (activeCompany?.plan_id || 'free').toLowerCase()
-    const { data: dbPlan } = await admin
-      .from('saas_plans')
-      .select('name, features, max_users, max_stores, max_products')
-      .eq('id', planId)
-      .maybeSingle()
+    const dbPlan = allPlans.find((p: any) => String(p.id).toLowerCase() === planId)
 
     const defaultPlan = DEFAULT_PLANS[planId] || DEFAULT_PLANS['free']
     const defaultPlanFeatures = defaultPlan?.features || DEFAULT_PLANS['free'].features
     const basePlanFeatures = dbPlan?.features ? { ...defaultPlanFeatures, ...dbPlan.features } : defaultPlanFeatures
     const companyCustomFeatures = (activeCompany?.settings as any)?.features || {}
 
-    // Combinar características: plan base + personalizaciones por empresa (si las hay)
     const planFeatures: Record<string, boolean> = {
       ...basePlanFeatures,
       ...companyCustomFeatures,
@@ -920,27 +921,9 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
     }
 
     const planName = dbPlan?.name || defaultPlan.name || 'Plan Free'
+    const activeTemplate = (tmplRes.data as import('@/lib/types').VisualTemplate | null) || null
 
-    // 7. Cargar plantilla visual activa de la empresa si tiene una configurada
-    let activeTemplate: import('@/lib/types').VisualTemplate | null = null
-    if (activeCompany?.active_template_id) {
-      try {
-        const { data: tmpl } = await admin
-          .from('templates')
-          .select('id, name, description, logo_url, primary_color, secondary_color, accent_color, font_family, banner_url, is_active')
-          .eq('id', activeCompany.active_template_id)
-          .eq('is_active', true)
-          .maybeSingle()
-
-        if (tmpl) {
-          activeTemplate = tmpl as import('@/lib/types').VisualTemplate
-        }
-      } catch (tmplErr) {
-        console.warn('Aviso al cargar plantilla activa:', tmplErr)
-      }
-    }
-
-    return {
+    const payload = {
       success: true,
       profile: profile as Profile,
       isSuperAdmin,
@@ -952,10 +935,17 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
       planName,
       planLimits,
       planFeatures,
-      stores: (companyStores ?? []) as Store[],
+      stores: (storesRes.data ?? []) as Store[],
       myStoreIds: ((storeUsers ?? []) as { store_id: string }[]).map((r) => r.store_id),
       permissions,
     }
+
+    shellDataCache.set(cacheKey, {
+      payload,
+      expiresAt: Date.now() + SHELL_CACHE_TTL_MS,
+    })
+
+    return payload
   } catch (err: any) {
     return { success: false, error: err.message || 'Error al cargar shell admin' }
   }

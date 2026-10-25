@@ -262,19 +262,72 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancel = false
+    const SNAPSHOT_KEY = 'infinite_shell_snapshot_v1'
+
+    // Hidratación rápida desde sessionStorage para primer pintado instantáneo en caliente (<100ms)
+    if (typeof window !== 'undefined' && state === 'loading') {
+      try {
+        const rawSnap = sessionStorage.getItem(SNAPSHOT_KEY)
+        if (rawSnap) {
+          const snap = JSON.parse(rawSnap)
+          const preferredComp =
+            localStorage.getItem('infinite_active_company_id') || localStorage.getItem('ip_company')
+          if (
+            snap &&
+            snap.profile &&
+            Date.now() - (snap.ts || 0) < 5 * 60 * 1000 &&
+            (!preferredComp || snap.activeCompanyId === preferredComp)
+          ) {
+            setEmail(snap.email || snap.profile.email || '')
+            setProfile(snap.profile)
+            setCompanies(snap.companies || [])
+            setCompany(snap.activeCompany || null)
+            setCompanyIdState(snap.activeCompanyId)
+            setStores(snap.stores || [])
+            setMyIds(snap.myStoreIds || [])
+            if (snap.initialStoreId !== undefined) setStoreIdState(snap.initialStoreId)
+            setPermissions(snap.permissions || {})
+            if (snap.planId) setPlanId(snap.planId)
+            if (snap.planName) setPlanName(snap.planName)
+            if (snap.planLimits) setPlanLimits(snap.planLimits)
+            if (snap.planFeatures) setPlanFeatures(snap.planFeatures)
+            setActiveTemplate(snap.activeTemplate || null)
+            setState('ready')
+          }
+        }
+      } catch {}
+    }
+
     ;(async () => {
-      // 1. Obtener usuario del cliente con reintentos para cubrir despertares de segundo plano
-      let user: any = null
+      const preferred =
+        typeof window !== 'undefined'
+          ? localStorage.getItem('infinite_active_company_id') || localStorage.getItem('ip_company')
+          : undefined
+
+      // 1. Lanzar la carga del servidor e inspección de sesión local EN PARALELO (cero waterfall cliente->servidor)
+      const [sessionRes, initialRes] = await Promise.all([
+        supabase.auth.getSession().catch(() => ({ data: { session: null } })),
+        loadAdminShellDataAction(preferred || undefined),
+      ])
+
+      if (cancel) return
+
+      let res = initialRes
+      let user: any = sessionRes?.data?.session?.user ?? null
       let isDefinitiveMissing = false
 
-      for (let attempt = 1; attempt <= 3; attempt++) {
+      if (!user && res.success && res.profile) {
+        user = { id: res.profile.id, email: res.profile.email }
+      }
+
+      // Solo si el servidor no devolvió sesión válida, hacer verificación de respaldo con getUser()
+      if (!user && !res.success) {
         try {
           const { data, error } = await supabase.auth.getUser()
           if (data?.user) {
             user = data.user
-            break
-          }
-          if (error) {
+            res = await loadAdminShellDataAction(preferred || undefined)
+          } else if (error) {
             const msg = error.message?.toLowerCase() || ''
             if (
               error.name === 'AuthSessionMissingError' ||
@@ -287,48 +340,18 @@ export function AdminShell({ children }: { children: ReactNode }) {
             }
           }
         } catch {}
-
-        try {
-          const { data: sessionData } = await supabase.auth.getSession()
-          if (sessionData.session?.user) {
-            user = sessionData.session.user
-            break
-          }
-        } catch {}
-
-        if (attempt < 3) {
-          await new Promise((r) => setTimeout(r, 400 * attempt))
-        }
       }
 
-      const preferred =
-        typeof window !== 'undefined'
-          ? localStorage.getItem('infinite_active_company_id') || localStorage.getItem('ip_company')
-          : undefined
-
-      // 2. Consultar al servidor; si el servidor valida las cookies, la sesión es válida
-      let res = await loadAdminShellDataAction(preferred || undefined)
-      if (cancel) return
-
-      if (!user) {
-        if (res.success && res.profile) {
-          user = { id: res.profile.id, email: res.profile.email }
-        } else {
-          const { data: finalCheck } = await supabase.auth.getSession()
-          if (finalCheck.session?.user) {
-            user = finalCheck.session.user
-            res = await loadAdminShellDataAction(preferred || undefined)
-          }
-        }
-      }
-
-      // 3. Solo expulsar si tanto cliente como servidor confirman ausencia definitiva de sesión
+      // 2. Solo expulsar si tanto cliente como servidor confirman ausencia definitiva de sesión
       if (!user) {
         if (res.error && !res.error.toLowerCase().includes('no autenticado') && !isDefinitiveMissing) {
           console.warn('[ADMIN SHELL] Error transitorio de red al cargar shell. Reintentando sin redirigir:', res.error)
           toast('Problema temporal de conexión con el servidor. Reintentando…', 'err')
           return
         }
+        try {
+          sessionStorage.removeItem(SNAPSHOT_KEY)
+        } catch {}
         console.warn('[ADMIN SHELL] Sesión no detectada ni en cliente ni en servidor. Redirigiendo a /admin/login.')
         router.replace('/admin/login')
         return
@@ -336,7 +359,6 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
       if (cancel) return
       setEmail(user.email ?? '')
-      if (cancel) return
 
       if (!res.success) {
         if ((res as any).pendingEmailConfirmation) {
@@ -353,12 +375,28 @@ export function AdminShell({ children }: { children: ReactNode }) {
         return
       }
 
-      setProfile(res.profile as Profile)
+      const loadedProfile = res.profile as Profile
+      const loadedStores = (res.stores || []) as Store[]
+      const loadedMyIds = (res.myStoreIds || []) as string[]
+      const loadedRole: Role = loadedProfile.role ?? 'employee'
+      const loadedIsManager = RANK[loadedRole] >= 1
+      const eligibleStores = loadedStores.filter((s) => s.active && (loadedIsManager || loadedMyIds.includes(s.id)))
+      const savedStore = typeof window !== 'undefined' ? localStorage.getItem('is_store') : null
+      const pickStore =
+        eligibleStores.find((s) => s.id === savedStore) ??
+        eligibleStores.find((s) => !s.is_online) ??
+        eligibleStores[0]
+      const resolvedStoreId = pickStore ? pickStore.id : ''
+
+      // Actualizar todos los estados (incluido storeId) en un único batch antes de pasar a 'ready'
+      // Esto evita el segundo disparo en cascada de las consultas del Dashboard.
+      setProfile(loadedProfile)
       setCompanies(res.companies || [])
       setCompany(res.activeCompany || null)
       setCompanyIdState(res.activeCompanyId)
-      setStores(res.stores || [])
-      setMyIds(res.myStoreIds || [])
+      setStores(loadedStores)
+      setMyIds(loadedMyIds)
+      setStoreIdState(resolvedStoreId)
       setPermissions(res.permissions || {})
       if (res.planId) setPlanId(res.planId)
       if (res.planName) setPlanName(res.planName)
@@ -367,11 +405,33 @@ export function AdminShell({ children }: { children: ReactNode }) {
       setActiveTemplate((res as any).activeTemplate || null)
       setState('ready')
 
-      // Sincronizar localStorage con la empresa verdaderamente activa del usuario
-      if (res.activeCompanyId && typeof window !== 'undefined') {
+      // Sincronizar localStorage y snapshot de sesión
+      if (typeof window !== 'undefined') {
         try {
-          localStorage.setItem('ip_company', res.activeCompanyId)
-          localStorage.setItem('infinite_active_company_id', res.activeCompanyId)
+          if (res.activeCompanyId) {
+            localStorage.setItem('ip_company', res.activeCompanyId)
+            localStorage.setItem('infinite_active_company_id', res.activeCompanyId)
+          }
+          sessionStorage.setItem(
+            SNAPSHOT_KEY,
+            JSON.stringify({
+              ts: Date.now(),
+              email: user.email ?? '',
+              profile: loadedProfile,
+              companies: res.companies || [],
+              activeCompany: res.activeCompany || null,
+              activeCompanyId: res.activeCompanyId,
+              stores: loadedStores,
+              myStoreIds: loadedMyIds,
+              initialStoreId: resolvedStoreId,
+              permissions: res.permissions || {},
+              planId: res.planId,
+              planName: res.planName,
+              planLimits: res.planLimits,
+              planFeatures: res.planFeatures,
+              activeTemplate: (res as any).activeTemplate || null,
+            })
+          )
         } catch {}
       }
     })()
@@ -434,7 +494,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
     if (state !== 'ready') return
     const saved = typeof window !== 'undefined' ? localStorage.getItem('is_store') : null
     const pick = myStores.find((s) => s.id === saved) ?? myStores.find((s) => !s.is_online) ?? myStores[0]
-    setStoreIdState(pick ? pick.id : '')
+    const nextId = pick ? pick.id : ''
+    setStoreIdState((prev) => (prev === nextId ? prev : nextId))
   }, [state, myStores])
 
   const setStoreId = useCallback((id: string) => {

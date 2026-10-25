@@ -844,10 +844,10 @@ export async function fetchFinancialOverviewAction(params?: FinancialOverviewPar
       qOrders = qOrders.eq('company_id', validatedCompId)
     }
 
-    // 2. Gastos
+    // 2. Gastos (columnas necesarias en vez de select * completo)
     let qExpenses = admin
       .from('expenses')
-      .select('*')
+      .select('id, concept, category, amount, payment_method, beneficiary, reference, notes, store_id, company_id, created_at')
       .order('created_at', { ascending: false })
 
     if (params?.startDate) qExpenses = qExpenses.gte('created_at', params.startDate)

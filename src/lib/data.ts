@@ -11,7 +11,7 @@ export const INFINITE_SMELLS_COMPANY_ID =
   process.env.NEXT_PUBLIC_COMPANY_ID || 'c0000000-0000-0000-0000-000000000001'
 
 // Caché en memoria para evitar cascadas y llamadas redundantes a Supabase en SSR
-const TTL_MS = 60 * 1000 // 60 segundos
+const TTL_MS = 5 * 60 * 1000 // 5 minutos
 const companyCache = new Map<string, { data: Company | null; expiresAt: number }>()
 const publicSettingsCache = new Map<string, { data: PublicSettings; expiresAt: number }>()
 const categoriesCache = new Map<string, { data: Category[]; expiresAt: number }>()

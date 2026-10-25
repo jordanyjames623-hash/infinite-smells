@@ -14,9 +14,26 @@ export interface ServerTenantAuthResult {
   role?: string
 }
 
+// Caché en memoria de corta duración (45s) para evitar repetir 3 consultas secuenciales
+// en cada Server Action invocada durante la carga del panel.
+const AUTH_CACHE_TTL_MS = 45 * 1000
+const serverAuthCache = new Map<string, { result: ServerTenantAuthResult; expiresAt: number }>()
+
+export function invalidateServerAuthCache(userId?: string) {
+  if (!userId) {
+    serverAuthCache.clear()
+    return
+  }
+  for (const key of serverAuthCache.keys()) {
+    if (key.startsWith(`${userId}:`)) {
+      serverAuthCache.delete(key)
+    }
+  }
+}
+
 /**
  * Validador estricto de autorización multiempresa en servidor (Prevención BOLA/IDOR).
- * 
+ *
  * NUNCA confía ciegamente en el companyId enviado por el cliente.
  * Comprueba que el auth.uid() autenticado realmente pertenezca a la empresa solicitada,
  * impidiendo que usuarios de la Empresa A lean, modifiquen o creen datos en la Empresa B.
@@ -35,29 +52,43 @@ export async function verifyServerTenantAccess(
       return { authorized: false, error: 'No autorizado: Debes iniciar sesión en la plataforma.' }
     }
 
+    const cacheKey = `${user.id}:${requestedCompanyId || 'default'}`
+    const cached = serverAuthCache.get(cacheKey)
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.result
+    }
+
     const admin = getAdminClient()
 
-    // 1. Obtener perfil del usuario
-    const { data: profile, error: profErr } = await admin
-      .from('profiles')
-      .select('id, email, full_name, role, active, default_company_id, is_super_admin')
-      .eq('id', user.id)
-      .maybeSingle()
+    // 1. Obtener perfil y accesos a empresas en PARALELO (elimina waterfall secuencial)
+    const [profRes, accessRes] = await Promise.all([
+      admin
+        .from('profiles')
+        .select('id, email, full_name, role, active, default_company_id, is_super_admin')
+        .eq('id', user.id)
+        .maybeSingle(),
+      admin
+        .from('user_company_access')
+        .select('company_id, is_owner, active')
+        .eq('user_id', user.id)
+        .eq('active', true),
+    ])
 
-    if (profErr || !profile || !profile.active) {
+    const profile = profRes.data
+    if (profRes.error || !profile || !profile.active) {
       return { authorized: false, error: 'Acceso denegado: Perfil de usuario inactivo o no encontrado.' }
     }
 
     const isSuperAdmin = Boolean(
       profile.is_super_admin ||
-      user.email === 'admin@infinitesmells.com' ||
-      user.email === 'jordanyjames623@gmail.com'
+        user.email === 'admin@infinitesmells.com' ||
+        user.email === 'jordanyjames623@gmail.com'
     )
 
     // 2. Si es Super Admin de plataforma, tiene acceso a cualquier empresa solicitada o a la master
     if (isSuperAdmin) {
       const targetId = requestedCompanyId || profile.default_company_id || 'c0000000-0000-0000-0000-000000000001'
-      return {
+      const result: ServerTenantAuthResult = {
         authorized: true,
         user,
         profile,
@@ -66,34 +97,33 @@ export async function verifyServerTenantAccess(
         isOwner: true,
         role: profile.role || 'admin',
       }
+      serverAuthCache.set(cacheKey, { result, expiresAt: Date.now() + AUTH_CACHE_TTL_MS })
+      return result
     }
 
-    // 3. Obtener todas las empresas a las que este usuario tiene acceso explícito
-    const { data: accesses } = await admin
-      .from('user_company_access')
-      .select('company_id, is_owner, active')
-      .eq('user_id', user.id)
-      .eq('active', true)
-
+    // 3. Validar empresas a las que este usuario tiene acceso explícito
+    const accesses = accessRes.data || []
     const allowedCompanyIds = new Set<string>()
     if (profile.default_company_id) {
       allowedCompanyIds.add(profile.default_company_id)
     }
-    ;(accesses || []).forEach((a) => {
+    accesses.forEach((a) => {
       if (a.company_id) allowedCompanyIds.add(a.company_id)
     })
 
     // Si el usuario intentó forzar un companyId ajeno
     if (requestedCompanyId) {
       if (!allowedCompanyIds.has(requestedCompanyId)) {
-        console.warn(`[SEGURIDAD - BOLA/IDOR DETECTADO] Usuario ${user.id} (${user.email}) intentó acceder a la empresa no autorizada ${requestedCompanyId}`)
+        console.warn(
+          `[SEGURIDAD - BOLA/IDOR DETECTADO] Usuario ${user.id} (${user.email}) intentó acceder a la empresa no autorizada ${requestedCompanyId}`
+        )
         return {
           authorized: false,
           error: 'Acceso denegado: No tienes permisos para operar sobre la empresa indicada.',
         }
       }
-      const isOwner = Boolean(accesses?.find((a) => a.company_id === requestedCompanyId)?.is_owner)
-      return {
+      const isOwner = Boolean(accesses.find((a) => a.company_id === requestedCompanyId)?.is_owner)
+      const result: ServerTenantAuthResult = {
         authorized: true,
         user,
         profile,
@@ -102,6 +132,8 @@ export async function verifyServerTenantAccess(
         isOwner,
         role: profile.role,
       }
+      serverAuthCache.set(cacheKey, { result, expiresAt: Date.now() + AUTH_CACHE_TTL_MS })
+      return result
     }
 
     // Si no especificó empresa, usar su default_company_id o la primera autorizada
@@ -113,9 +145,9 @@ export async function verifyServerTenantAccess(
       }
     }
 
-    const isOwner = Boolean(accesses?.find((a) => a.company_id === resolvedCompanyId)?.is_owner)
+    const isOwner = Boolean(accesses.find((a) => a.company_id === resolvedCompanyId)?.is_owner)
 
-    return {
+    const result: ServerTenantAuthResult = {
       authorized: true,
       user,
       profile,
@@ -124,6 +156,8 @@ export async function verifyServerTenantAccess(
       isOwner,
       role: profile.role,
     }
+    serverAuthCache.set(cacheKey, { result, expiresAt: Date.now() + AUTH_CACHE_TTL_MS })
+    return result
   } catch (err: any) {
     console.error('Error en verifyServerTenantAccess:', err)
     return { authorized: false, error: err.message || 'Error de verificación de seguridad en servidor' }

@@ -14,10 +14,92 @@ interface CookieToSet {
   options?: Record<string, unknown>
 }
 
+interface CachedMiddlewareAuth {
+  uid: string
+  email: string
+  role: string
+  active: boolean
+  isSuperAdmin: boolean
+  tfp: string
+  exp: number
+}
+
 // 30 días de persistencia garantizada para tokens de sesión (2,592,000 segundos)
 const THIRTY_DAYS_SECONDS = 60 * 60 * 24 * 30
 
+// Caché de sesión + perfil en middleware (90 segundos) para evitar tocar BD en cada request/Server Action
+const MW_AUTH_TTL_MS = 90 * 1000
+const MW_AUTH_COOKIE = 'is_mw_auth_v1'
+const mwAuthCache = new Map<string, CachedMiddlewareAuth>()
+
 const CSP_POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://fmfcepxbpkrbpyivguni.supabase.co wss://fmfcepxbpkrbpyivguni.supabase.co wss: ws: https://api.telegram.org https://nextex-seven.vercel.app wss://nextex-seven.vercel.app; frame-src 'self' https://nextex-seven.vercel.app; frame-ancestors 'none';"
+
+function getTokenFingerprint(cookies: { name: string; value: string }[]): string {
+  const authCookies = cookies
+    .filter((c) => c.name.startsWith('sb-') && c.name.includes('auth-token'))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  if (authCookies.length === 0) return ''
+  const raw = authCookies.map((c) => c.value).join('')
+  // Fingerprint rápido FNV-1a 32-bit + longitud para detectar cualquier rotación de token
+  let hash = 2166136261
+  for (let i = 0; i < raw.length; i += 4) {
+    hash ^= raw.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return `${ (hash >>> 0).toString(36)}_${raw.length}`
+}
+
+async function signPayloadHmac(dataStr: string): Promise<string> {
+  const secret =
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    'infinite-smells-mw-secret'
+  const enc = new TextEncoder()
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret.slice(0, 64)),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  )
+  const sigBuf = await crypto.subtle.sign('HMAC', key, enc.encode(dataStr))
+  const bytes = new Uint8Array(sigBuf)
+  let hex = ''
+  for (let i = 0; i < 16; i++) {
+    hex += bytes[i].toString(16).padStart(2, '0')
+  }
+  return hex
+}
+
+async function encodeSignedAuthCookie(payload: CachedMiddlewareAuth): Promise<string> {
+  try {
+    const json = JSON.stringify(payload)
+    const b64 = btoa(encodeURIComponent(json))
+    const sig = await signPayloadHmac(b64)
+    return `${b64}.${sig}`
+  } catch {
+    return ''
+  }
+}
+
+async function decodeSignedAuthCookie(rawCookie: string | undefined, expectedTfp: string): Promise<CachedMiddlewareAuth | null> {
+  if (!rawCookie || !expectedTfp) return null
+  try {
+    const dotIdx = rawCookie.lastIndexOf('.')
+    if (dotIdx <= 0) return null
+    const b64 = rawCookie.slice(0, dotIdx)
+    const sig = rawCookie.slice(dotIdx + 1)
+    const expectedSig = await signPayloadHmac(b64)
+    if (sig !== expectedSig) return null
+    const parsed = JSON.parse(decodeURIComponent(atob(b64))) as CachedMiddlewareAuth
+    if (!parsed || parsed.tfp !== expectedTfp || Date.now() >= parsed.exp) {
+      return null
+    }
+    return parsed
+  } catch {
+    return null
+  }
+}
 
 function applySecurityHeaders(res: NextResponse, isPrivate = false): NextResponse {
   res.headers.set('X-Frame-Options', 'DENY')
@@ -140,14 +222,19 @@ export async function middleware(request: NextRequest) {
     },
   )
 
+  const isAdminRoute = path.startsWith('/admin') || path.startsWith('/super-admin')
+
   // 4. Resolución de tenant
-  if (parsedHost.isAdminHost) {
-    const ownerId = getOwnerCompanyId()
+  if (parsedHost.isAdminHost || isAdminRoute) {
+    // En rutas /admin no bloqueamos con consulta a companies: el shell resuelve la empresa activa del usuario
+    const cachedOwner = getCachedTenant('infinite-smells')
+    const ownerId = cachedOwner?.id || getOwnerCompanyId()
+    const ownerName = cachedOwner?.name || 'Infinite Smells'
     requestHeaders.set('x-company-id', ownerId)
-    requestHeaders.set('x-company-slug', 'admin')
-    requestHeaders.set('x-company-name', 'Infinite Smells Admin')
-    requestHeaders.set('x-is-admin-host', '1')
-    requestHeaders.set('x-tenant-subdomain', 'admin')
+    requestHeaders.set('x-company-slug', parsedHost.isAdminHost ? 'admin' : 'infinite-smells')
+    requestHeaders.set('x-company-name', ownerName)
+    requestHeaders.set('x-is-admin-host', parsedHost.isAdminHost ? '1' : '0')
+    requestHeaders.set('x-tenant-subdomain', parsedHost.isAdminHost ? 'admin' : '')
   } else if (parsedHost.isClientSubdomain && parsedHost.subdomain) {
     // Subdominio de cliente (ej: cliente1.infinite-smells.com)
     const sub = parsedHost.subdomain
@@ -285,82 +372,123 @@ export async function middleware(request: NextRequest) {
   })
   priorCookies.forEach((c) => response.cookies.set(c))
 
-  // 5. Control de acceso administrativo (OPTIMIZACIÓN: getUser solo se ejecuta en rutas admin)
+  // 5. Control de acceso administrativo con caché de sesión/perfil (TTL 90s en memoria + cookie firmada)
   const isProtectedAdmin = path.startsWith('/admin') && !path.startsWith('/admin/login') && !path.startsWith('/admin/registro')
   const isProtectedSuperAdmin = path.startsWith('/super-admin')
 
   if (isProtectedAdmin || isProtectedSuperAdmin) {
-    let user = null
-    let isDefinitiveMissing = false
+    const allCookies = request.cookies.getAll()
+    const tfp = getTokenFingerprint(allCookies)
+    const hasAuthCookie = Boolean(tfp)
 
-    // Intentos con tolerancia a fallos transitorios de red
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      try {
-        const { data, error } = await supabase.auth.getUser()
-        if (data?.user) {
-          user = data.user
-          break
-        }
-        if (error) {
-          const errMsg = error.message?.toLowerCase() || ''
-          const errName = error.name || ''
-          const status = (error as any)?.status
-          if (
-            errName === 'AuthSessionMissingError' ||
-            status === 400 ||
-            status === 401 ||
-            errMsg.includes('missing') ||
-            errMsg.includes('invalid refresh token')
-          ) {
-            isDefinitiveMissing = true
+    // Si ni siquiera hay cookies de sesión, redirigir de inmediato (0 ms, sin consulta a BD)
+    if (!hasAuthCookie) {
+      const loginUrl = request.nextUrl.clone()
+      loginUrl.pathname = '/admin/login'
+      loginUrl.search = isProtectedSuperAdmin ? '?redirect=/super-admin' : ''
+      const redirectRes = NextResponse.redirect(loginUrl)
+      redirectRes.cookies.delete(MW_AUTH_COOKIE)
+      return applySecurityHeaders(redirectRes, true)
+    }
+
+    // 5a. Intentar resolver desde caché en memoria o cookie firmada HMAC (0 llamadas a BD)
+    let authEntry: CachedMiddlewareAuth | null = null
+    const memCached = mwAuthCache.get(tfp)
+    if (memCached && Date.now() < memCached.exp) {
+      authEntry = memCached
+    } else {
+      const rawSigned = request.cookies.get(MW_AUTH_COOKIE)?.value
+      const cookieCached = await decodeSignedAuthCookie(rawSigned, tfp)
+      if (cookieCached) {
+        authEntry = cookieCached
+        mwAuthCache.set(tfp, cookieCached)
+      }
+    }
+
+    let freshlyResolved = false
+
+    // 5b. Si no está en caché, consultar Supabase Auth + perfil y guardar en caché por 90s
+    if (!authEntry) {
+      let user = null
+      let isDefinitiveMissing = false
+
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const { data, error } = await supabase.auth.getUser()
+          if (data?.user) {
+            user = data.user
             break
           }
+          if (error) {
+            const errMsg = error.message?.toLowerCase() || ''
+            const errName = error.name || ''
+            const status = (error as any)?.status
+            if (
+              errName === 'AuthSessionMissingError' ||
+              status === 400 ||
+              status === 401 ||
+              errMsg.includes('missing') ||
+              errMsg.includes('invalid refresh token')
+            ) {
+              isDefinitiveMissing = true
+              break
+            }
+          }
+        } catch {
+          // Fallo de red transitorio
         }
-      } catch {
-        // Fallo de red transitorio
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 80))
+        }
       }
-      if (attempt < 2) {
-        await new Promise((r) => setTimeout(r, 200))
+
+      if (!user) {
+        if (isDefinitiveMissing) {
+          const loginUrl = request.nextUrl.clone()
+          loginUrl.pathname = '/admin/login'
+          loginUrl.search = isProtectedSuperAdmin ? '?redirect=/super-admin' : ''
+          const redirectRes = NextResponse.redirect(loginUrl)
+          response.cookies.getAll().forEach((c) => redirectRes.cookies.set(c))
+          redirectRes.cookies.delete(MW_AUTH_COOKIE)
+          return applySecurityHeaders(redirectRes, true)
+        }
+      } else {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('role, active, is_super_admin')
+          .eq('id', user.id)
+          .maybeSingle()
+
+        const updatedTfp = getTokenFingerprint(request.cookies.getAll()) || tfp
+        authEntry = {
+          uid: user.id,
+          email: user.email || '',
+          role: profile?.role || 'employee',
+          active: Boolean(profile?.active),
+          isSuperAdmin: Boolean(profile?.is_super_admin),
+          tfp: updatedTfp,
+          exp: Date.now() + MW_AUTH_TTL_MS,
+        }
+        mwAuthCache.set(updatedTfp, authEntry)
+        freshlyResolved = true
       }
     }
 
-    if (!user) {
-      const hasAuthCookie = request.cookies.getAll().some((c) => c.name.startsWith('sb-') && c.name.includes('auth-token'))
-      // Solo expulsar si definitivamente no hay sesión o no existen cookies de autenticación
-      if (!hasAuthCookie || isDefinitiveMissing) {
-        const loginUrl = request.nextUrl.clone()
-        loginUrl.pathname = '/admin/login'
-        loginUrl.search = isProtectedSuperAdmin ? '?redirect=/super-admin' : ''
-        const redirectRes = NextResponse.redirect(loginUrl)
-        response.cookies.getAll().forEach((c) => redirectRes.cookies.set(c))
-        return applySecurityHeaders(redirectRes)
-      }
-      // Si hay cookies pero fue un fallo transitorio de red (502, timeout, etc.), no cerramos sesión
-    }
-
-    if (user) {
-      // Consulta de perfil del usuario
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('role, active, is_super_admin')
-        .eq('id', user.id)
-        .maybeSingle()
-
-      // Regla de oro: El dueño jordanyjames623@gmail.com nunca es rebotado por el guard
-      const isOwnerUser = user.email === 'jordanyjames623@gmail.com' || user.email === 'admin@infinitesmells.com'
+    if (authEntry) {
+      const isOwnerUser =
+        authEntry.email === 'jordanyjames623@gmail.com' ||
+        authEntry.email === 'admin@infinitesmells.com'
 
       // Validación super-admin
       if (isProtectedSuperAdmin) {
-        const isPlatformAdmin = Boolean(
-          isOwnerUser || (profile && profile.active && profile.is_super_admin)
-        )
+        const isPlatformAdmin = Boolean(isOwnerUser || (authEntry.active && authEntry.isSuperAdmin))
         if (!isPlatformAdmin) {
           const adminUrl = request.nextUrl.clone()
           adminUrl.pathname = '/admin'
           adminUrl.search = '?error=superadmin_unauthorized'
           const redirectRes = NextResponse.redirect(adminUrl)
           response.cookies.getAll().forEach((c) => redirectRes.cookies.set(c))
-          return applySecurityHeaders(redirectRes)
+          return applySecurityHeaders(redirectRes, true)
         }
       }
 
@@ -368,9 +496,8 @@ export async function middleware(request: NextRequest) {
       if (isProtectedAdmin) {
         const isAuthorized =
           isOwnerUser ||
-          (profile &&
-            profile.active &&
-            (['admin', 'manager', 'employee', 'staff'].includes(profile.role) || profile.is_super_admin))
+          (authEntry.active &&
+            (['admin', 'manager', 'employee', 'staff'].includes(authEntry.role) || authEntry.isSuperAdmin))
 
         if (!isAuthorized) {
           const loginUrl = request.nextUrl.clone()
@@ -378,7 +505,22 @@ export async function middleware(request: NextRequest) {
           loginUrl.search = '?error=unauthorized'
           const redirectRes = NextResponse.redirect(loginUrl)
           response.cookies.getAll().forEach((c) => redirectRes.cookies.set(c))
+          redirectRes.cookies.delete(MW_AUTH_COOKIE)
           return applySecurityHeaders(redirectRes, true)
+        }
+      }
+
+      // Adjuntar cookie firmada de corta duración (90s) si se acaba de resolver
+      if (freshlyResolved) {
+        const signedVal = await encodeSignedAuthCookie(authEntry)
+        if (signedVal) {
+          response.cookies.set(MW_AUTH_COOKIE, signedVal, {
+            httpOnly: true,
+            secure: isProd,
+            sameSite: 'lax',
+            path: '/',
+            maxAge: 90,
+          })
         }
       }
     }

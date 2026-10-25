@@ -1,10 +1,18 @@
 'use client'
 
-import { FirstStepsCard } from '@/components/admin/FirstStepsCard'
-import { SubscriptionPromoCard } from '@/components/admin/SubscriptionPromoCard'
-
+import dynamic from 'next/dynamic'
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
+
+// Carga diferida (lazy) en segundo plano para bloques secundarios no críticos en el primer pintado
+const FirstStepsCard = dynamic(
+  () => import('@/components/admin/FirstStepsCard').then((m) => m.FirstStepsCard),
+  { ssr: false }
+)
+const SubscriptionPromoCard = dynamic(
+  () => import('@/components/admin/SubscriptionPromoCard').then((m) => m.SubscriptionPromoCard),
+  { ssr: false }
+)
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -72,7 +80,8 @@ export default function DashboardHome() {
 
   const compId = company?.id
 
-  // Cargar datos del día de hoy y de ayer para la comparativa + Balance General (100% PARALELO)
+  // 1. PRIMER PINTADO LIGERO (100% PARALELO, CERO WATERFALLS, COLUMNAS RECORTADAS)
+  // Solo consulta hoy, ayer y últimos 6 movimientos para pintar métricas principales al instante
   const todayData = useLoad(async () => {
     const today = todayStr()
     const yesterday = daysAgoStr(1)
@@ -87,10 +96,10 @@ export default function DashboardHome() {
     const canViewOtherEmployees =
       isOwner || isManager || Boolean(permissions['financials']?.view_other_employees)
 
-    // 1. Pedidos de hoy (de la tienda seleccionada o de la empresa)
+    // 1. Pedidos de hoy (columnas estrictamente necesarias para las tarjetas y tabla de hoy)
     let qToday = supabase
       .from('orders')
-      .select('id, order_number, customer_name, total, status, created_at, source, store_id, notes, company_id, created_by')
+      .select('id, order_number, customer_name, total, status, created_at, source, store_id, notes')
       .gte('created_at', todayStart)
       .lt('created_at', todayEnd)
       .neq('status', 'cancelled')
@@ -109,10 +118,10 @@ export default function DashboardHome() {
       qToday = qToday.eq('created_by', profile.id)
     }
 
-    // 2. Pedidos de ayer
+    // 2. Pedidos de ayer (solo total y notes para el % comparativo)
     let qYesterday = supabase
       .from('orders')
-      .select('id, total, status, created_at, store_id, notes, company_id, created_by')
+      .select('total, notes')
       .gte('created_at', yesterdayStart)
       .lt('created_at', yesterdayEnd)
       .neq('status', 'cancelled')
@@ -130,12 +139,12 @@ export default function DashboardHome() {
       qYesterday = qYesterday.eq('created_by', profile.id)
     }
 
-    // 3. Gastos de hoy
+    // 3. Gastos de hoy (solo columna amount)
     const canSeeExpenses = can('expenses', 'view') || canViewProfit
     let qExpenses = canSeeExpenses
       ? supabase
           .from('expenses')
-          .select('id, amount, created_at, store_id, company_id')
+          .select('amount')
           .gte('created_at', todayStart)
           .lt('created_at', todayEnd)
       : null
@@ -151,56 +160,31 @@ export default function DashboardHome() {
       if (storeId) qExpenses = qExpenses.eq('store_id', storeId)
     }
 
-    // 4. BALANCE GENERAL ACUMULADO DEL NEGOCIO (Solo si puede ver ganancia/balance)
-    let qAllOrders = canViewProfit
-      ? supabase.from('orders').select('id, total, notes').neq('status', 'cancelled')
-      : null
-    if (qAllOrders && compId) {
+    // 4. Últimos 6 pedidos recientes lanzados EN EL MISMO Promise.all (elimina waterfall secuencial)
+    let qRecent = supabase
+      .from('orders')
+      .select('id, order_number, customer_name, total, status, created_at, source, store_id, notes')
+      .order('created_at', { ascending: false })
+      .limit(6)
+    if (compId) {
       if (compId === 'c0000000-0000-0000-0000-000000000001') {
-        qAllOrders = qAllOrders.or(`company_id.eq.${compId},company_id.is.null`)
+        qRecent = qRecent.or(`company_id.eq.${compId},company_id.is.null`)
       } else {
-        qAllOrders = qAllOrders.eq('company_id', compId)
+        qRecent = qRecent.eq('company_id', compId)
       }
     }
-
-    let qAllExpenses = canViewProfit
-      ? supabase.from('expenses').select('id, amount')
-      : null
-    if (qAllExpenses && compId) {
-      if (compId === 'c0000000-0000-0000-0000-000000000001') {
-        qAllExpenses = qAllExpenses.or(`company_id.eq.${compId},company_id.is.null`)
-      } else {
-        qAllExpenses = qAllExpenses.eq('company_id', compId)
-      }
+    if (storeId) qRecent = qRecent.eq('store_id', storeId)
+    if (!canViewOtherEmployees && profile?.id) {
+      qRecent = qRecent.eq('created_by', profile.id)
     }
 
     // CONSULTAS 100% PARALELAS: Un solo viaje de ida y vuelta a la red
-    const [todayOrders, yesterdayOrders, expensesResult, allOrdersRes, allExpensesRes] = await Promise.all([
+    const [todayOrders, yesterdayOrders, expensesResult, recentFallback] = await Promise.all([
       rows<TodayOrder>(qToday),
       rows<{ total: number; notes: string | null }>(qYesterday),
       qExpenses ? rows<{ amount: number }>(qExpenses).catch(() => []) : Promise.resolve([]),
-      qAllOrders ? rows<{ total: number; notes: string | null }>(qAllOrders).catch(() => []) : Promise.resolve([]),
-      qAllExpenses ? rows<{ amount: number }>(qAllExpenses).catch(() => []) : Promise.resolve([]),
+      rows<TodayOrder>(qRecent).catch(() => []),
     ])
-
-    // Si hoy no hubo pedidos, cargar los 6 últimos pedidos recientes como fallback
-    let recentFallback: TodayOrder[] = []
-    if (todayOrders.length === 0) {
-      let qRecent = supabase
-        .from('orders')
-        .select('id, order_number, customer_name, total, status, created_at, source, store_id, notes')
-        .order('created_at', { ascending: false })
-        .limit(6)
-      if (compId) {
-        if (compId === 'c0000000-0000-0000-0000-000000000001') {
-          qRecent = qRecent.or(`company_id.eq.${compId},company_id.is.null`)
-        } else {
-          qRecent = qRecent.eq('company_id', compId)
-        }
-      }
-      if (storeId) qRecent = qRecent.eq('store_id', storeId)
-      recentFallback = await rows<TodayOrder>(qRecent).catch(() => [])
-    }
 
     // Calcular ventas de hoy y gastos de hoy
     let salesToday = 0
@@ -248,7 +232,42 @@ export default function DashboardHome() {
       pctVsYesterday = 100
     }
 
-    // Calcular Balance Acumulado Real de la empresa (Ventas Totales - Gastos Totales)
+    return {
+      salesToday,
+      salesYesterday,
+      pctVsYesterday,
+      expensesToday,
+      ordersToday: todayOrders.length > 0 ? todayOrders : recentFallback,
+      ordersCount: todayOrders.filter((o) => !o.notes?.includes('[GASTO:') && !o.notes?.includes('[COTIZACION:')).length,
+    }
+  }, [storeId, compId, canViewProfit, permissions, profile?.id])
+
+  // 2. CARGA DIFERIDA EN SEGUNDO PLANO (LAZY): Balance acumulado histórico y conteo para Onboarding
+  // Se ejecuta después del primer pintado para no bloquear la entrada al panel
+  const cumulativeData = useLoad(async () => {
+    if (todayData.loading) return null
+    if (!canViewProfit && !isOwner && !isManager) {
+      return { cumulativeBalance: 0, totalOrdersAllTime: 0, totalSalesAllTime: 0 }
+    }
+
+    let qAllOrders = supabase.from('orders').select('total, notes').neq('status', 'cancelled')
+    let qAllExpenses = supabase.from('expenses').select('amount')
+
+    if (compId) {
+      if (compId === 'c0000000-0000-0000-0000-000000000001') {
+        qAllOrders = qAllOrders.or(`company_id.eq.${compId},company_id.is.null`)
+        qAllExpenses = qAllExpenses.or(`company_id.eq.${compId},company_id.is.null`)
+      } else {
+        qAllOrders = qAllOrders.eq('company_id', compId)
+        qAllExpenses = qAllExpenses.eq('company_id', compId)
+      }
+    }
+
+    const [allOrdersRes, allExpensesRes] = await Promise.all([
+      rows<{ total: number; notes: string | null }>(qAllOrders).catch(() => []),
+      rows<{ amount: number }>(qAllExpenses).catch(() => []),
+    ])
+
     let totalAllSales = 0
     let totalAllExpenses = (allExpensesRes || []).reduce((acc, e) => acc + Number(e.amount || 0), 0)
 
@@ -269,26 +288,19 @@ export default function DashboardHome() {
       }
     })
 
-    const cumulativeBalance = totalAllSales - totalAllExpenses
-    const balanceDisplay = cumulativeBalance !== 0 ? cumulativeBalance : (salesToday - expensesToday)
-
     return {
-      salesToday,
-      salesYesterday,
-      pctVsYesterday,
-      expensesToday,
-      balanceDisplay,
-      ordersToday: todayOrders.length > 0 ? todayOrders : recentFallback,
-      ordersCount: todayOrders.filter((o) => !o.notes?.includes('[GASTO:') && !o.notes?.includes('[COTIZACION:')).length,
+      cumulativeBalance: totalAllSales - totalAllExpenses,
       totalOrdersAllTime: allOrdersRes?.length ?? 0,
       totalSalesAllTime: totalAllSales,
     }
-  }, [storeId, compId, canViewProfit, permissions, profile?.id])
+  }, [todayData.loading, compId, canViewProfit, isOwner, isManager])
 
   const tData = todayData.data
+  const cData = cumulativeData.data
   const salesToday = tData?.salesToday ?? 0
   const expensesToday = tData?.expensesToday ?? 0
-  const balanceDisplay = tData?.balanceDisplay ?? 0
+  const cumulativeBalance = cData?.cumulativeBalance ?? 0
+  const balanceDisplay = cumulativeBalance !== 0 ? cumulativeBalance : salesToday - expensesToday
   const pctVsYesterday = tData?.pctVsYesterday ?? 0
   const isUp = pctVsYesterday >= 0
 
@@ -334,11 +346,11 @@ export default function DashboardHome() {
         </button>
       </div>
 
-      {/* BLOQUE DE PRIMEROS PASOS (Solo visible para Propietarios y Gerentes) */}
-      {(isOwner || isManager) && (
+      {/* BLOQUE DE PRIMEROS PASOS (Cargado en segundo plano para Propietarios y Gerentes) */}
+      {(isOwner || isManager) && !todayData.loading && (
         <FirstStepsCard
-          hasProducts={(tData?.totalOrdersAllTime ?? 0) > 0}
-          hasSales={(tData?.totalSalesAllTime ?? 0) > 0 || salesToday > 0}
+          hasProducts={(cData?.totalOrdersAllTime ?? 0) > 0 || activeOrders.length > 0}
+          hasSales={(cData?.totalSalesAllTime ?? 0) > 0 || salesToday > 0}
           companyId={company?.id}
         />
       )}

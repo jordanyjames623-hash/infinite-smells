@@ -16,9 +16,9 @@ export interface CachedTenant {
   cachedAt: number
 }
 
-// Cache en memoria con TTL de 60 segundos
+// Cache en memoria con TTL de 5 minutos (300 segundos)
 const tenantCache = new Map<string, CachedTenant | null>()
-const CACHE_TTL_MS = 60 * 1000
+const CACHE_TTL_MS = 5 * 60 * 1000
 
 export const FALLBACK_COMPANY_ID = 'c0000000-0000-0000-0000-000000000001'
 
