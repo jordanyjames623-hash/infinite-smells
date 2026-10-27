@@ -8,6 +8,7 @@ import { useCart } from './CartProvider'
 import { money, waLink } from '@/lib/format'
 import { buildOrderMessage } from '@/lib/whatsapp'
 import { finalizeCheckout, verifyCollaboratorCode } from '@/actions/checkout'
+import { verifyCustomerCodeWithRateLimitAction } from '@/actions/wholesale'
 import { uploadOrderReceiptAction } from '@/actions/storage'
 import { compressImage } from '@/lib/image'
 import type { CatalogProduct, Priced, PricedLine, BankAccount } from '@/lib/types'
@@ -44,7 +45,7 @@ export function CartView({
   bankAccounts?: BankAccount[]
 }) {
   const supabase = getSupabase()
-  const { lines, ready, code, setQty, remove, clear, setCode, isWholesale, wholesaleCustomer, wholesaleSettings } = useCart()
+  const { lines, ready, code, setQty, remove, clear, setCode, isWholesale, wholesaleCustomer, wholesaleSettings, activateWholesale } = useCart()
 
   const [products, setProducts] = useState<Record<string, CatalogProduct>>({})
   const [priced, setPriced] = useState<Priced | null>(null)
@@ -53,6 +54,28 @@ export function CartView({
   const [codeInput, setCodeInput] = useState('')
   const [codeMsg, setCodeMsg] = useState('')
   const [appliedCode, setAppliedCode] = useState('')
+  const [verifyingCode, setVerifyingCode] = useState(false)
+  const [isCodeBlocked, setIsCodeBlocked] = useState(false)
+  const [blockCountdown, setBlockCountdown] = useState(0)
+
+  // Temporizador para desbloquear el botón tras finalizar la ventana de espera
+  useEffect(() => {
+    if (blockCountdown <= 0) {
+      setIsCodeBlocked(false)
+      return
+    }
+    const timer = setInterval(() => {
+      setBlockCountdown((prev) => {
+        if (prev <= 1) {
+          setIsCodeBlocked(false)
+          setCodeMsg('')
+          return 0
+        }
+        return prev - 1
+      })
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [blockCountdown])
 
   // Apartado Código Colaborador
   const [collabCodeInput, setCollabCodeInput] = useState('')
@@ -229,11 +252,35 @@ export function CartView({
   const issueIds = useMemo(() => new Set((priced?.issues ?? []).map((i) => i.product_id)), [priced])
   const applied = !!code && appliedCode === code
 
-  function applyCode() {
-    const c = codeInput.trim()
-    if (!c) return
+  async function applyCode() {
+    const c = codeInput.trim().toUpperCase()
+    if (!c || isCodeBlocked || verifyingCode) return
     setCodeMsg('')
-    setCode(c)
+    setVerifyingCode(true)
+    try {
+      const res = await verifyCustomerCodeWithRateLimitAction(c)
+      setVerifyingCode(false)
+      if (res.blocked) {
+        setIsCodeBlocked(true)
+        setBlockCountdown(res.retryAfter || 60)
+        setCodeMsg('Demasiados intentos, espera un minuto.')
+        setCode('')
+        return
+      }
+      if (!res.valid || !res.success) {
+        setCodeMsg(res.error || 'Ese código no es válido o ya no está activo.')
+        setCode('')
+        return
+      }
+      setCode(res.code || c)
+      setCodeMsg('')
+      if (res.isWholesale && res.wholesaleCustomer) {
+        activateWholesale(res.wholesaleCustomer, res.wholesaleSettings || undefined)
+      }
+    } catch {
+      setVerifyingCode(false)
+      setCodeMsg('Error al verificar el código.')
+    }
   }
 
   function removeCode() {
@@ -1088,21 +1135,34 @@ export function CartView({
           ) : (
             <div className="flex gap-2">
               <input
-                className="field !py-2.5 uppercase tracking-wider"
-                placeholder="Introduce tu código"
+                className={`field !py-2.5 uppercase tracking-wider ${isCodeBlocked ? 'opacity-50 cursor-not-allowed bg-black/5' : ''}`}
+                placeholder={isCodeBlocked ? 'Espera un minuto...' : 'Introduce tu código'}
                 value={codeInput}
-                onChange={(e) => setCodeInput(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && applyCode()}
+                disabled={isCodeBlocked || verifyingCode}
+                onChange={(e) => {
+                  setCodeInput(e.target.value.toUpperCase())
+                  if (codeMsg && !isCodeBlocked) setCodeMsg('')
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && !isCodeBlocked && !verifyingCode && applyCode()}
                 autoCapitalize="characters"
                 autoComplete="off"
                 spellCheck={false}
               />
-              <button type="button" onClick={applyCode} disabled={!codeInput.trim() || pricing} className="btn-primary btn-sm shrink-0">
-                Aplicar
+              <button
+                type="button"
+                onClick={applyCode}
+                disabled={!codeInput.trim() || pricing || verifyingCode || isCodeBlocked}
+                className="btn-primary btn-sm shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {verifyingCode ? 'Verificando…' : isCodeBlocked ? `Espera (${blockCountdown}s)` : 'Aplicar'}
               </button>
             </div>
           )}
-          {codeMsg && <p className="mt-2 text-xs text-red-700">{codeMsg}</p>}
+          {codeMsg && (
+            <p className={`mt-2 text-xs font-medium ${isCodeBlocked ? 'text-amber-800 bg-amber-500/10 border border-amber-500/20 px-3 py-2 rounded-xl' : 'text-red-700'}`}>
+              {codeMsg}
+            </p>
+          )}
         </div>
 
         <dl className="space-y-2.5 border-t border-black/10 pt-4 text-sm">

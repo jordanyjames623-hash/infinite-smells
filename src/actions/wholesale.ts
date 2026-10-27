@@ -2,6 +2,7 @@
 
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
+import { getClientIp, checkRateLimit } from '@/lib/rateLimit'
 
 export interface WholesaleSettings {
   minUnits: number
@@ -223,25 +224,129 @@ export async function generateWholesaleCodeAction(): Promise<{ success: boolean;
   }
 }
 
-// Rate Limiter en memoria para mitigar fuerza bruta sobre códigos mayoristas
-const wholesaleAttempts = new Map<string, { count: number; resetAt: number }>()
+/**
+ * Verifica cualquier código de cliente/mayorista introducido en el carrito (/carrito) o catálogo
+ * bajo un límite estricto de 6 intentos por minuto por IP/sesión.
+ * Si se supera, bloquea temporalmente con un mensaje claro («Demasiados intentos, espera un minuto»).
+ * Mensaje unificado para códigos inválidos sin revelar si el código existe o no.
+ */
+export async function verifyCustomerCodeWithRateLimitAction(inputCode: string) {
+  try {
+    const clean = (inputCode || '').trim().toUpperCase()
+    if (!clean) {
+      return { success: false, error: 'Por favor ingresa un código válido', blocked: false, valid: false }
+    }
 
-function checkWholesaleRateLimit(key: string, maxAttempts = 6, windowMs = 60 * 1000): boolean {
-  const now = Date.now()
-  const entry = wholesaleAttempts.get(key)
-  if (!entry || now > entry.resetAt) {
-    wholesaleAttempts.set(key, { count: 1, resetAt: now + windowMs })
-    return true
+    const ip = getClientIp()
+    const rateCheck = await checkRateLimit('code_verify', ip, 6, 60 * 1000)
+
+    if (!rateCheck.allowed) {
+      return {
+        success: false,
+        blocked: true,
+        valid: false,
+        retryAfter: rateCheck.retryAfterSeconds,
+        error: 'Demasiados intentos, espera un minuto.',
+      }
+    }
+
+    const admin = getAdminClient()
+
+    // 1. Buscar en customer_codes
+    let codeRow: any = null
+    const { data: directCodeRow, error: codeErr } = await admin
+      .from('customer_codes')
+      .select('id, code, active, discount_percent, discount_fixed, customer_id, customers(id, name, phone, notes, active)')
+      .ilike('code', clean)
+      .eq('active', true)
+      .maybeSingle()
+
+    if (!codeErr && directCodeRow) {
+      codeRow = directCodeRow
+    } else {
+      // Fallback usando price_cart en Postgres
+      try {
+        const { data: sampleProd } = await admin.from('catalog_products').select('id').limit(1).maybeSingle()
+        const sampleId = sampleProd?.id || '12b6d4ee-09ea-46b2-9559-bd1dbc1e3ad4'
+        const { data: priceRes } = await admin.rpc('price_cart', {
+          p_items: [{ product_id: sampleId, quantity: 1 }],
+          p_code: clean,
+          p_delivery: 'pickup',
+        })
+        if (priceRes && (priceRes as any).ok) {
+          codeRow = {
+            id: clean,
+            code: clean,
+            active: true,
+            discount_percent: (priceRes as any).discount_percent || 0,
+            discount_fixed: (priceRes as any).discount_fixed || 0,
+            customers: {
+              id: 'client_code',
+              name: 'Cliente Verificado',
+              active: true,
+            },
+          }
+        }
+      } catch {}
+    }
+
+    if (!codeRow || !codeRow.active || (codeRow.customers && !codeRow.customers.active)) {
+      return {
+        success: false,
+        blocked: false,
+        valid: false,
+        error: 'Ese código no es válido o ya no está activo.',
+      }
+    }
+
+    const customer = codeRow.customers || {}
+    const isWholesale =
+      codeRow.code.startsWith('MAY-') ||
+      customer.notes?.includes('[MAYORISTA]') ||
+      customer.notes?.includes('[TIPO:MAYORISTA]')
+
+    let tier: 1 | 2 = 1
+    if ((codeRow as any).wholesale_tier === 2 || (codeRow as any).wholesale_tier === '2') {
+      tier = 2
+    } else if (customer.wholesale_tier === 2 || customer.wholesale_tier === '2' || customer.notes?.includes('[NIVEL_MAYORISTA:2]')) {
+      tier = 2
+    }
+
+    const settings = isWholesale ? await getWholesaleSettingsAction() : null
+
+    return {
+      success: true,
+      blocked: false,
+      valid: true,
+      code: codeRow.code,
+      discount_percent: Number(codeRow.discount_percent || 0),
+      discount_fixed: Number(codeRow.discount_fixed || 0),
+      isWholesale,
+      wholesaleCustomer: isWholesale
+        ? {
+            id: customer.id || codeRow.id,
+            name: customer.name || 'Cliente Mayorista',
+            code: codeRow.code,
+            phone: customer.phone || null,
+            tier,
+          }
+        : null,
+      wholesaleSettings: settings,
+    }
+  } catch (err: any) {
+    console.error('Error en verifyCustomerCodeWithRateLimitAction:', err)
+    return {
+      success: false,
+      blocked: false,
+      valid: false,
+      error: 'Ese código no es válido o ya no está activo.',
+    }
   }
-  if (entry.count >= maxAttempts) {
-    return false
-  }
-  entry.count++
-  return true
 }
 
 /**
  * Verifica el código ingresado por un cliente en el catálogo público para activar el modo mayorista.
+ * Protegido bajo el rate limiter unificado por IP (máx 6 intentos / min).
  */
 export async function verifyWholesaleCodeAction(inputCode: string) {
   try {
@@ -250,11 +355,15 @@ export async function verifyWholesaleCodeAction(inputCode: string) {
       return { success: false, error: 'Por favor ingresa un código válido' }
     }
 
-    // Rate limiting: frena ataques automatizados de fuerza bruta
-    if (!checkWholesaleRateLimit(clean.slice(0, 3))) {
+    // Rate limiting unificado por IP del cliente
+    const ip = getClientIp()
+    const rateCheck = await checkRateLimit('code_verify', ip, 6, 60 * 1000)
+    if (!rateCheck.allowed) {
       return {
         success: false,
-        error: 'Demasiados intentos fallidos. Por favor espera 1 minuto antes de reintentar.',
+        blocked: true,
+        retryAfter: rateCheck.retryAfterSeconds,
+        error: 'Demasiados intentos, espera un minuto.',
       }
     }
 
@@ -305,12 +414,12 @@ export async function verifyWholesaleCodeAction(inputCode: string) {
     }
 
     if (!codeRow) {
-      return { success: false, error: 'El código mayorista no existe o no está activo' }
+      return { success: false, error: 'Ese código no es válido o ya no está activo.' }
     }
 
     const customer = (codeRow as any).customers
     if (!customer || !customer.active) {
-      return { success: false, error: 'El cliente vinculado a este código está inactivo' }
+      return { success: false, error: 'Ese código no es válido o ya no está activo.' }
     }
 
     // Verificar si el cliente está categorizado como mayorista
@@ -351,6 +460,6 @@ export async function verifyWholesaleCodeAction(inputCode: string) {
     }
   } catch (err: any) {
     console.error('Error en verifyWholesaleCodeAction:', err)
-    return { success: false, error: 'Error al verificar código mayorista' }
+    return { success: false, error: 'Ese código no es válido o ya no está activo.' }
   }
 }
