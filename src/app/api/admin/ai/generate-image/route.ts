@@ -207,7 +207,6 @@ async function generateSingleImage(
         const mime = part.inlineData?.mimeType || part.inline_data?.mime_type || 'image/png'
         if (b64) {
           cachedImageModel = cleanName
-          console.log(`[DISEÑADOR IA] Imagen generada con éxito usando ${cleanName} (200)`)
           return {
             ok: true,
             data: {
@@ -399,7 +398,6 @@ RESPONDE EXCLUSIVAMENTE UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EXACTA (sin b
               const jsonToParse = jsonMatch ? jsonMatch[0] : cleanedText
               const parsed = JSON.parse(jsonToParse)
               cachedContentModel = cleanName
-              console.log(`[DISEÑADOR IA] Análisis multimodal completado con ${cleanName} (200)`)
               return { ok: true, data: parsed }
             } catch (pe: any) {
               console.error(`[GEMINI MULTIMODAL ${cleanName} JSON PARSE ERROR]:`, pe?.message || String(pe), rawText)

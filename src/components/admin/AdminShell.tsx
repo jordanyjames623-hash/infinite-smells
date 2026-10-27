@@ -51,7 +51,6 @@ import { LogoMark } from '@/components/site/Logo'
 import { AdminContext, type AdminCtx } from './AdminContext'
 import type { Company, Profile, Role, RolePermission, Store, VisualTemplate } from '@/lib/types'
 import { loadAdminShellDataAction, confirmTenantEmailAction } from '@/actions/saas'
-import { getUnreadAlertsCountAction } from '@/actions/alerts'
 import { signOutServerAction } from '@/actions/auth'
 import { registrarAuditoria } from '@/lib/audit'
 

@@ -89,7 +89,7 @@ export default function DescuentosPage() {
         registro_id: c.id,
         detalle: { id: c.id, codigo: c.code, porcentaje: pct, fijo: Number(d.fixed) || 0, activo: d.active },
       })
-      toast('Descuento actualizado')
+      toast('Cupón actualizado')
       data.reload()
     } catch (e) {
       toast(errMsg(e), 'err')
@@ -100,7 +100,7 @@ export default function DescuentosPage() {
 
   return (
     <>
-      <PageTitle title="Descuentos" sub="Porcentaje o monto fijo por código de cliente. Para crear códigos nuevos, entra a Clientes." />
+      <PageTitle title="Cupones" sub="Porcentaje o monto fijo por código de cliente. Para crear códigos nuevos, entra a Clientes." />
       {data.loading && !data.data ? (
         <Loading error={data.error} />
       ) : (

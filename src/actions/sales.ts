@@ -329,64 +329,10 @@ export async function createExpenseRecord(params: ExpenseInput) {
 }
 
 /**
- * Migra de forma no destructiva cualquier orden antigua de tipo GASTO
- * hacia la tabla formal expenses, y limpia el pedido simulado de orders.
+ * Función conservada para compatibilidad. Las órdenes legadas de gasto ya fueron migradas a la tabla expenses.
  */
 export async function syncLegacyGastoOrders() {
-  try {
-    const admin = getAdminClient()
-    const { data: legacyOrders } = await admin
-      .from('orders')
-      .select('id, store_id, company_id, customer_name, notes, created_at, created_by, payment_method')
-      .ilike('notes', '%[GASTO:%')
-
-    if (!legacyOrders || legacyOrders.length === 0) return { count: 0 }
-
-    let migrated = 0
-    for (const o of legacyOrders) {
-      const match = o.notes?.match(/\[GASTO:amount=([\d.]+):category=([^\]]+)\]/)
-      if (!match) continue
-      const amount = Number(match[1]) || 0
-      const category = match[2] || 'General'
-
-      const conceptMatch = o.notes?.match(/Concepto:\s*([^|]+)/i)
-      const concept = conceptMatch ? conceptMatch[1].trim() : o.customer_name || 'Gasto General'
-
-      const provMatch = o.notes?.match(/Proveedor:\s*([^|]+)/i)
-      const beneficiary = provMatch ? provMatch[1].trim() : null
-
-      const refMatch = o.notes?.match(/Ref:\s*([^|·]+)/i)
-      const reference = refMatch ? refMatch[1].trim() : null
-
-      const companyId = o.company_id || 'c0000000-0000-0000-0000-000000000001'
-
-      // Asentar en expenses con la fecha original del gasto
-      await admin.from('expenses').insert({
-        company_id: companyId,
-        store_id: o.store_id,
-        concept,
-        category,
-        amount,
-        payment_method: o.payment_method || 'efectivo',
-        beneficiary,
-        reference,
-        notes: o.notes,
-        created_by: o.created_by,
-        created_at: o.created_at,
-      })
-
-      // Limpiar el registro simulado de la tabla de órdenes de catálogo/POS
-      await admin.from('order_items').delete().eq('order_id', o.id)
-      await admin.from('order_status_history').delete().eq('order_id', o.id)
-      await admin.from('orders').delete().eq('id', o.id)
-
-      migrated++
-    }
-    return { count: migrated }
-  } catch (err) {
-    console.error('Error migrando órdenes de gasto legadas:', err)
-    return { count: 0 }
-  }
+  return { count: 0 }
 }
 
 export interface UpdateExpenseInput {
@@ -576,9 +522,6 @@ export interface HistoryRecord {
 
 export async function fetchVentaModuleHistory(storeId?: string, companyId?: string) {
   try {
-    // Sincronizar automáticamente cualquier orden de gasto previa
-    await syncLegacyGastoOrders()
-
     const admin = getAdminClient()
 
     // 1. Cargar órdenes de venta de la tienda

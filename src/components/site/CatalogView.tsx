@@ -106,6 +106,9 @@ export function CatalogView({
 
   const regularCategories = useMemo(() => {
     const seen = new Set<string>()
+    const activeSlugsWithProducts = new Set(
+      baseProducts.map((p) => (p.category_slug || '').toLowerCase()).filter(Boolean)
+    )
     return (categories || []).filter((c) => {
       const slug = (c.slug || '').toLowerCase()
       const name = (c.name || '').toLowerCase()
@@ -119,12 +122,14 @@ export function CatalogView({
       ) {
         return false
       }
+      // Ocultar en la tienda categorías vacías (0 productos activos)
+      if (baseProducts.length > 0 && !activeSlugsWithProducts.has(slug)) return false
       if (seen.has(slug) || seen.has(name)) return false
       seen.add(slug)
       seen.add(name)
       return true
     })
-  }, [categories])
+  }, [categories, baseProducts])
 
   async function handleVerifyCode(e: React.FormEvent) {
     e.preventDefault()

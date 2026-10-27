@@ -15,8 +15,6 @@ export async function reportSecurityEvent(
     return;
   }
 
-  console.log(`[nextex-report] clave presente, longitud: ${siteKey.trim().length}`);
-
   const endpoint = "https://nextex-seven.vercel.app/api/vigia/events";
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 2000); // 2 segundos de timeout
@@ -35,8 +33,6 @@ export async function reportSecurityEvent(
       }),
       signal: controller.signal,
     });
-
-    console.log(`[nextex-report] status de nextex: ${res.status}`);
 
     if (!res.ok) {
       const errText = await res.text().catch(() => "");

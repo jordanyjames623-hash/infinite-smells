@@ -118,7 +118,6 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams): Prom
       const p = payloads[i]
       const res = await (admin.from('audit_logs') as any).insert(p)
       if (!res.error) {
-        console.log(`[AUDITORIA SERVER] Evento registrado con éxito en intento ${i + 1}`)
         return { success: true }
       }
       lastError = res.error
@@ -129,7 +128,6 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams): Prom
       const p = payloads[i]
       const res = await (userClient.from('audit_logs') as any).insert(p)
       if (!res.error) {
-        console.log(`[AUDITORIA SERVER] Evento registrado con éxito en userClient intento ${i + 1}`)
         return { success: true }
       }
       lastError = res.error

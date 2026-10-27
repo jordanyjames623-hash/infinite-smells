@@ -81,11 +81,18 @@ export default function ComisionesPage() {
     })
   }
 
-  // Cargar perfiles de empleados
+  // Cargar perfiles de empleados de la empresa activa
   const profilesLoad = useLoad(async () => {
-    let q = supabase.from('profiles').select('id, full_name, email, role').eq('active', true)
+    let q = supabase.from('profiles').select('id, full_name, email, role, default_company_id').eq('active', true)
+    if (companyId) {
+      if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+        q = q.or(`default_company_id.eq.${companyId},default_company_id.is.null`)
+      } else {
+        q = q.eq('default_company_id', companyId)
+      }
+    }
     return rows<{ id: string; full_name: string | null; email: string; role: string }>(q)
-  }, [])
+  }, [companyId])
 
   // Cargar órdenes del mes
   const ordersLoad = useLoad(async () => {
@@ -100,9 +107,16 @@ export default function ComisionesPage() {
       .lte('created_at', endDate)
       .neq('status', 'cancelled')
 
+    if (companyId) {
+      if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+        q = q.or(`company_id.eq.${companyId},company_id.is.null`)
+      } else {
+        q = q.eq('company_id', companyId)
+      }
+    }
     if (storeId) q = q.eq('store_id', storeId)
     return rows<{ id: string; total: number; created_by: string | null; status: string }>(q)
-  }, [selectedMonth, storeId])
+  }, [selectedMonth, storeId, companyId])
 
   // Cargar pagos de comisiones asentados en gastos de la empresa para este mes
   const expensesLoad = useLoad(async () => {
@@ -112,8 +126,15 @@ export default function ComisionesPage() {
       .eq('category', 'Sueldos / Comisiones')
       .ilike('concept', `%[COMISION_EMPLEADO%${selectedMonth}%`)
 
+    if (companyId) {
+      if (companyId === 'c0000000-0000-0000-0000-000000000001') {
+        q = q.or(`company_id.eq.${companyId},company_id.is.null`)
+      } else {
+        q = q.eq('company_id', companyId)
+      }
+    }
     return rows<{ id: string; concept: string; amount: number; beneficiary: string | null }>(q)
-  }, [selectedMonth])
+  }, [selectedMonth, companyId])
 
   const profiles = profilesLoad.data ?? []
   const orders = ordersLoad.data ?? []
