@@ -8,6 +8,7 @@ import { useCart } from './CartProvider'
 import { money, waLink } from '@/lib/format'
 import { buildOrderMessage } from '@/lib/whatsapp'
 import { finalizeCheckout, verifyCollaboratorCode } from '@/actions/checkout'
+import { uploadOrderReceiptAction } from '@/actions/storage'
 import { compressImage } from '@/lib/image'
 import type { CatalogProduct, Priced, PricedLine, BankAccount } from '@/lib/types'
 
@@ -371,28 +372,18 @@ export function CartView({
 
     setSending(true)
 
-    // Subida opcional del comprobante bancario a Supabase Storage (Bucket 'receipts')
+    // Subida opcional del comprobante bancario a Supabase Storage (Bucket 'receipts') vía Server Action
     let uploadedReceiptUrl: string | null = null
     if (paymentMethod === 'transfer' && receiptFile) {
       try {
         const fileToUpload = await compressImage(receiptFile, { maxWidth: 1200, maxHeight: 1600, quality: 0.8 })
-        const ext = fileToUpload.name.split('.').pop() || 'webp'
-        const cleanName = `${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`
-        const { data: upData, error: upErr } = await supabase.storage
-          .from('receipts')
-          .upload(cleanName, fileToUpload, {
-            contentType: fileToUpload.type,
-            cacheControl: '3600',
-            upsert: false,
-          })
-
-        if (!upErr && upData) {
-          const { data: pubData } = supabase.storage
-            .from('receipts')
-            .getPublicUrl(upData.path)
-          uploadedReceiptUrl = pubData.publicUrl
-        } else if (upErr) {
-          console.warn('Aviso: no se pudo guardar en storage:', upErr.message)
+        const formData = new FormData()
+        formData.append('file', fileToUpload)
+        const upRes = await uploadOrderReceiptAction(formData)
+        if (upRes.success && upRes.publicUrl) {
+          uploadedReceiptUrl = upRes.publicUrl
+        } else if (upRes.error) {
+          console.warn('Aviso: no se pudo guardar comprobante en storage:', upRes.error)
         }
       } catch (uploadError) {
         console.warn('Error subiendo comprobante:', uploadError)

@@ -49,6 +49,7 @@ import {
   saveUserDangerPinAction,
   resetSalesAndHistoryAction,
 } from '@/actions/settings'
+import { uploadBrandingLogoAction } from '@/actions/storage'
 
 export default function ConfiguracionPage() {
   const { company, companyId, profile, supabase, toast, reloadCompany, planId, isSuperAdmin } = useAdmin()
@@ -353,20 +354,17 @@ export default function ConfiguracionPage() {
         const base64Data = ev.target?.result as string
         setStoreLogoUrl(base64Data)
 
-        // Intentar guardar en Supabase Storage
+        // Guardar en Supabase Storage vía Server Action segura con service_role
         try {
-          const ext = compressedFile.name.split('.').pop() || 'webp'
-          const targetCompId = company?.id || companyId || 'default'
-          const fileName = `logo-${targetCompId}-${Date.now()}.${ext}`
-          const { data: upData, error: upErr } = await supabase.storage
-            .from('product-images')
-            .upload(`branding/${fileName}`, compressedFile, { upsert: true, contentType: compressedFile.type })
-
-          if (!upErr && upData) {
-            const { data: pubData } = supabase.storage.from('product-images').getPublicUrl(upData.path)
-            if (pubData?.publicUrl) {
-              setStoreLogoUrl(pubData.publicUrl)
-            }
+          const formData = new FormData()
+          formData.append('file', compressedFile)
+          const targetCompId = company?.id || companyId
+          if (targetCompId) {
+            formData.append('companyId', targetCompId)
+          }
+          const upRes = await uploadBrandingLogoAction(formData)
+          if (upRes.success && upRes.publicUrl) {
+            setStoreLogoUrl(upRes.publicUrl)
           }
         } catch (stEx) {
           console.warn('Subida a storage falló, usando base64 persistente:', stEx)

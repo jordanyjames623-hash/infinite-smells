@@ -30,6 +30,7 @@ import type { Category, Product } from '@/lib/types'
 import { formatProductSize } from '@/lib/types'
 import { saveProductWholesalePriceAction } from '@/actions/wholesale'
 import { createProductAction, linkProductVariantAction, unlinkProductVariantAction } from '@/actions/products'
+import { uploadProductImageAction } from '@/actions/storage'
 import { registrarAuditoria } from '@/lib/audit'
 
 interface Editing {
@@ -440,12 +441,13 @@ export default function ProductosPage() {
 
       if (edit.file && id) {
         const fileToUpload = await compressImage(edit.file, { maxWidth: 1200, maxHeight: 1200, quality: 0.82 })
-        const ext = (fileToUpload.name.split('.').pop() || 'webp').toLowerCase()
-        const path = `${id}/${Date.now()}.${ext}`
-        const up = await supabase.storage.from('product-images').upload(path, fileToUpload, { contentType: fileToUpload.type, upsert: true })
-        if (up.error) throw new Error(up.error.message)
-        const { data: pub } = supabase.storage.from('product-images').getPublicUrl(path)
-        await run(supabase.from('products').update({ image_url: pub.publicUrl }).eq('id', id))
+        const formData = new FormData()
+        formData.append('file', fileToUpload)
+        formData.append('productId', id)
+        const uploadRes = await uploadProductImageAction(formData)
+        if (!uploadRes.success) {
+          throw new Error(uploadRes.error || 'Error al subir imagen de producto')
+        }
       }
       if (isManager && edit.cost !== '' && id) {
         await run(supabase.from('product_costs').upsert({ product_id: id, unit_cost: Number(edit.cost) }, { onConflict: 'product_id' }))
