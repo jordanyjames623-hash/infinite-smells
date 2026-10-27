@@ -18,9 +18,18 @@ export function ProductDetailView({
   backLink: string
 }) {
   const { isWholesale, wholesaleCustomer } = useCart()
-  const [selectedProduct, setSelectedProduct] = useState<CatalogProduct>(product)
   const variants = product.variants && product.variants.length > 0 ? product.variants : []
   const hasVariants = variants.length > 1
+
+  const defaultSelected = useMemo(() => {
+    if (variants.length > 1) {
+      const inStockVar = variants.find((v) => v.in_stock)
+      return inStockVar || variants[0]
+    }
+    return product
+  }, [product, variants])
+
+  const [selectedProduct, setSelectedProduct] = useState<CatalogProduct>(defaultSelected)
 
   const currentSizeLabel = formatProductSize(selectedProduct.size_type, selectedProduct.size_value)
 

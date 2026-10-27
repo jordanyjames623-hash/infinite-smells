@@ -430,7 +430,7 @@ export async function updateSaleRecord(params: UpdateSaleInput) {
 
     const { data: order, error: fetchErr } = await admin
       .from('orders')
-      .select('id, notes, total, subtotal, order_number')
+      .select('id, notes, total, subtotal, order_number, status, store_id, stock_committed, order_items(product_id, quantity, product_name)')
       .eq('id', params.id)
       .maybeSingle()
 
@@ -447,7 +447,97 @@ export async function updateSaleRecord(params: UpdateSaleInput) {
         updatePayload.due_date = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
       }
     }
-    if (params.status !== undefined) updatePayload.status = params.status
+    if (params.status !== undefined) {
+      updatePayload.status = params.status
+      // Si la venta se cancela y tenía stock descontado, restaurarlo de inmediato
+      if (params.status === 'cancelled' && order.status !== 'cancelled' && order.stock_committed !== false) {
+        if (order.order_items && order.order_items.length > 0) {
+          for (const item of order.order_items) {
+            if (!item.product_id) continue
+            const qtyToRestore = Math.abs(Number(item.quantity) || 1)
+            const noteText = `Cancelación Venta POS #${order.order_number}: ${item.product_name || ''}`.trim()
+            let restored = false
+
+            try {
+              const { error: rpcErr } = await userClient.rpc('adjust_inventory', {
+                p_product: item.product_id,
+                p_store: order.store_id,
+                p_delta: qtyToRestore,
+                p_reason: 'order_cancel',
+                p_note: noteText,
+              })
+              if (!rpcErr) restored = true
+            } catch {}
+
+            if (!restored) {
+              try {
+                const { error: rpcAdminErr } = await admin.rpc('adjust_inventory', {
+                  p_product: item.product_id,
+                  p_store: order.store_id,
+                  p_delta: qtyToRestore,
+                  p_reason: 'order_cancel',
+                  p_note: noteText,
+                })
+                if (!rpcAdminErr) restored = true
+              } catch {}
+            }
+
+            if (!restored) {
+              try {
+                let { data: invRow } = await admin
+                  .from('inventory')
+                  .select('id, store_id, quantity')
+                  .eq('product_id', item.product_id)
+                  .eq('store_id', order.store_id)
+                  .maybeSingle()
+
+                if (!invRow) {
+                  const { data: anyInv } = await admin
+                    .from('inventory')
+                    .select('id, store_id, quantity')
+                    .eq('product_id', item.product_id)
+                    .order('quantity', { ascending: false })
+                    .limit(1)
+                    .maybeSingle()
+                  invRow = anyInv
+                }
+
+                const targetStoreId = invRow?.store_id || order.store_id
+                if (invRow?.id) {
+                  const nextQty = Number(invRow.quantity || 0) + qtyToRestore
+                  await admin.from('inventory').update({ quantity: nextQty }).eq('id', invRow.id)
+                } else if (targetStoreId) {
+                  await admin.from('inventory').upsert(
+                    { product_id: item.product_id, store_id: targetStoreId, quantity: qtyToRestore },
+                    { onConflict: 'product_id,store_id' },
+                  )
+                }
+
+                if (targetStoreId) {
+                  const movePayload = {
+                    store_id: targetStoreId,
+                    product_id: item.product_id,
+                    delta: qtyToRestore,
+                    reason: 'order_cancel',
+                    note: noteText,
+                  }
+                  try {
+                    await userClient.from('inventory_movements').insert(movePayload)
+                  } catch {
+                    try {
+                      await admin.from('inventory_movements').insert(movePayload)
+                    } catch {}
+                  }
+                }
+              } catch (e) {
+                console.warn('Aviso restaurando inventario al cancelar venta:', e)
+              }
+            }
+          }
+        }
+        updatePayload.stock_committed = false
+      }
+    }
 
     if (order.notes?.includes('[VENTA_FLASH:') && params.flashSaleAmount !== undefined) {
       const sale = Number(params.flashSaleAmount) || 0
@@ -493,7 +583,112 @@ export async function deleteSaleRecord(id: string) {
     const { data: profile } = await admin.from('profiles').select('role, active').eq('id', user.id).maybeSingle()
     if (!profile || !profile.active) return { success: false, error: 'Acceso denegado' }
 
-    const { error } = await admin.from('orders').update({ status: 'cancelled' }).eq('id', id)
+    const { data: order, error: fetchErr } = await admin
+      .from('orders')
+      .select('id, order_number, status, store_id, stock_committed, order_items(product_id, quantity, product_name)')
+      .eq('id', id)
+      .maybeSingle()
+
+    if (fetchErr || !order) return { success: false, error: 'Venta no encontrada' }
+
+    if (order.status === 'cancelled') {
+      return { success: true }
+    }
+
+    // Restaurar inventario si el stock estaba comprometido / descontado
+    if (order.stock_committed !== false && order.order_items && order.order_items.length > 0) {
+      for (const item of order.order_items) {
+        if (!item.product_id) continue
+        const qtyToRestore = Math.abs(Number(item.quantity) || 1)
+        const noteText = `Cancelación/Anulación Venta POS #${order.order_number}: ${item.product_name || ''}`.trim()
+        let restored = false
+
+        // 1. RPC adjust_inventory con userClient
+        try {
+          const { error: rpcErr } = await userClient.rpc('adjust_inventory', {
+            p_product: item.product_id,
+            p_store: order.store_id,
+            p_delta: qtyToRestore,
+            p_reason: 'order_cancel',
+            p_note: noteText,
+          })
+          if (!rpcErr) restored = true
+        } catch {}
+
+        // 2. RPC adjust_inventory con admin
+        if (!restored) {
+          try {
+            const { error: rpcAdminErr } = await admin.rpc('adjust_inventory', {
+              p_product: item.product_id,
+              p_store: order.store_id,
+              p_delta: qtyToRestore,
+              p_reason: 'order_cancel',
+              p_note: noteText,
+            })
+            if (!rpcAdminErr) restored = true
+          } catch {}
+        }
+
+        // 3. Fallback directo en tabla inventory y movimiento en inventory_movements
+        if (!restored) {
+          try {
+            let { data: invRow } = await admin
+              .from('inventory')
+              .select('id, store_id, quantity')
+              .eq('product_id', item.product_id)
+              .eq('store_id', order.store_id)
+              .maybeSingle()
+
+            if (!invRow) {
+              const { data: anyInv } = await admin
+                .from('inventory')
+                .select('id, store_id, quantity')
+                .eq('product_id', item.product_id)
+                .order('quantity', { ascending: false })
+                .limit(1)
+                .maybeSingle()
+              invRow = anyInv
+            }
+
+            const targetStoreId = invRow?.store_id || order.store_id
+
+            if (invRow?.id) {
+              const nextQty = Number(invRow.quantity || 0) + qtyToRestore
+              await admin.from('inventory').update({ quantity: nextQty }).eq('id', invRow.id)
+            } else if (targetStoreId) {
+              await admin.from('inventory').upsert(
+                { product_id: item.product_id, store_id: targetStoreId, quantity: qtyToRestore },
+                { onConflict: 'product_id,store_id' },
+              )
+            }
+
+            if (targetStoreId) {
+              const movePayload = {
+                store_id: targetStoreId,
+                product_id: item.product_id,
+                delta: qtyToRestore,
+                reason: 'order_cancel',
+                note: noteText,
+              }
+              try {
+                await userClient.from('inventory_movements').insert(movePayload)
+              } catch {
+                try {
+                  await admin.from('inventory_movements').insert(movePayload)
+                } catch {}
+              }
+            }
+          } catch (e) {
+            console.warn('Aviso restaurando inventario en cancelación:', e)
+          }
+        }
+      }
+    }
+
+    const { error } = await admin
+      .from('orders')
+      .update({ status: 'cancelled', stock_committed: false })
+      .eq('id', id)
     if (error) return { success: false, error: error.message }
     return { success: true }
   } catch (err: any) {
@@ -1521,6 +1716,62 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
     }
     const companyId = auth.effectiveCompanyId
 
+    // 0. VERIFICACIÓN PREVIA DE STOCK: una sola fuente de verdad (inventory)
+    // Se valida la disponibilidad física antes de insertar la orden
+    const itemTargetStoreMap = new Map<string, string>()
+    for (const it of params.items) {
+      if (!it.productId) continue
+      const qtyRequired = Math.max(1, Number(it.quantity) || 1)
+
+      // 1. Buscar en la sucursal actual del POS
+      let { data: storeInv } = await userClient
+        .from('inventory')
+        .select('id, store_id, quantity')
+        .eq('product_id', it.productId)
+        .eq('store_id', params.storeId)
+        .maybeSingle()
+
+      if (!storeInv) {
+        const { data: adminInv } = await admin
+          .from('inventory')
+          .select('id, store_id, quantity')
+          .eq('product_id', it.productId)
+          .eq('store_id', params.storeId)
+          .maybeSingle()
+        storeInv = adminInv
+      }
+
+      let chosenInv = storeInv
+      let chosenStoreId = params.storeId
+
+      // 2. Si no hay suficiente existencia en la sucursal actual, buscar en cualquier sucursal con stock
+      if (!chosenInv || Number(chosenInv.quantity || 0) < qtyRequired) {
+        const { data: anyInv } = await admin
+          .from('inventory')
+          .select('id, store_id, quantity')
+          .eq('product_id', it.productId)
+          .gte('quantity', qtyRequired)
+          .order('quantity', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+
+        if (anyInv) {
+          chosenInv = anyInv
+          chosenStoreId = anyInv.store_id
+        }
+      }
+
+      const availableStock = Number(chosenInv?.quantity || 0)
+      if (availableStock < qtyRequired) {
+        return {
+          success: false,
+          error: `Stock insuficiente para "${it.name}". Existencia disponible: ${availableStock} ud(s), solicitada: ${qtyRequired} ud(s).`,
+        }
+      }
+
+      itemTargetStoreMap.set(it.productId, chosenStoreId)
+    }
+
     const isCredit = Boolean(params.isCredit || (params.paymentMethod || '').toLowerCase().includes('credit'))
     const days = Math.max(1, Number(params.creditDays) || 30)
     const defaultDue = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
@@ -1530,7 +1781,7 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
     const creditTag = isCredit ? `[CREDITO:total=${total}:advance=${advance}:pending=${pendingCredit}:days=${days}]` : ''
     const fullNotes = [params.notes?.trim(), creditTag].filter(Boolean).join(' · ')
 
-    // 1. Insertar orden formal
+    // 1. Insertar orden formal con stock_committed: true
     const { data: order, error: orderErr } = await admin
       .from('orders')
       .insert({
@@ -1579,33 +1830,91 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
       console.warn('Aviso insertando order_items:', itemsErr.message)
     }
 
-    // 3. Descontar stock de inventario por producto
+    // 3. Descontar stock de inventario por producto de forma atómica y consistente
     for (const it of params.items) {
+      if (!it.productId) continue
+      const qtyToDeduct = Math.max(1, Number(it.quantity) || 1)
+      const targetStoreId = itemTargetStoreMap.get(it.productId) || params.storeId
+      const noteText = `Venta POS #${order.order_number}: ${it.name}`
+      let deducted = false
+
+      // A. RPC oficial adjust_inventory con userClient
       try {
-        const qtyToDeduct = Math.max(1, Number(it.quantity) || 1)
-        const { data: invRow } = await admin
-          .from('inventory')
-          .select('id, quantity')
-          .eq('store_id', params.storeId)
-          .eq('product_id', it.productId)
-          .maybeSingle()
-
-        if (invRow) {
-          const newQty = Math.max(0, Number(invRow.quantity || 0) - qtyToDeduct)
-          await admin.from('inventory').update({ quantity: newQty }).eq('id', invRow.id)
-        }
-
-        await admin.from('inventory_movements').insert({
-          company_id: companyId,
-          store_id: params.storeId,
-          product_id: it.productId,
-          type: 'sale',
-          quantity: -qtyToDeduct,
-          reason: `Venta POS #${order.order_number}: ${it.name}`,
-          created_by: user.id,
+        const { error: rpcErr } = await userClient.rpc('adjust_inventory', {
+          p_product: it.productId,
+          p_store: targetStoreId,
+          p_delta: -qtyToDeduct,
+          p_reason: 'sale',
+          p_note: noteText,
         })
-      } catch (invE) {
-        console.warn('Aviso descontando inventario para producto:', it.productId, invE)
+        if (!rpcErr) deducted = true
+      } catch (e) {
+        console.warn('adjust_inventory RPC con userClient falló:', e)
+      }
+
+      // B. Fallback con admin RPC
+      if (!deducted) {
+        try {
+          const { error: rpcErrAdmin } = await admin.rpc('adjust_inventory', {
+            p_product: it.productId,
+            p_store: targetStoreId,
+            p_delta: -qtyToDeduct,
+            p_reason: 'sale',
+            p_note: noteText,
+          })
+          if (!rpcErrAdmin) deducted = true
+        } catch (e) {
+          console.warn('adjust_inventory RPC con admin falló:', e)
+        }
+      }
+
+      // C. Fallback directo en tabla inventory y movimiento en inventory_movements
+      if (!deducted) {
+        try {
+          let { data: invRow } = await userClient
+            .from('inventory')
+            .select('id, quantity')
+            .eq('store_id', targetStoreId)
+            .eq('product_id', it.productId)
+            .maybeSingle()
+
+          if (!invRow) {
+            const { data: adminRow } = await admin
+              .from('inventory')
+              .select('id, quantity')
+              .eq('store_id', targetStoreId)
+              .eq('product_id', it.productId)
+              .maybeSingle()
+            invRow = adminRow
+          }
+
+          if (invRow) {
+            const newQty = Math.max(0, Number(invRow.quantity || 0) - qtyToDeduct)
+            const { error: updErr } = await userClient.from('inventory').update({ quantity: newQty }).eq('id', invRow.id)
+            if (updErr) {
+              await admin.from('inventory').update({ quantity: newQty }).eq('id', invRow.id)
+            }
+          }
+
+          const movePayload = {
+            store_id: targetStoreId,
+            product_id: it.productId,
+            delta: -qtyToDeduct,
+            reason: 'sale',
+            note: noteText,
+          }
+          try {
+            await userClient.from('inventory_movements').insert(movePayload)
+          } catch {
+            try {
+              await admin.from('inventory_movements').insert(movePayload)
+            } catch (moveErr) {
+              console.warn('Aviso insertando movimiento de inventario en POS:', moveErr)
+            }
+          }
+        } catch (invE) {
+          console.warn('Aviso descontando inventario para producto:', it.productId, invE)
+        }
       }
     }
 

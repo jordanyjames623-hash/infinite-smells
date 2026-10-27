@@ -291,7 +291,8 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
     } catch {}
   }
 
-  const targetStoreIds = onlineStore ? [onlineStore.id] : activeStores.map((s) => s.id)
+  // Fuente única de verdad: consultar todas las sucursales activas de la empresa
+  const targetStoreIds = activeStores.map((s) => s.id)
 
   // 2. Consultar inventario real directamente en la tabla inventory
   const stockByProduct = new Map<string, number>()
@@ -336,13 +337,18 @@ export async function getCatalog(companyIdOrSlug?: string): Promise<CatalogProdu
     const bottle = bottlesByProduct.get(p.id)
     const hasDecants = Boolean(bottle && Number(bottle.remainingMl) >= 5)
 
-    let inStock = p.in_stock
-    let availability: 'in' | 'low' | 'out' = p.availability
-
     const realStock = stockByProduct.get(p.id)
-    if (realStock !== undefined) {
-      inStock = realStock > 0
-      availability = realStock <= 0 ? 'out' : realStock <= 3 ? 'low' : 'in'
+    let inStock = false
+    let availability: 'in' | 'low' | 'out' = 'out'
+
+    // Si existen sucursales activas o datos en inventory, manda la existencia física real
+    if (targetStoreIds.length > 0 || stockByProduct.size > 0) {
+      const qty = realStock ?? 0
+      inStock = qty > 0
+      availability = qty <= 0 ? 'out' : qty <= 3 ? 'low' : 'in'
+    } else {
+      inStock = Boolean(p.in_stock)
+      availability = p.availability || (inStock ? 'in' : 'out')
     }
 
     let decantsObj: { size5ml?: DecantOption; size10ml?: DecantOption } | undefined = undefined
@@ -482,11 +488,11 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
   ])
 
   const activeStores = (storesRes.data ?? []).filter((s) => s.active)
-  const onlineStore = activeStores.find((s) => s.is_online)
-  const targetStoreIds = onlineStore ? [onlineStore.id] : activeStores.map((s) => s.id)
+  // Fuente única de verdad: consultar todas las sucursales activas de la empresa (igual que getCatalog)
+  const targetStoreIds = activeStores.map((s) => s.id)
 
-  let inStock = data.in_stock
-  let availability: 'in' | 'low' | 'out' = data.availability
+  let inStock = false
+  let availability: 'in' | 'low' | 'out' = 'out'
 
   let realStock: number | undefined = undefined
   if (targetStoreIds.length > 0) {
@@ -497,6 +503,8 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
       .in('store_id', targetStoreIds)
     if (invRows && invRows.length > 0) {
       realStock = invRows.reduce((acc, r) => acc + Number(r.quantity || 0), 0)
+    } else {
+      realStock = 0
     }
   } else {
     const { data: invRows } = await db
@@ -508,9 +516,13 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
     }
   }
 
-  if (realStock !== undefined) {
-    inStock = realStock > 0
-    availability = realStock <= 0 ? 'out' : realStock <= 3 ? 'low' : 'in'
+  if (targetStoreIds.length > 0 || realStock !== undefined) {
+    const qty = realStock ?? 0
+    inStock = qty > 0
+    availability = qty <= 0 ? 'out' : qty <= 3 ? 'low' : 'in'
+  } else {
+    inStock = Boolean(data.in_stock)
+    availability = data.availability || (inStock ? 'in' : 'out')
   }
 
   const bottle = bottles.find((b) => b.productId === data.id)
@@ -580,12 +592,15 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
   const mappedVariants: CatalogProduct[] = rawVariants
     .filter((v) => !v.slug?.endsWith('-decant-5ml') && !v.slug?.endsWith('-decant-10ml'))
     .map((v) => {
-      let vInStock = true
-      let vAvail: 'in' | 'low' | 'out' = 'in'
-      if (variantStockMap.has(v.id)) {
+      let vInStock = false
+      let vAvail: 'in' | 'low' | 'out' = 'out'
+      if (targetStoreIds.length > 0 || variantStockMap.size > 0) {
         const s = variantStockMap.get(v.id) ?? 0
         vInStock = s > 0
         vAvail = s <= 0 ? 'out' : s <= 3 ? 'low' : 'in'
+      } else {
+        vInStock = Boolean(v.in_stock ?? true)
+        vAvail = (v.availability as any) || (vInStock ? 'in' : 'out')
       }
       return {
         ...v,
@@ -610,6 +625,12 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
       } as CatalogProduct
     })
 
+  const hasVariantsInStock = mappedVariants.length > 0 && mappedVariants.some((mv) => mv.in_stock)
+  const effectiveInStock = mappedVariants.length > 1 ? hasVariantsInStock : inStock
+  const effectiveAvailability = mappedVariants.length > 1
+    ? (hasVariantsInStock ? (mappedVariants.some((mv) => mv.availability === 'in') ? 'in' : 'low') : 'out')
+    : availability
+
   return {
     ...data,
     price: Number(data.price),
@@ -617,8 +638,8 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
     wholesale_price_2: wPrice2 && wPrice2 > 0 ? wPrice2 : null,
     original_price: data.original_price ? Number(data.original_price) : null,
     discount_percent: data.discount_percent ? Number(data.discount_percent) : 0,
-    in_stock: inStock,
-    availability,
+    in_stock: effectiveInStock,
+    availability: effectiveAvailability,
     has_decants: hasDecants,
     remaining_ml: bottle ? Number(bottle.remainingMl) : undefined,
     decants: decantsObj,
