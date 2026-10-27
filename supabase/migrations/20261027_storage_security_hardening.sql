@@ -1,20 +1,15 @@
 -- ==============================================================================
--- MIGRACIÓN DE SEGURIDAD: BLINDAJE DE SUPABASE STORAGE (storage.objects)
+-- BLINDAJE DE SUPABASE STORAGE (storage.objects)
 -- Fecha: 2026-10-27
--- Objetivo: Cerrar vulnerabilidad de subida y borrado anónimo en 'product-images'
---           y en cualquier otro bucket.
 --
--- Reglas:
--- 1. SELECT público en 'product-images' para que el catálogo cargue sin sesión.
--- 2. INSERT / UPDATE / DELETE en 'product-images' estrictamente para personal
---    autenticado ('admin', 'manager') o vía service_role del servidor.
--- 3. Cero permisos de escritura o borrado para el rol 'anon'.
+-- NOTA IMPORTANTE:
+-- La tabla storage.objects pertenece al usuario interno 'supabase_storage_admin'
+-- y ya tiene RLS activado por defecto. NO se debe ejecutar 'ALTER TABLE' ni 'REVOKE'
+-- sobre storage.objects para evitar el error 42501 ("must be owner of table objects").
+-- Solo se deben ejecutar DROP POLICY y CREATE POLICY.
 -- ==============================================================================
 
--- 1. Asegurar que RLS esté activo en storage.objects
-ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
-
--- 2. Limpieza de políticas inseguras / permisivas previas en storage.objects
+-- 1. Limpieza de políticas permisivas previas en storage.objects
 DO $$
 DECLARE
     pol RECORD;
@@ -43,15 +38,17 @@ BEGIN
     END LOOP;
 END $$;
 
--- 3. POLÍTICAS FORMALES PARA EL BUCKET: product-images
+-- 2. POLÍTICAS PARA EL BUCKET: product-images
 
--- 3.1. LECTURA PÚBLICA (Catálogo visible para visitantes sin sesión)
+-- 2.1. LECTURA PÚBLICA (Catálogo visible para visitantes sin sesión)
+DROP POLICY IF EXISTS "product_images_public_read" ON storage.objects;
 CREATE POLICY "product_images_public_read"
 ON storage.objects FOR SELECT
 TO public
 USING (bucket_id = 'product-images');
 
--- 3.2. INSERCIÓN (SOLO usuarios autenticados con rol admin o manager en profiles)
+-- 2.2. INSERCIÓN (SOLO usuarios autenticados con rol admin o manager)
+DROP POLICY IF EXISTS "product_images_admin_insert" ON storage.objects;
 CREATE POLICY "product_images_admin_insert"
 ON storage.objects FOR INSERT
 TO authenticated
@@ -65,7 +62,8 @@ WITH CHECK (
     )
 );
 
--- 3.3. ACTUALIZACIÓN (SOLO usuarios autenticados con rol admin o manager en profiles)
+-- 2.3. ACTUALIZACIÓN (SOLO usuarios autenticados con rol admin o manager)
+DROP POLICY IF EXISTS "product_images_admin_update" ON storage.objects;
 CREATE POLICY "product_images_admin_update"
 ON storage.objects FOR UPDATE
 TO authenticated
@@ -88,7 +86,8 @@ WITH CHECK (
     )
 );
 
--- 3.4. BORRADO (SOLO usuarios autenticados con rol admin o manager en profiles)
+-- 2.4. BORRADO (SOLO usuarios autenticados con rol admin o manager)
+DROP POLICY IF EXISTS "product_images_admin_delete" ON storage.objects;
 CREATE POLICY "product_images_admin_delete"
 ON storage.objects FOR DELETE
 TO authenticated
@@ -102,17 +101,19 @@ USING (
     )
 );
 
--- 4. POLÍTICAS FORMALES PARA EL BUCKET: receipts (Comprobantes)
+-- 3. POLÍTICAS PARA EL BUCKET: receipts (Comprobantes de transferencia)
 
--- 4.1. LECTURA (Visible vía URL pública generada o para personal autenticado)
+-- 3.1. LECTURA (Visible vía URL pública o para personal)
+DROP POLICY IF EXISTS "receipts_public_read" ON storage.objects;
 CREATE POLICY "receipts_public_read"
 ON storage.objects FOR SELECT
 TO public
 USING (bucket_id = 'receipts');
 
--- 4.2. MODIFICACIÓN Y BORRADO (SOLO administradores autenticados)
--- Nota: La subida de comprobantes desde el checkout ahora se procesa vía Server Action
+-- 3.2. GESTIÓN TOTAL (SOLO personal administrativo autenticado)
+-- Nota: La subida de comprobantes desde el carrito ahora se procesa vía Server Action
 -- en el servidor con service_role, por lo que anon NO requiere acceso directo a storage.objects.
+DROP POLICY IF EXISTS "receipts_admin_modify" ON storage.objects;
 CREATE POLICY "receipts_admin_modify"
 ON storage.objects FOR ALL
 TO authenticated
@@ -134,6 +135,3 @@ WITH CHECK (
           AND profiles.role IN ('admin', 'manager')
     )
 );
-
--- 5. DEFENSA EN PROFUNDIDAD: Revocar permisos directos de escritura al rol anon
-REVOKE INSERT, UPDATE, DELETE ON TABLE storage.objects FROM anon;
