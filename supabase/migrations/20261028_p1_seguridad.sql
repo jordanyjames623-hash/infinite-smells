@@ -66,16 +66,24 @@ DROP POLICY IF EXISTS "receipts_public_read" ON storage.objects;
 --    predicado `active = true` añadido: un usuario suspendido pierde
 --    también el acceso directo por API (antes conservaba su
 --    default_company_id y pasaba la política).
+--    CORRECCIÓN 2026-10-28: cada tabla se aplica solo si existe
+--    (accounts_payable y otras pueden no estar creadas en este proyecto).
+--    Si una tabla falta, se avisa y se sigue con las demás.
 -- --------------------------------------------------------------------------
+-- Parte E/B (P1): aislamiento estricto, tolerante a tablas ausentes.
+
+-- Cada tabla se aplica solo si existe; si falta, se avisa y se sigue.
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'cash_shifts') THEN
 -- ==============================================================================
 -- INFINITE PLATFORM — MIGRACIÓN DE BLINDAJE RLS ESTRICTO (TENANT ISOLATION)
 -- Fecha: 2026-10-03
 -- Objetivo: Eliminar políticas USING (true) y restringir acceso multiempresa
 -- ==============================================================================
-
 -- 1. TURNOS DE CAJA (cash_shifts)
 ALTER TABLE public.cash_shifts ENABLE ROW LEVEL SECURITY;
-
 DROP POLICY IF EXISTS "Authenticated users can select cash_shifts" ON public.cash_shifts;
 DROP POLICY IF EXISTS "Tenant users can select cash_shifts" ON public.cash_shifts;
 CREATE POLICY "Tenant users can select cash_shifts" ON public.cash_shifts
@@ -90,7 +98,6 @@ CREATE POLICY "Tenant users can select cash_shifts" ON public.cash_shifts
             SELECT 1 FROM public.profiles WHERE id = auth.uid() AND active = true AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
         )
     );
-
 DROP POLICY IF EXISTS "Authenticated users can insert cash_shifts" ON public.cash_shifts;
 DROP POLICY IF EXISTS "Tenant users can insert cash_shifts" ON public.cash_shifts;
 CREATE POLICY "Tenant users can insert cash_shifts" ON public.cash_shifts
@@ -105,7 +112,6 @@ CREATE POLICY "Tenant users can insert cash_shifts" ON public.cash_shifts
             SELECT 1 FROM public.profiles WHERE id = auth.uid() AND active = true AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
         )
     );
-
 DROP POLICY IF EXISTS "Authenticated users can update cash_shifts" ON public.cash_shifts;
 DROP POLICY IF EXISTS "Tenant users can update cash_shifts" ON public.cash_shifts;
 CREATE POLICY "Tenant users can update cash_shifts" ON public.cash_shifts
@@ -120,10 +126,17 @@ CREATE POLICY "Tenant users can update cash_shifts" ON public.cash_shifts
             SELECT 1 FROM public.profiles WHERE id = auth.uid() AND active = true AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
         )
     );
+  ELSE
+    RAISE NOTICE 'Tabla public.cash_shifts no existe: se omiten sus políticas.';
+  END IF;
+END
+$$;
 
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'cash_movements') THEN
 -- 2. MOVIMIENTOS DE CAJA (cash_movements)
 ALTER TABLE public.cash_movements ENABLE ROW LEVEL SECURITY;
-
 DROP POLICY IF EXISTS "Authenticated users can select cash_movements" ON public.cash_movements;
 DROP POLICY IF EXISTS "Tenant users can select cash_movements" ON public.cash_movements;
 CREATE POLICY "Tenant users can select cash_movements" ON public.cash_movements
@@ -144,7 +157,6 @@ CREATE POLICY "Tenant users can select cash_movements" ON public.cash_movements
               )
         )
     );
-
 DROP POLICY IF EXISTS "Authenticated users can insert cash_movements" ON public.cash_movements;
 DROP POLICY IF EXISTS "Tenant users can insert cash_movements" ON public.cash_movements;
 CREATE POLICY "Tenant users can insert cash_movements" ON public.cash_movements
@@ -165,7 +177,6 @@ CREATE POLICY "Tenant users can insert cash_movements" ON public.cash_movements
               )
         )
     );
-
 DROP POLICY IF EXISTS "Authenticated users can update cash_movements" ON public.cash_movements;
 DROP POLICY IF EXISTS "Tenant users can update cash_movements" ON public.cash_movements;
 CREATE POLICY "Tenant users can update cash_movements" ON public.cash_movements
@@ -186,10 +197,17 @@ CREATE POLICY "Tenant users can update cash_movements" ON public.cash_movements
               )
         )
     );
+  ELSE
+    RAISE NOTICE 'Tabla public.cash_movements no existe: se omiten sus políticas.';
+  END IF;
+END
+$$;
 
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'suppliers') THEN
 -- 3. PROVEEDORES (suppliers)
 ALTER TABLE public.suppliers ENABLE ROW LEVEL SECURITY;
-
 DROP POLICY IF EXISTS "Authenticated users can select suppliers" ON public.suppliers;
 DROP POLICY IF EXISTS "Tenant users can select suppliers" ON public.suppliers;
 CREATE POLICY "Tenant users can select suppliers" ON public.suppliers
@@ -204,7 +222,6 @@ CREATE POLICY "Tenant users can select suppliers" ON public.suppliers
             SELECT 1 FROM public.profiles WHERE id = auth.uid() AND active = true AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
         )
     );
-
 DROP POLICY IF EXISTS "Authenticated users can insert suppliers" ON public.suppliers;
 DROP POLICY IF EXISTS "Tenant users can insert suppliers" ON public.suppliers;
 CREATE POLICY "Tenant users can insert suppliers" ON public.suppliers
@@ -219,7 +236,6 @@ CREATE POLICY "Tenant users can insert suppliers" ON public.suppliers
             SELECT 1 FROM public.profiles WHERE id = auth.uid() AND active = true AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
         )
     );
-
 DROP POLICY IF EXISTS "Authenticated users can update suppliers" ON public.suppliers;
 DROP POLICY IF EXISTS "Tenant users can update suppliers" ON public.suppliers;
 CREATE POLICY "Tenant users can update suppliers" ON public.suppliers
@@ -234,7 +250,6 @@ CREATE POLICY "Tenant users can update suppliers" ON public.suppliers
             SELECT 1 FROM public.profiles WHERE id = auth.uid() AND active = true AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
         )
     );
-
 DROP POLICY IF EXISTS "Authenticated users can delete suppliers" ON public.suppliers;
 DROP POLICY IF EXISTS "Tenant users can delete suppliers" ON public.suppliers;
 CREATE POLICY "Tenant users can delete suppliers" ON public.suppliers
@@ -249,11 +264,17 @@ CREATE POLICY "Tenant users can delete suppliers" ON public.suppliers
             SELECT 1 FROM public.profiles WHERE id = auth.uid() AND active = true AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
         )
     );
+  ELSE
+    RAISE NOTICE 'Tabla public.suppliers no existe: se omiten sus políticas.';
+  END IF;
+END
+$$;
 
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'purchase_orders') THEN
 -- 4. ÓRDENES DE COMPRA (purchase_orders y purchase_order_items)
 ALTER TABLE public.purchase_orders ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.purchase_order_items ENABLE ROW LEVEL SECURITY;
-
 DROP POLICY IF EXISTS "Authenticated users can select purchase_orders" ON public.purchase_orders;
 DROP POLICY IF EXISTS "Tenant users can select purchase_orders" ON public.purchase_orders;
 CREATE POLICY "Tenant users can select purchase_orders" ON public.purchase_orders
@@ -268,7 +289,6 @@ CREATE POLICY "Tenant users can select purchase_orders" ON public.purchase_order
             SELECT 1 FROM public.profiles WHERE id = auth.uid() AND active = true AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
         )
     );
-
 DROP POLICY IF EXISTS "Authenticated users can insert purchase_orders" ON public.purchase_orders;
 DROP POLICY IF EXISTS "Tenant users can insert purchase_orders" ON public.purchase_orders;
 CREATE POLICY "Tenant users can insert purchase_orders" ON public.purchase_orders
@@ -283,7 +303,6 @@ CREATE POLICY "Tenant users can insert purchase_orders" ON public.purchase_order
             SELECT 1 FROM public.profiles WHERE id = auth.uid() AND active = true AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
         )
     );
-
 DROP POLICY IF EXISTS "Authenticated users can update purchase_orders" ON public.purchase_orders;
 DROP POLICY IF EXISTS "Tenant users can update purchase_orders" ON public.purchase_orders;
 CREATE POLICY "Tenant users can update purchase_orders" ON public.purchase_orders
@@ -298,7 +317,16 @@ CREATE POLICY "Tenant users can update purchase_orders" ON public.purchase_order
             SELECT 1 FROM public.profiles WHERE id = auth.uid() AND active = true AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
         )
     );
+  ELSE
+    RAISE NOTICE 'Tabla public.purchase_orders no existe: se omiten sus políticas.';
+  END IF;
+END
+$$;
 
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'purchase_order_items') THEN
+ALTER TABLE public.purchase_order_items ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Authenticated users can select purchase_order_items" ON public.purchase_order_items;
 DROP POLICY IF EXISTS "Tenant users can select purchase_order_items" ON public.purchase_order_items;
 CREATE POLICY "Tenant users can select purchase_order_items" ON public.purchase_order_items
@@ -319,7 +347,6 @@ CREATE POLICY "Tenant users can select purchase_order_items" ON public.purchase_
               )
         )
     );
-
 DROP POLICY IF EXISTS "Authenticated users can insert purchase_order_items" ON public.purchase_order_items;
 DROP POLICY IF EXISTS "Tenant users can insert purchase_order_items" ON public.purchase_order_items;
 CREATE POLICY "Tenant users can insert purchase_order_items" ON public.purchase_order_items
@@ -340,11 +367,17 @@ CREATE POLICY "Tenant users can insert purchase_order_items" ON public.purchase_
               )
         )
     );
+  ELSE
+    RAISE NOTICE 'Tabla public.purchase_order_items no existe: se omiten sus políticas.';
+  END IF;
+END
+$$;
 
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'accounts_payable') THEN
 -- 5. CUENTAS POR PAGAR (accounts_payable y payable_payments)
 ALTER TABLE public.accounts_payable ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.payable_payments ENABLE ROW LEVEL SECURITY;
-
 DROP POLICY IF EXISTS "Authenticated users can select accounts_payable" ON public.accounts_payable;
 DROP POLICY IF EXISTS "Tenant users can select accounts_payable" ON public.accounts_payable;
 CREATE POLICY "Tenant users can select accounts_payable" ON public.accounts_payable
@@ -359,7 +392,6 @@ CREATE POLICY "Tenant users can select accounts_payable" ON public.accounts_paya
             SELECT 1 FROM public.profiles WHERE id = auth.uid() AND active = true AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
         )
     );
-
 DROP POLICY IF EXISTS "Authenticated users can insert accounts_payable" ON public.accounts_payable;
 DROP POLICY IF EXISTS "Tenant users can insert accounts_payable" ON public.accounts_payable;
 CREATE POLICY "Tenant users can insert accounts_payable" ON public.accounts_payable
@@ -374,7 +406,6 @@ CREATE POLICY "Tenant users can insert accounts_payable" ON public.accounts_paya
             SELECT 1 FROM public.profiles WHERE id = auth.uid() AND active = true AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
         )
     );
-
 DROP POLICY IF EXISTS "Authenticated users can update accounts_payable" ON public.accounts_payable;
 DROP POLICY IF EXISTS "Tenant users can update accounts_payable" ON public.accounts_payable;
 CREATE POLICY "Tenant users can update accounts_payable" ON public.accounts_payable
@@ -389,7 +420,6 @@ CREATE POLICY "Tenant users can update accounts_payable" ON public.accounts_paya
             SELECT 1 FROM public.profiles WHERE id = auth.uid() AND active = true AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
         )
     );
-
 DROP POLICY IF EXISTS "Authenticated users can delete accounts_payable" ON public.accounts_payable;
 DROP POLICY IF EXISTS "Tenant users can delete accounts_payable" ON public.accounts_payable;
 CREATE POLICY "Tenant users can delete accounts_payable" ON public.accounts_payable
@@ -404,11 +434,27 @@ CREATE POLICY "Tenant users can delete accounts_payable" ON public.accounts_paya
             SELECT 1 FROM public.profiles WHERE id = auth.uid() AND active = true AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
         )
     );
+  ELSE
+    RAISE NOTICE 'Tabla public.accounts_payable no existe: se omiten sus políticas.';
+  END IF;
+END
+$$;
 
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'payable_payments') THEN
+ALTER TABLE public.payable_payments ENABLE ROW LEVEL SECURITY;
+  ELSE
+    RAISE NOTICE 'Tabla public.payable_payments no existe: se omiten sus políticas.';
+  END IF;
+END
+$$;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'roles') THEN
 -- 6. ROLES Y PERMISOS (roles y role_permissions)
 ALTER TABLE public.roles ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.role_permissions ENABLE ROW LEVEL SECURITY;
-
 DROP POLICY IF EXISTS "Authenticated users can select roles" ON public.roles;
 DROP POLICY IF EXISTS "Tenant users can select roles" ON public.roles;
 CREATE POLICY "Tenant users can select roles" ON public.roles
@@ -423,7 +469,16 @@ CREATE POLICY "Tenant users can select roles" ON public.roles
             SELECT 1 FROM public.profiles WHERE id = auth.uid() AND active = true AND (is_super_admin = true OR email = 'admin@infinitesmells.com')
         )
     );
+  ELSE
+    RAISE NOTICE 'Tabla public.roles no existe: se omiten sus políticas.';
+  END IF;
+END
+$$;
 
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'role_permissions') THEN
+ALTER TABLE public.role_permissions ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Authenticated users can select role_permissions" ON public.role_permissions;
 DROP POLICY IF EXISTS "Tenant users can select role_permissions" ON public.role_permissions;
 CREATE POLICY "Tenant users can select role_permissions" ON public.role_permissions
@@ -444,3 +499,8 @@ CREATE POLICY "Tenant users can select role_permissions" ON public.role_permissi
               )
         )
     );
+  ELSE
+    RAISE NOTICE 'Tabla public.role_permissions no existe: se omiten sus políticas.';
+  END IF;
+END
+$$;
