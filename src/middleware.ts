@@ -290,7 +290,7 @@ export async function middleware(request: NextRequest) {
           slug: comp.slug,
           name: comp.name,
           active: comp.status === 'active',
-          settings: (comp.settings as Record<string, unknown>) || {},
+          settings: {},
           cachedAt: Date.now(),
         }
         setCachedTenant(sub, cachedObj)
@@ -354,7 +354,7 @@ export async function middleware(request: NextRequest) {
             slug: comp.slug,
             name: comp.name,
             active: comp.status === 'active',
-            settings: (comp.settings as Record<string, unknown>) || {},
+            settings: {},
             cachedAt: Date.now(),
           }
           setCachedTenant(sub, cached)
@@ -395,7 +395,7 @@ export async function middleware(request: NextRequest) {
             slug: comp.slug,
             name: comp.name,
             active: comp.status === 'active',
-            settings: (comp.settings as Record<string, unknown>) || {},
+            settings: {},
             cachedAt: Date.now(),
           }
           setCachedTenant('infinite-smells', ownerTenant)
