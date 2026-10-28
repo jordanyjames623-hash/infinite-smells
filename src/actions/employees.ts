@@ -706,7 +706,7 @@ export async function resolveLoginIdentifierAction(identifier: string) {
 
     return {
       success: false,
-      error: 'No se pudo verificar el identificador. Revisa tu ID o contacta al administrador de tu empresa.', con el código \"${cleanUpper}\". Verifica tu ID.`,
+      error: 'No se pudo verificar el identificador. Revisa tu ID o contacta al administrador de tu empresa.',
     }
   } catch (err: any) {
     console.error('Error resolviendo identificador de login:', err)
