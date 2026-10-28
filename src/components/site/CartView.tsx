@@ -45,7 +45,7 @@ export function CartView({
   bankAccounts?: BankAccount[]
 }) {
   const supabase = getSupabase()
-  const { lines, ready, code, setQty, remove, clear, setCode, isWholesale, wholesaleCustomer, wholesaleSettings, activateWholesale } = useCart()
+  const { lines, ready, code, setQty, remove, clear, setCode, isWholesale, wholesaleCustomer, wholesaleSettings, activateWholesale, deactivateWholesale } = useCart()
 
   const [products, setProducts] = useState<Record<string, CatalogProduct>>({})
   const [priced, setPriced] = useState<Priced | null>(null)
@@ -159,23 +159,56 @@ export function CartView({
       return
     }
     let cancel = false
-    supabase
-      .from('catalog_products')
-      .select('*')
-      .in('id', ids)
-      .then(({ data }) => {
-        if (cancel || !data) return
-        const map: Record<string, CatalogProduct> = {}
-        ;(data as CatalogProduct[]).forEach((p) => {
-          map[p.id] = { ...p, price: Number(p.price) }
-        })
-        setProducts(map)
-        ids.filter((id) => !map[id]).forEach((id) => remove(id))
+
+    Promise.all([
+      supabase.from('catalog_products').select('*').in('id', ids),
+      supabase.from('settings').select('value').eq('key', 'product_wholesale_prices').maybeSingle(),
+      supabase.from('settings').select('value').eq('key', 'product_wholesale_prices_2').maybeSingle(),
+    ]).then(([prodsRes, wsRes1, wsRes2]) => {
+      if (cancel || !prodsRes.data) return
+
+      let wsMap: Record<string, number> = {}
+      if (wsRes1.data?.value) {
+        if (typeof wsRes1.data.value === 'object' && !Array.isArray(wsRes1.data.value)) {
+          wsMap = wsRes1.data.value as Record<string, number>
+        } else if (typeof wsRes1.data.value === 'string') {
+          try { wsMap = JSON.parse(wsRes1.data.value) } catch {}
+        }
+      }
+
+      let wsMap2: Record<string, number> = {}
+      if (wsRes2.data?.value) {
+        if (typeof wsRes2.data.value === 'object' && !Array.isArray(wsRes2.data.value)) {
+          wsMap2 = wsRes2.data.value as Record<string, number>
+        } else if (typeof wsRes2.data.value === 'string') {
+          try { wsMap2 = JSON.parse(wsRes2.data.value) } catch {}
+        }
+      }
+
+      const map: Record<string, CatalogProduct> = {}
+      ;(prodsRes.data as CatalogProduct[]).forEach((p) => {
+        const wp = wsMap[p.id] && Number(wsMap[p.id]) > 0
+          ? Number(wsMap[p.id])
+          : (p.wholesale_price && Number(p.wholesale_price) > 0 ? Number(p.wholesale_price) : null)
+        const wp2 = wsMap2[p.id] && Number(wsMap2[p.id]) > 0
+          ? Number(wsMap2[p.id])
+          : ((p as any).wholesale_price_2 && Number((p as any).wholesale_price_2) > 0 ? Number((p as any).wholesale_price_2) : null)
+
+        map[p.id] = {
+          ...p,
+          price: Number(p.price),
+          wholesale_price: wp,
+          wholesale_price_2: wp2,
+        }
       })
+      setProducts(map)
+      ids.filter((id) => !map[id]).forEach((id) => remove(id))
+    })
+
     return () => {
       cancel = true
     }
-  }, [idsKey, ready])
+  }, [idsKey, ready, isCartReady])
 
   useEffect(() => {
     if (!ready) return
@@ -236,11 +269,12 @@ export function CartView({
         })
         d.lines = wsLines
         d.subtotal = wsSubtotal
+        d.total = Math.max(0, wsSubtotal - (Number(d.discount_amount) || 0) + (Number(d.shipping) || 0))
       }
       setPriced(d)
     }, 250)
     return () => clearTimeout(t)
-  }, [linesKey, code, delivery, ready])
+  }, [linesKey, code, delivery, ready, isWholesale, wholesaleCustomer?.tier, products])
 
   const byId = useMemo(() => {
     const m: Record<string, PricedLine> = {}
@@ -288,6 +322,9 @@ export function CartView({
     setCodeInput('')
     setCodeMsg('')
     setAppliedCode('')
+    if (isWholesale) {
+      deactivateWholesale()
+    }
   }
 
   // Validación directa del código de colaborador vía Server Action (segura bajo RLS)
@@ -1041,9 +1078,19 @@ export function CartView({
               <span className="font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
                 👑 Pedido Mayorista ({totalUnits} de {minWholesaleUnits} uds)
               </span>
-              <span className="font-mono font-bold text-purple-700 dark:text-purple-300">
-                {Math.min(100, Math.round((totalUnits / minWholesaleUnits) * 100))}%
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono font-bold text-purple-700 dark:text-purple-300">
+                  {Math.min(100, Math.round((totalUnits / minWholesaleUnits) * 100))}%
+                </span>
+                <button
+                  type="button"
+                  onClick={deactivateWholesale}
+                  className="text-[11px] text-purple-700 hover:text-purple-900 dark:text-purple-300 dark:hover:text-purple-100 underline cursor-pointer font-medium ml-1"
+                  title="Desactivar modo mayorista y volver a precios al detalle"
+                >
+                  Volver a PVP
+                </button>
+              </div>
             </div>
             <div className="h-2 w-full rounded-full bg-purple-200/80 dark:bg-black/50 overflow-hidden">
               <div

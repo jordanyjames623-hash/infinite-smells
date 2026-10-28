@@ -80,6 +80,9 @@ export async function finalizeCheckout(
     if (typeof payload.delivery_method === 'string') {
       safeUpdate.delivery_method = payload.delivery_method.slice(0, 100)
     }
+    if (typeof payload.subtotal === 'number') {
+      safeUpdate.subtotal = Math.max(0, payload.subtotal)
+    }
     if (typeof payload.shipping === 'number') {
       safeUpdate.shipping = Math.max(0, payload.shipping)
     }
