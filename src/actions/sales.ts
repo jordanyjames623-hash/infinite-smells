@@ -32,12 +32,14 @@ interface ServerPricedItem {
 }
 
 function serverPriceForProduct(
-  prod: { price: any; wholesale_price: any; wholesale_price_2: any },
+  prod: { id: string; price: any; wholesale_price_2?: any },
   tier: 1 | 2 | null,
+  wsMap: Record<string, number>,
+  wsMap2: Record<string, number>,
 ): number {
   const pvp = Number(prod.price || 0)
-  const n1 = Number(prod.wholesale_price || 0)
-  const n2 = Number(prod.wholesale_price_2 || 0)
+  const n1 = Number(wsMap[prod.id] || 0)
+  const n2 = Number(wsMap2[prod.id] || 0) > 0 ? Number(wsMap2[prod.id]) : Number(prod.wholesale_price_2 || 0)
   if (tier === 2) return n2 > 0 ? n2 : n1 > 0 ? n1 : pvp
   if (tier === 1) return n1 > 0 ? n1 : pvp
   return pvp
@@ -74,7 +76,7 @@ async function priceItemsFromServer(
   const PRINCIPAL_COMPANY_ID = 'c0000000-0000-0000-0000-000000000001'
   let prodsQ = admin
     .from('products')
-    .select('id, price, wholesale_price, wholesale_price_2, active')
+    .select('id, price, wholesale_price_2, active')
     .in('id', ids.length > 0 ? ids : ['00000000-0000-0000-0000-000000000000'])
   if (companyId === PRINCIPAL_COMPANY_ID) {
     prodsQ = prodsQ.or(`company_id.eq.${companyId},company_id.is.null`)
@@ -83,6 +85,17 @@ async function priceItemsFromServer(
   }
   const { data: prods, error: prodsError } = await prodsQ
   const prodMap = new Map<string, any>((prods || []).map((p: any) => [p.id, p]))
+
+  const { data: wsRow1 } = await admin.from('settings').select('value').eq('key', 'product_wholesale_prices').maybeSingle()
+  const { data: wsRow2 } = await admin.from('settings').select('value').eq('key', 'product_wholesale_prices_2').maybeSingle()
+  const parseWsMap = (v: any): Record<string, number> => {
+    if (!v) return {}
+    if (typeof v === 'object' && !Array.isArray(v)) return v as Record<string, number>
+    if (typeof v === 'string') { try { return JSON.parse(v) } catch { return {} } }
+    return {}
+  }
+  const wsMap: Record<string, number> = parseWsMap(wsRow1?.value)
+  const wsMap2: Record<string, number> = parseWsMap(wsRow2?.value)
 
   const priced: ServerPricedItem[] = []
   const manualOverrides: ServerPricedItem[] = []
@@ -118,10 +131,10 @@ async function priceItemsFromServer(
     // (PVP/N1/N2). Un precio fuera de esa lista es fraude o error y se
     // rechaza (salvo precio manual de admin con motivo).
     const pvp = Number(prod.price || 0)
-    const n1 = Number(prod.wholesale_price || 0)
-    const n2 = Number(prod.wholesale_price_2 || 0)
+    const n1 = Number(wsMap[prod.id] || 0)
+    const n2 = Number(wsMap2[prod.id] || 0) > 0 ? Number(wsMap2[prod.id]) : Number(prod.wholesale_price_2 || 0)
     const allowedPrices = tier
-      ? [serverPriceForProduct(prod, tier)]
+      ? [serverPriceForProduct(prod, tier, wsMap, wsMap2)]
       : [pvp, n1, n2].filter((p) => p > 0)
     const expected = allowedPrices[0] ?? pvp
     if (!allowedPrices.includes(requested)) {
