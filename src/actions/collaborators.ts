@@ -43,6 +43,32 @@ export async function deleteCollaboratorAction(collaboratorId: string, companyId
       return { success: false, error: 'El colaborador no existe o ya fue eliminado' }
     }
 
+    // SEC-010: solo personal con acceso activo a la empresa del colaborador
+    // (o super-admin) puede borrarlo. Sin sesión o de otra empresa: no.
+    const {
+      data: { user: deleteUser },
+    } = await userClient.auth.getUser()
+    if (!deleteUser) {
+      return { success: false, error: 'No autorizado' }
+    }
+    const { data: deleteProfile } = await admin
+      .from('profiles')
+      .select('active, is_super_admin')
+      .eq('id', deleteUser.id)
+      .maybeSingle()
+    if (!(deleteProfile?.active && deleteProfile?.is_super_admin)) {
+      const { data: deleteAccess } = await admin
+        .from('user_company_access')
+        .select('id')
+        .eq('user_id', deleteUser.id)
+        .eq('company_id', collab.company_id)
+        .eq('active', true)
+        .maybeSingle()
+      if (!deleteAccess) {
+        return { success: false, error: 'No autorizado' }
+      }
+    }
+
     // 2. REGLA DE SEGURIDAD 1: Validar si tiene mercancía asignada en la calle (> 0 uds)
     const { data: invRows } = await admin
       .from('collaborator_inventory')

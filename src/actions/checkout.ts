@@ -49,6 +49,13 @@ export async function finalizeCheckout(
       return { success: false, error: 'Número de orden inválido' }
     }
 
+    // SEC-011: el token de checkout es OBLIGATORIO. Sin él, nadie (ni el
+    // propio cliente) puede reescribir un pedido pendiente ajeno o propio.
+    if (!checkoutToken || typeof checkoutToken !== 'string' || !checkoutToken.trim()) {
+      return { success: false, error: 'Pedido no encontrado o token de seguridad inválido' }
+    }
+    const cleanToken = checkoutToken.trim()
+
     const admin = getAdminClient()
 
     // 1. Verificar existencia y estado del pedido (solo modificable si está pendiente)
@@ -57,9 +64,7 @@ export async function finalizeCheckout(
       .select('id, order_number, status, subtotal, shipping, checkout_token')
       .eq('order_number', num)
 
-    if (checkoutToken && typeof checkoutToken === 'string') {
-      query = query.eq('checkout_token', checkoutToken.trim())
-    }
+    query = query.eq('checkout_token', cleanToken)
 
     const { data: order, error: fetchErr } = await query.maybeSingle()
 
@@ -80,15 +85,11 @@ export async function finalizeCheckout(
     if (typeof payload.delivery_method === 'string') {
       safeUpdate.delivery_method = payload.delivery_method.slice(0, 100)
     }
-    if (typeof payload.subtotal === 'number') {
-      safeUpdate.subtotal = Math.max(0, payload.subtotal)
-    }
-    if (typeof payload.shipping === 'number') {
-      safeUpdate.shipping = Math.max(0, payload.shipping)
-    }
-    if (typeof payload.total === 'number') {
-      safeUpdate.total = Math.max(0, payload.total)
-    }
+    // SEC-011: subtotal, envío y total NUNCA se aceptan del cliente.
+    // Quedan los valores guardados en el pedido (la RPC
+    // finalize_catalog_order ya persistió los totales al crear el flujo
+    // de pago); solo método/referencia/notas/código son editables, y el
+    // descuento de colaborador se recalcula en servidor más abajo.
     if (payload.payment_reference === null || typeof payload.payment_reference === 'string') {
       safeUpdate.payment_reference = payload.payment_reference ? String(payload.payment_reference).slice(0, 100) : null
     }
@@ -126,9 +127,7 @@ export async function finalizeCheckout(
       .eq('id', order.id)
       .eq('status', 'pending')
 
-    if (checkoutToken && typeof checkoutToken === 'string') {
-      updateQuery = updateQuery.eq('checkout_token', checkoutToken.trim())
-    }
+    updateQuery = updateQuery.eq('checkout_token', cleanToken)
 
     const { error: updateErr } = await updateQuery
 

@@ -650,8 +650,9 @@ export async function toggleEmployeeStatusAction(userId: string, companyId: stri
  * Resuelve si el usuario ingresó un correo directo o un ID de empleado (ej: "IS-101")
  * Permite que los cajeros y empleados inicien sesión con su ID Único.
  *
- * RESILIENTE: Si el perfil en profiles no se creó o le faltaba el código,
- * busca directamente en Supabase Auth metadata y auto-repara el perfil en caliente.
+ * SEC-036: sin auto-reparación ni búsqueda por prefijo de email. Solo
+ * perfiles existentes con employee_code exacto; respuestas indistinguibles
+ * para código inexistente y cuenta desactivada.
  */
 export async function resolveLoginIdentifierAction(identifier: string) {
   try {
@@ -673,10 +674,13 @@ export async function resolveLoginIdentifierAction(identifier: string) {
       .maybeSingle()
 
     if (profile && profile.email) {
+      // SEC-036: respuesta indistinguible: una cuenta desactivada
+      // devuelve el mismo error genérico que un código inexistente,
+      // para no revelar existencia ni estado de cuentas.
       if (!profile.active) {
         return {
           success: false,
-          error: `El usuario \"${profile.employee_code || cleanUpper}\" está desactivado. Contacta al administrador de tu empresa.`,
+          error: 'No se pudo verificar el identificador. Revisa tu ID o contacta al administrador de tu empresa.',
         }
       }
       return {
@@ -688,59 +692,9 @@ export async function resolveLoginIdentifierAction(identifier: string) {
       }
     }
 
-    // 2. Si no se encontró en profiles (o falló el registro inicial), buscar en auth.users
-    // por metadata employee_code o prefijo del correo institucional
-    const { data: authList, error: authListErr } = await admin.auth.admin.listUsers({ perPage: 1000 })
-
-    if (!authListErr && authList?.users) {
-      const cleanSub = cleanUpper.toLowerCase().replace(/[^a-z0-9]/g, '')
-      const matched = authList.users.find((u) => {
-        const metaCode = u.user_metadata?.employee_code?.toString().trim().toUpperCase()
-        if (metaCode === cleanUpper) return true
-        if (u.email && u.email.toLowerCase().startsWith(cleanSub + '@')) return true
-        return false
-      })
-
-      if (matched && matched.email) {
-        const targetCompanyId =
-          matched.user_metadata?.company_id || 'c0000000-0000-0000-0000-000000000001'
-
-        // Auto-reparar el perfil en profiles para que quede permanente y funcional en todo el sistema
-        try {
-          await admin.from('profiles').upsert({
-            id: matched.id,
-            email: matched.email,
-            full_name: matched.user_metadata?.full_name || 'Empleado',
-            role: 'employee',
-            employee_code: cleanUpper,
-            active: true,
-            default_company_id: targetCompanyId,
-          })
-
-          await admin.from('user_company_access').upsert({
-            user_id: matched.id,
-            company_id: targetCompanyId,
-            is_owner: false,
-            is_super_admin: false,
-            active: true,
-          })
-        } catch (repairErr) {
-          console.warn('Auto-reparación en profiles falló pero se permite el login:', repairErr)
-        }
-
-        return {
-          success: true,
-          isCode: true,
-          email: matched.email,
-          employeeCode: cleanUpper,
-          fullName: matched.user_metadata?.full_name || 'Empleado',
-        }
-      }
-    }
-
     return {
       success: false,
-      error: `No existe ningún empleado registrado con el código \"${cleanUpper}\". Verifica tu ID.`,
+      error: 'No se pudo verificar el identificador. Revisa tu ID o contacta al administrador de tu empresa.', con el código \"${cleanUpper}\". Verifica tu ID.`,
     }
   } catch (err: any) {
     console.error('Error resolviendo identificador de login:', err)

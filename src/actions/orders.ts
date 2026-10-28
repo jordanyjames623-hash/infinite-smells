@@ -220,6 +220,35 @@ export async function deleteOrderAction(orderId: string) {
       .eq('id', orderId)
       .maybeSingle()
 
+    // SEC-010: solo personal con acceso activo a la empresa del pedido
+    // (o super-admin) puede borrarlo. Sin sesión o de otra empresa: no.
+    const {
+      data: { user: deleteUser },
+    } = await userClient.auth.getUser()
+    if (!deleteUser) {
+      return { success: false, error: 'No autorizado' }
+    }
+    if (!orderToDelete) {
+      return { success: false, error: 'Pedido no encontrado' }
+    }
+    const { data: deleteProfile } = await admin
+      .from('profiles')
+      .select('active, is_super_admin')
+      .eq('id', deleteUser.id)
+      .maybeSingle()
+    if (!(deleteProfile?.active && deleteProfile?.is_super_admin)) {
+      const { data: deleteAccess } = await admin
+        .from('user_company_access')
+        .select('id')
+        .eq('user_id', deleteUser.id)
+        .eq('company_id', orderToDelete.company_id)
+        .eq('active', true)
+        .maybeSingle()
+      if (!deleteAccess) {
+        return { success: false, error: 'No autorizado' }
+      }
+    }
+
     // 1. Eliminar primero los items de la orden para evitar violaciones de clave foránea
     await admin.from('order_items').delete().eq('order_id', orderId)
     await userClient.from('order_items').delete().eq('order_id', orderId)
