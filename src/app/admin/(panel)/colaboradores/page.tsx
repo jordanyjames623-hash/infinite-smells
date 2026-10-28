@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { createExpenseRecord } from '@/actions/sales'
+import { deleteCollaboratorAction } from '@/actions/collaborators'
 import { Field, Loading, Modal, PageTitle, td, th } from '@/components/admin/ui'
 import { rows, run, useLoad } from '@/components/admin/hooks'
 import { money } from '@/lib/format'
@@ -147,6 +148,15 @@ export default function ColaboradoresPage() {
     note: '',
   })
 
+  const [confirmDelete, setConfirmDelete] = useState<{
+    open: boolean
+    collab: Collaborator | null
+  }>({
+    open: false,
+    collab: null,
+  })
+  const [deleting, setDeleting] = useState(false)
+
   // Carga de datos
   const data = useLoad(async () => {
     const collabs = await rows<Collaborator>(
@@ -182,6 +192,72 @@ export default function ColaboradoresPage() {
   const collabEarnedCommission = activeSales.reduce((acc, s) => acc + Number(s.total_commission || 0), 0)
   const collabPaidCommission = activePayouts.reduce((acc, p) => acc + Number(p.amount || 0), 0)
   const collabPendingCommission = Math.max(0, collabEarnedCommission - collabPaidCommission)
+
+  // Regla de seguridad de eliminación: 0 mercancía asignada y RD$0 en comisiones pendientes
+  const assignedUnitsInHand = activeItems.reduce((acc, it) => acc + Math.max(0, Number(it.quantity || 0)), 0)
+  const hasAssignedStock = assignedUnitsInHand > 0
+  const hasPendingCommissions = collabPendingCommission > 0
+  const isDeleteBlocked = hasAssignedStock || hasPendingCommissions
+  const deleteBlockReason =
+    hasAssignedStock && hasPendingCommissions
+      ? `Tiene ${assignedUnitsInHand} ud(s) de mercancía asignada y ${money(collabPendingCommission)} de comisiones pendientes`
+      : hasAssignedStock
+      ? `Tiene ${assignedUnitsInHand} ud(s) de mercancía asignada en mano`
+      : hasPendingCommissions
+      ? `Tiene ${money(collabPendingCommission)} de comisiones pendientes por pagar`
+      : null
+
+  function requestDelete(c?: Collaborator | null) {
+    const target = c || activeCollab
+    if (!target) return
+
+    const cItems = items.filter((it) => it.collaborator_id === target.id)
+    const stock = cItems.reduce((acc, it) => acc + Math.max(0, Number(it.quantity || 0)), 0)
+
+    const cSales = sales.filter((s) => s.collaborator_id === target.id)
+    const cPayouts = payouts.filter((p) => p.collaborator_id === target.id)
+    const earned = cSales.reduce((sum, s) => sum + Number(s.total_commission || 0), 0)
+    const paid = cPayouts.reduce((sum, p) => sum + Number(p.amount || 0), 0)
+    const pending = Math.max(0, earned - paid)
+
+    if (stock > 0 || pending > 0) {
+      const reasons: string[] = []
+      if (stock > 0) reasons.push(`${stock} ud(s) de mercancía asignada en la calle`)
+      if (pending > 0) reasons.push(`${money(pending)} en comisiones pendientes de pago`)
+      return toast(
+        `No se puede eliminar a "${target.name}": ${reasons.join(' y ')}. Retira la mercancía o liquida las comisiones antes de eliminarlo.`,
+        'err'
+      )
+    }
+
+    setConfirmDelete({ open: true, collab: target })
+  }
+
+  async function handleConfirmDelete() {
+    const target = confirmDelete.collab || activeCollab
+    if (!target) return
+    setDeleting(true)
+    try {
+      const res = await deleteCollaboratorAction(target.id, companyId)
+      if (!res.success) {
+        toast(res.error || 'Error al eliminar colaborador', 'err')
+        return
+      }
+      toast(res.message || 'Colaborador eliminado con éxito')
+      setConfirmDelete({ open: false, collab: null })
+      setModalCollab((m) => ({ ...m, open: false }))
+
+      const remaining = collabs.filter((c) => c.id !== target.id)
+      if (selectedId === target.id) {
+        setSelectedId(remaining[0]?.id || null)
+      }
+      data.reload()
+    } catch (e: any) {
+      toast(e?.message || 'Error al eliminar colaborador', 'err')
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   // Métricas globales
   const totalStockInStreet = items.reduce((acc, it) => acc + Number(it.quantity || 0), 0)
@@ -611,6 +687,18 @@ export default function ColaboradoresPage() {
                     >
                       <Edit2 size={14} />
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => requestDelete(activeCollab)}
+                      className={`p-1 rounded-lg transition ${
+                        isDeleteBlocked
+                          ? 'text-black/30 hover:text-amber-600'
+                          : 'text-black/40 hover:text-rose-600 hover:bg-rose-50'
+                      }`}
+                      title={isDeleteBlocked ? `Bloqueado: ${deleteBlockReason}` : 'Eliminar colaborador'}
+                    >
+                      <Trash2 size={14} />
+                    </button>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 mt-1">
                     {activeCollab.code ? (
@@ -624,7 +712,29 @@ export default function ColaboradoresPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => requestDelete(activeCollab)}
+                    className={`rounded-full border px-4 py-2 text-xs font-semibold shadow-sm backdrop-blur-xl transition active:scale-95 cursor-pointer inline-flex items-center gap-1.5 ${
+                      isDeleteBlocked
+                        ? 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                        : 'border-rose-500/40 bg-rose-500/10 text-rose-200 hover:border-rose-500/60 hover:bg-rose-500/20 hover:text-white'
+                    }`}
+                    title={
+                      isDeleteBlocked
+                        ? `Bloqueado para eliminar: ${deleteBlockReason}`
+                        : 'Eliminar colaborador'
+                    }
+                  >
+                    <Trash2 size={14} className={isDeleteBlocked ? 'text-amber-400' : 'text-rose-400'} />
+                    <span>
+                      {isDeleteBlocked
+                        ? `Eliminar (${assignedUnitsInHand > 0 ? `${assignedUnitsInHand} uds en calle` : 'Comisión pend.'})`
+                        : 'Eliminar colaborador'}
+                    </span>
+                  </button>
+
                   <button
                     type="button"
                     className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-semibold text-emerald-200 shadow-sm backdrop-blur-xl transition hover:border-emerald-500/50 hover:bg-emerald-500/20 hover:text-white active:scale-95 cursor-pointer inline-flex items-center gap-1.5"
@@ -913,13 +1023,39 @@ export default function ColaboradoresPage() {
           title={modalCollab.id ? 'Editar Colaborador' : 'Nuevo Colaborador'}
           onClose={() => setModalCollab((m) => ({ ...m, open: false }))}
           footer={
-            <div className="flex items-center justify-center gap-3 w-full">
-              <button type="button" className="btn-ghost btn-sm" onClick={() => setModalCollab((m) => ({ ...m, open: false }))}>
-                Cancelar
-              </button>
-              <button type="button" className="btn-primary btn-sm" onClick={saveCollaborator}>
-                Guardar colaborador
-              </button>
+            <div className="flex items-center justify-between w-full">
+              {modalCollab.id ? (
+                <button
+                  type="button"
+                  className={`btn-sm font-semibold flex items-center gap-1.5 rounded-xl border transition cursor-pointer ${
+                    isDeleteBlocked
+                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                      : 'border-rose-500/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 hover:text-white active:scale-95'
+                  }`}
+                  onClick={() => {
+                    const target = collabs.find((c) => c.id === modalCollab.id)
+                    requestDelete(target)
+                  }}
+                  title={isDeleteBlocked ? `Bloqueado para eliminar: ${deleteBlockReason}` : 'Eliminar colaborador'}
+                >
+                  <Trash2 size={14} className={isDeleteBlocked ? 'text-amber-400' : 'text-rose-400'} />
+                  <span>
+                    {isDeleteBlocked
+                      ? `Eliminar (${assignedUnitsInHand > 0 ? `${assignedUnitsInHand} uds en calle` : 'Comisión pend.'})`
+                      : 'Eliminar colaborador'}
+                  </span>
+                </button>
+              ) : (
+                <div />
+              )}
+              <div className="flex items-center gap-3">
+                <button type="button" className="btn-ghost btn-sm" onClick={() => setModalCollab((m) => ({ ...m, open: false }))}>
+                  Cancelar
+                </button>
+                <button type="button" className="btn-primary btn-sm" onClick={saveCollaborator}>
+                  Guardar colaborador
+                </button>
+              </div>
             </div>
           }
         >
@@ -1165,6 +1301,54 @@ export default function ColaboradoresPage() {
                   )}
                 </span>
               </div>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* MODAL CONFIRMAR ELIMINACIÓN DE COLABORADOR */}
+      {confirmDelete.open && confirmDelete.collab && (
+        <Modal
+          title="Confirmar eliminación"
+          onClose={() => !deleting && setConfirmDelete({ open: false, collab: null })}
+          footer={
+            <div className="flex items-center justify-end gap-3 w-full">
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => setConfirmDelete({ open: false, collab: null })}
+                disabled={deleting}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn-danger btn-sm font-bold shadow-lift cursor-pointer flex items-center gap-1.5"
+                onClick={handleConfirmDelete}
+                disabled={deleting}
+              >
+                <Trash2 size={14} />
+                {deleting ? 'Eliminando…' : 'Eliminar colaborador'}
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-3">
+            <p className="text-sm text-sand-200">
+              ¿Eliminar este colaborador? Esta acción no se puede deshacer.
+            </p>
+            <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5 text-xs space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-sand-50 text-sm">{confirmDelete.collab.name}</span>
+                {confirmDelete.collab.code && (
+                  <span className="font-mono text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                    🏷️ {confirmDelete.collab.code}
+                  </span>
+                )}
+              </div>
+              <p className="text-sand-200/60 pt-1 border-t border-white/5">
+                Mercancía asignada en mano: <strong className="text-sand-50">0 unidades</strong> • Comisiones pendientes: <strong className="text-sand-50">RD$0</strong>
+              </p>
             </div>
           </div>
         </Modal>
