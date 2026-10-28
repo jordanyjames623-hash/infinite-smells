@@ -133,6 +133,8 @@ export function CartView({
   const [done, setDone] = useState<Done | null>(null)
   const [readyFallback, setReadyFallback] = useState(false)
   const seq = useRef(0)
+  const productsRef = useRef(products)
+  productsRef.current = products
 
   useEffect(() => {
     const t = setTimeout(() => setReadyFallback(true), 400)
@@ -208,10 +210,10 @@ export function CartView({
     return () => {
       cancel = true
     }
-  }, [idsKey, ready, isCartReady])
+  }, [idsKey, isCartReady])
 
   useEffect(() => {
-    if (!ready) return
+    if (!isCartReady) return
     if (lines.length === 0) {
       setPriced(null)
       setErr('')
@@ -227,26 +229,39 @@ export function CartView({
       })
       if (mine !== seq.current) return
       setPricing(false)
-      if (error) {
+
+      let d = data as Priced
+      if (error || !d?.ok) {
         if (code) {
-          setCodeMsg(error.message)
+          setCodeMsg(error?.message || 'Ese código no es válido o ya no está activo.')
           setCode('')
-        } else setErr(error.message)
-        return
+          // Tarificar de inmediato sin código para no dejar el resumen en '—' y el botón deshabilitado
+          const fallbackRes = await supabase.rpc('price_cart', {
+            p_items: lines.map((l) => ({ product_id: l.id, quantity: l.qty })),
+            p_code: null,
+            p_delivery: delivery,
+          })
+          if (mine !== seq.current) return
+          if (!fallbackRes.error && (fallbackRes.data as Priced)?.ok) {
+            d = fallbackRes.data as Priced
+          } else {
+            if (fallbackRes.error) setErr(fallbackRes.error.message)
+            return
+          }
+        } else {
+          setErr(error?.message || 'Error al calcular los precios del carrito.')
+          return
+        }
       }
-      const d = data as Priced
-      if (!d.ok) {
-        setCodeMsg('Ese código no es válido o ya no está activo.')
-        setCode('')
-        return
-      }
+
       setErr('')
       setCodeMsg('')
       setAppliedCode(code)
       if (isWholesale) {
         let wsSubtotal = 0
+        const currentProducts = productsRef.current
         const wsLines = d.lines.map((l) => {
-          const prod = products[l.product_id]
+          const prod = currentProducts[l.product_id] || products[l.product_id]
           let wsPrice = l.unit_price
           if (wholesaleCustomer?.tier === 2) {
             if (prod?.wholesale_price_2 && Number(prod.wholesale_price_2) > 0) {
@@ -274,7 +289,42 @@ export function CartView({
       setPriced(d)
     }, 250)
     return () => clearTimeout(t)
-  }, [linesKey, code, delivery, ready, isWholesale, wholesaleCustomer?.tier, products])
+  }, [linesKey, code, delivery, isCartReady, isWholesale, wholesaleCustomer?.tier])
+
+  // Sincronizar precios mayoristas si los productos del catálogo terminan de cargar tras el RPC
+  useEffect(() => {
+    if (!isWholesale || !priced) return
+    let wsSubtotal = 0
+    let changed = false
+    const wsLines = priced.lines.map((l) => {
+      const prod = products[l.product_id]
+      if (!prod) return l
+      let wsPrice = l.unit_price
+      if (wholesaleCustomer?.tier === 2) {
+        if (prod.wholesale_price_2 && Number(prod.wholesale_price_2) > 0) {
+          wsPrice = Number(prod.wholesale_price_2)
+        } else if (prod.wholesale_price && Number(prod.wholesale_price) > 0) {
+          wsPrice = Number(prod.wholesale_price)
+        }
+      } else {
+        if (prod.wholesale_price && Number(prod.wholesale_price) > 0) {
+          wsPrice = Number(prod.wholesale_price)
+        }
+      }
+      if (wsPrice !== l.unit_price) changed = true
+      const lineTot = wsPrice * l.quantity
+      wsSubtotal += lineTot
+      return { ...l, unit_price: wsPrice, line_total: lineTot }
+    })
+    if (changed) {
+      setPriced({
+        ...priced,
+        lines: wsLines,
+        subtotal: wsSubtotal,
+        total: Math.max(0, wsSubtotal - (Number(priced.discount_amount) || 0) + (Number(priced.shipping) || 0)),
+      })
+    }
+  }, [products, isWholesale, wholesaleCustomer?.tier])
 
   const byId = useMemo(() => {
     const m: Record<string, PricedLine> = {}
@@ -653,7 +703,7 @@ export function CartView({
     )
   }
 
-  if (!ready) {
+  if (!isCartReady) {
     return (
       <div className="glass-soft mx-auto max-w-xl rounded-[32px] p-12 text-center space-y-4 animate-fade-in">
         <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-army-800 border-t-transparent" />

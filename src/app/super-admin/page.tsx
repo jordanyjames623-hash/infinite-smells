@@ -274,13 +274,13 @@ export default function SuperAdminPage() {
     }
     if (diffDays <= 7) {
       return {
-        label: `Inactiva ${diffDays}d`,
+        label: `Sin uso ${diffDays}d`,
         tone: 'warning',
         detail: `Último ingreso: hace ${diffDays} días`,
       }
     }
     return {
-      label: `Inactiva ${diffDays}d`,
+      label: `Sin uso ${diffDays}d`,
       tone: 'idle',
       detail: `Sin uso hace más de ${Math.floor(diffDays / 7)} semanas`,
     }
