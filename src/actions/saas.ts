@@ -6,6 +6,31 @@ import { createSupabaseServer } from '@/lib/supabase/server'
 import type { Company, SaaSPlan, Store, Profile } from '@/lib/types'
 import { DEFAULT_PLANS } from '@/lib/saas-plans'
 
+// Candado de super-admin del SaaS (SEC-008): fail-closed. Solo la cuenta
+// super-admin de la plataforma (perfil activo + is_super_admin, o el email
+// del dueño) puede ejecutar las acciones SaaS sensibles. Sin sesión o sin
+// ese rol, devuelve false y la acción debe rechazar sin escribir nada.
+async function requireSuperAdmin(): Promise<boolean> {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+    if (!user) return false
+    const admin = getAdminClient()
+    const { data: profile } = await admin
+      .from('profiles')
+      .select('role, active, is_super_admin')
+      .eq('id', user.id)
+      .maybeSingle()
+    return Boolean(
+      profile && profile.active && (profile.is_super_admin || user.email === 'admin@infinitesmells.com'),
+    )
+  } catch {
+    return false
+  }
+}
+
 export interface CreateCompanyInput {
   name: string
   slug: string
@@ -19,6 +44,9 @@ export interface CreateCompanyInput {
 // 1. Crear empresa desde Super Admin
 export async function createCompanyServerAction(input: CreateCompanyInput) {
   try {
+    if (!(await requireSuperAdmin())) {
+      return { success: false, error: 'No autorizado' }
+    }
     const admin = getAdminClient()
 
     const cleanSlug = (input.slug || input.name)
@@ -91,6 +119,9 @@ export interface CreateCompanyWithAdminInput {
 
 export async function createCompanyWithAdminAction(input: CreateCompanyWithAdminInput) {
   try {
+    if (!(await requireSuperAdmin())) {
+      return { success: false, error: 'No autorizado' }
+    }
     const admin = getAdminClient()
     const email = input.adminEmail.trim().toLowerCase()
     const password = input.adminPassword
@@ -351,6 +382,24 @@ export async function confirmTenantEmailAction(email: string, userId?: string) {
       targetUserId = prof?.id
     }
 
+    // SEC-009: sin sesión de super-admin, solo se permite activar un
+    // registro RECIENTE (ventana de 24 h desde su creación en Auth) cuya
+    // propiedad del email ya verificó Supabase (OTP o signup con
+    // confirmación inmediata). Así el registro público sigue funcionando
+    // y una cuenta antigua suspendida ya no puede auto-reactivarse.
+    if (targetUserId && !(await requireSuperAdmin())) {
+      const { data: authUser } = await admin.auth.admin.getUserById(targetUserId)
+      const confirmedAt = authUser?.user?.email_confirmed_at
+      const createdAt = authUser?.user?.created_at
+      const freshRegistration =
+        Boolean(confirmedAt) &&
+        Boolean(createdAt) &&
+        Date.now() - new Date(createdAt!).getTime() <= 24 * 60 * 60 * 1000
+      if (!freshRegistration) {
+        return { success: false, error: 'No autorizado' }
+      }
+    }
+
     if (targetUserId) {
       // Confirmar en Supabase Auth si aún no estaba confirmado
       try {
@@ -374,6 +423,9 @@ export async function confirmTenantEmailAction(email: string, userId?: string) {
 // 4. Cambiar de plan a una empresa
 export async function updateCompanyPlanServerAction(companyId: string, planId: string) {
   try {
+    if (!(await requireSuperAdmin())) {
+      return { success: false, error: 'No autorizado' }
+    }
     const admin = getAdminClient()
     const { error } = await admin.from('companies').update({ plan_id: planId }).eq('id', companyId)
     if (error) return { success: false, error: error.message }
@@ -387,6 +439,9 @@ export async function updateCompanyPlanServerAction(companyId: string, planId: s
 // 5. Alternar estado (activo / suspendido) de una empresa
 export async function toggleCompanyStatusServerAction(companyId: string, nextStatus: 'active' | 'suspended') {
   try {
+    if (!(await requireSuperAdmin())) {
+      return { success: false, error: 'No autorizado' }
+    }
     const admin = getAdminClient()
     const { error } = await admin.from('companies').update({ status: nextStatus }).eq('id', companyId)
     if (error) return { success: false, error: error.message }
@@ -410,6 +465,9 @@ export interface SavePlanConfigInput {
 
 export async function savePlanConfigAction(input: SavePlanConfigInput) {
   try {
+    if (!(await requireSuperAdmin())) {
+      return { success: false, error: 'No autorizado' }
+    }
     const admin = getAdminClient()
     const { data, error } = await admin
       .from('saas_plans')
@@ -457,6 +515,9 @@ export interface UpdateCompanyDetailsInput {
 // 7. Actualizar Empresa, Usuario Administrador y Módulos Activos desde Super Admin
 export async function updateCompanyDetailsAction(input: UpdateCompanyDetailsInput) {
   try {
+    if (!(await requireSuperAdmin())) {
+      return { success: false, error: 'No autorizado' }
+    }
     const admin = getAdminClient()
 
     const updatePayload: any = {
