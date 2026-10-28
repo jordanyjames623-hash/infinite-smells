@@ -25,6 +25,8 @@ export function createClient() {
   return createServerClient(url, key, {
     cookieOptions: {
       maxAge: THIRTY_DAYS_SECONDS,
+      // SEC-005: httpOnly explícito en todas las cookies de sesión.
+      httpOnly: true,
       sameSite: 'lax',
       secure: isProd,
       path: '/',
@@ -49,6 +51,8 @@ export function createClient() {
               ...options,
               maxAge,
               expires: isDeleting ? new Date(0) : new Date(Date.now() + maxAge * 1000),
+              // SEC-005: httpOnly explícito (un XSS no debe leer tokens).
+              httpOnly: true,
               secure: isProd,
               sameSite: 'lax',
               path: '/',

@@ -104,7 +104,13 @@ export async function verifyServerTenantAccess(
     // 3. Validar empresas a las que este usuario tiene acceso explícito
     const accesses = accessRes.data || []
     const allowedCompanyIds = new Set<string>()
-    if (profile.default_company_id) {
+    // SEC-006: default_company_id SOLO cuenta si tiene fila de acceso
+    // ACTIVA (accessRes ya viene filtrada por active = true). Antes el
+    // default se añadía sin condiciones y la revocación no era efectiva.
+    if (
+      profile.default_company_id &&
+      accesses.some((a) => a.company_id === profile.default_company_id)
+    ) {
       allowedCompanyIds.add(profile.default_company_id)
     }
     accesses.forEach((a) => {

@@ -625,8 +625,20 @@ export async function toggleEmployeeStatusAction(userId: string, companyId: stri
   try {
     const admin = getAdminClient()
 
+    // SEC-006: al revocar, si el default apuntaba a esta empresa se limpia
+    // (si no, el default seguiría dando acceso pese a la fila inactiva).
+    const { data: prof } = await admin
+      .from('profiles')
+      .select('default_company_id')
+      .eq('id', userId)
+      .maybeSingle()
+    const profileUpdate: Record<string, any> = { active }
+    if (!active && prof?.default_company_id === companyId) {
+      profileUpdate.default_company_id = null
+    }
+
     await Promise.all([
-      admin.from('profiles').update({ active }).eq('id', userId),
+      admin.from('profiles').update(profileUpdate).eq('id', userId),
       admin.from('user_company_access').update({ active }).eq('user_id', userId).eq('company_id', companyId),
     ])
 

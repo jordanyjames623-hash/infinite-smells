@@ -190,7 +190,15 @@ import crypto from 'crypto'
 export async function POST(req: Request) {
   try {
     const signature = req.headers.get('x-nextex-signature') || req.headers.get('x-signature-256') || req.headers.get('x-hub-signature-256')
-    const secret = process.env.NEXTEX_WEBHOOK_SECRET || process.env.NEXT_PUBLIC_NEXTEX_WIDGET_KEY || ''
+    // SEC-033: fail-closed. Sin NEXTEX_WEBHOOK_SECRET dedicado, el webhook
+    // no se verifica (nunca la llave pública del widget ni cadena vacía).
+    const secret = process.env.NEXTEX_WEBHOOK_SECRET
+    if (!secret) {
+      return NextResponse.json(
+        { error: 'Webhook no configurado en el servidor' },
+        { status: 500, headers: CORS_HEADERS },
+      )
+    }
 
     if (!signature) {
       return NextResponse.json(
@@ -203,7 +211,10 @@ export async function POST(req: Request) {
     const cleanSig = signature.replace(/^sha256=/i, '').trim()
     const hmac = crypto.createHmac('sha256', secret).update(rawBody).digest('hex')
 
-    if (!crypto.timingSafeEqual(Buffer.from(cleanSig, 'hex'), Buffer.from(hmac, 'hex'))) {
+    // Longitudes distintas no son comparables (timingSafeEqual lanzaría).
+    const cleanBuf = Buffer.from(cleanSig, 'hex')
+    const hmacBuf = Buffer.from(hmac, 'hex')
+    if (cleanBuf.length !== hmacBuf.length || !crypto.timingSafeEqual(cleanBuf, hmacBuf)) {
       return NextResponse.json(
         { error: 'No autorizado: firma HMAC no coincide' },
         { status: 401, headers: CORS_HEADERS }

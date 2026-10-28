@@ -1,6 +1,7 @@
 'use server'
 
 import { getAdminClient } from '@/lib/supabase/admin'
+import { verifyServerTenantAccess } from '@/lib/serverAuth'
 import { createSupabaseServer } from '@/lib/supabase/server'
 
 // Verificación segura de código de colaborador en servidor (evita exponer la tabla a lecturas públicas)
@@ -186,6 +187,14 @@ export async function registerCommission(orderIdentifier: number | string) {
       return { success: false, error: `Orden #${orderIdentifier} no encontrada` }
     }
 
+    // SEC-015: la empresa del pedido manda (antes un admin de A podía
+    // comisionar pedidos de B y reescribir sus totales).
+    const commCompanyId = (order as any).company_id as string | null
+    const commAuth = await verifyServerTenantAccess(commCompanyId)
+    if (!commAuth.authorized || (!commCompanyId && !commAuth.isSuperAdmin)) {
+      return { success: false, error: 'No autorizado' }
+    }
+
     // Prevenir comisiones duplicadas
     const { data: existing } = await admin
       .from('collaborator_sales')
@@ -229,6 +238,16 @@ export async function registerCommission(orderIdentifier: number | string) {
       return { success: false, error: `Colaborador no encontrado con código: ${code}` }
     }
 
+    // SEC-015: el colaborador debe ser de la misma empresa del pedido
+    // (los colaboradores heredados sin empresa se toleran).
+    if (
+      (collab as any).company_id &&
+      commCompanyId &&
+      (collab as any).company_id !== commCompanyId
+    ) {
+      return { success: false, error: 'El colaborador no pertenece a la empresa del pedido' }
+    }
+
     const subtotal = Number(order.subtotal || 0)
     const discountPct = Number(collab.discount_percent || 0)
     const commissionPct = Number(collab.commission_percent || 0)
@@ -258,6 +277,12 @@ export async function registerCommission(orderIdentifier: number | string) {
     })
 
     if (insertErr) {
+      // SEC-015: idempotencia ante carrera (dos llamadas simultáneas):
+      // la restricción única por pedido (migración P2) convierte el segundo
+      // insert en 23505, que significa "ya registrada", no error.
+      if ((insertErr as any).code === '23505') {
+        return { success: true, message: 'Comisión ya registrada previamente' }
+      }
       return { success: false, error: `Error registrando comisión: ${insertErr.message}` }
     }
 
