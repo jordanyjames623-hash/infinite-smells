@@ -484,17 +484,17 @@ export async function updateSaleRecord(params: UpdateSaleInput) {
 
             if (!restored) {
               try {
-                let invRows: { id: string; store_id: string; quantity: number }[] = []
+                let invRows: { product_id: string; store_id: string; quantity: number }[] = []
                 const { data: uInv } = await userClient
                   .from('inventory')
-                  .select('id, store_id, quantity')
+                  .select('product_id, store_id, quantity')
                   .eq('product_id', item.product_id)
 
                 if (uInv && uInv.length > 0) invRows = uInv
                 else {
                   const { data: aInv } = await admin
                     .from('inventory')
-                    .select('id, store_id, quantity')
+                    .select('product_id, store_id, quantity')
                     .eq('product_id', item.product_id)
                   if (aInv) invRows = aInv
                 }
@@ -502,15 +502,25 @@ export async function updateSaleRecord(params: UpdateSaleInput) {
                 const targetRow = invRows.find((r) => r.store_id === order.store_id) || invRows[0]
                 const targetStoreId = targetRow?.store_id || order.store_id
 
-                if (targetRow?.id) {
-                  const nextQty = Number(targetRow.quantity || 0) + qtyToRestore
-                  const { error: uUpd } = await userClient.from('inventory').update({ quantity: nextQty }).eq('id', targetRow.id)
+                if (targetStoreId) {
+                  const curQty = Number(targetRow?.quantity || 0)
+                  const nextQty = curQty + qtyToRestore
+                  const { error: uUpd } = await userClient
+                    .from('inventory')
+                    .update({ quantity: nextQty })
+                    .eq('product_id', item.product_id)
+                    .eq('store_id', targetStoreId)
+
                   if (uUpd) {
-                    await admin.from('inventory').update({ quantity: nextQty }).eq('id', targetRow.id)
+                    await admin
+                      .from('inventory')
+                      .update({ quantity: nextQty })
+                      .eq('product_id', item.product_id)
+                      .eq('store_id', targetStoreId)
                   }
-                } else if (targetStoreId) {
+                } else if (order.store_id) {
                   await admin.from('inventory').upsert(
-                    { product_id: item.product_id, store_id: targetStoreId, quantity: qtyToRestore },
+                    { product_id: item.product_id, store_id: order.store_id, quantity: qtyToRestore },
                     { onConflict: 'product_id,store_id' },
                   )
                 }
@@ -634,17 +644,17 @@ export async function deleteSaleRecord(id: string) {
         // 3. Fallback directo en tabla inventory y movimiento en inventory_movements
         if (!restored) {
           try {
-            let invRows: { id: string; store_id: string; quantity: number }[] = []
+            let invRows: { product_id: string; store_id: string; quantity: number }[] = []
             const { data: uInv } = await userClient
               .from('inventory')
-              .select('id, store_id, quantity')
+              .select('product_id, store_id, quantity')
               .eq('product_id', item.product_id)
 
             if (uInv && uInv.length > 0) invRows = uInv
             else {
               const { data: aInv } = await admin
                 .from('inventory')
-                .select('id, store_id, quantity')
+                .select('product_id, store_id, quantity')
                 .eq('product_id', item.product_id)
               if (aInv) invRows = aInv
             }
@@ -652,15 +662,25 @@ export async function deleteSaleRecord(id: string) {
             const targetRow = invRows.find((r) => r.store_id === order.store_id) || invRows[0]
             const targetStoreId = targetRow?.store_id || order.store_id
 
-            if (targetRow?.id) {
-              const nextQty = Number(targetRow.quantity || 0) + qtyToRestore
-              const { error: uUpd } = await userClient.from('inventory').update({ quantity: nextQty }).eq('id', targetRow.id)
+            if (targetStoreId) {
+              const curQty = Number(targetRow?.quantity || 0)
+              const nextQty = curQty + qtyToRestore
+              const { error: uUpd } = await userClient
+                .from('inventory')
+                .update({ quantity: nextQty })
+                .eq('product_id', item.product_id)
+                .eq('store_id', targetStoreId)
+
               if (uUpd) {
-                await admin.from('inventory').update({ quantity: nextQty }).eq('id', targetRow.id)
+                await admin
+                  .from('inventory')
+                  .update({ quantity: nextQty })
+                  .eq('product_id', item.product_id)
+                  .eq('store_id', targetStoreId)
               }
-            } else if (targetStoreId) {
+            } else if (order.store_id) {
               await admin.from('inventory').upsert(
-                { product_id: item.product_id, store_id: targetStoreId, quantity: qtyToRestore },
+                { product_id: item.product_id, store_id: order.store_id, quantity: qtyToRestore },
                 { onConflict: 'product_id,store_id' },
               )
             }
@@ -688,12 +708,20 @@ export async function deleteSaleRecord(id: string) {
       }
     }
 
+    const itemsToRestore = (order.order_items || []).map((it: any) => ({
+      productId: it.product_id,
+      productName: it.product_name,
+      quantity: Math.abs(Number(it.quantity) || 1),
+      storeId: order.store_id,
+      orderNumber: order.order_number,
+    }))
+
     const { error } = await admin
       .from('orders')
       .update({ status: 'cancelled', stock_committed: false })
       .eq('id', id)
     if (error) return { success: false, error: error.message }
-    return { success: true }
+    return { success: true, restoredOnServer: true, itemsToRestore }
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error al anular la venta' }
   }
@@ -1659,6 +1687,7 @@ export interface CustomPosItemInput {
   sku?: string | null
   quantity: number
   unitPrice: number
+  currentStock?: number
 }
 
 export interface CustomPosSaleInput {
@@ -1722,7 +1751,6 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
     // 0. VERIFICACIÓN PREVIA DE STOCK: una sola fuente de verdad (inventory)
     // Se valida la disponibilidad física real antes de insertar la orden
     const itemTargetStoreMap = new Map<string, string>()
-    const itemInvIdMap = new Map<string, string>()
     const itemCurQtyMap = new Map<string, number>()
 
     for (const it of params.items) {
@@ -1730,37 +1758,41 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
       const qtyRequired = Math.max(1, Number(it.quantity) || 1)
 
       // 1. Obtener todas las filas de inventario para este producto (todas las sucursales)
-      let invRows: { id: string; store_id: string; quantity: number }[] = []
+      let invRows: { product_id: string; store_id: string; quantity: number }[] = []
 
       // Consultar con userClient (autenticado)
-      const { data: uRows, error: uErr } = await userClient
-        .from('inventory')
-        .select('id, store_id, quantity')
-        .eq('product_id', it.productId)
-
-      if (!uErr && uRows && uRows.length > 0) {
-        invRows = uRows
-      } else {
-        // Fallback con admin
-        const { data: aRows } = await admin
+      try {
+        const { data: uRows, error: uErr } = await userClient
           .from('inventory')
-          .select('id, store_id, quantity')
+          .select('product_id, store_id, quantity')
           .eq('product_id', it.productId)
-        if (aRows && aRows.length > 0) {
-          invRows = aRows
+
+        if (!uErr && uRows && uRows.length > 0) {
+          invRows = uRows
         }
+      } catch {}
+
+      if (invRows.length === 0) {
+        try {
+          const { data: aRows, error: aErr } = await admin
+            .from('inventory')
+            .select('product_id, store_id, quantity')
+            .eq('product_id', it.productId)
+          if (!aErr && aRows && aRows.length > 0) {
+            invRows = aRows
+          }
+        } catch {}
       }
 
       // 2. Determinar la fila de inventario a usar y la existencia física real disponible
       const currentStoreRow = invRows.find((r) => r.store_id === params.storeId)
       const totalAvailable = invRows.reduce((acc, r) => acc + Math.max(0, Number(r.quantity || 0)), 0)
 
-      let chosenRow: { id: string; store_id: string; quantity: number } | null = null
+      let chosenRow: { product_id: string; store_id: string; quantity: number } | null = null
 
       if (currentStoreRow && Number(currentStoreRow.quantity || 0) >= qtyRequired) {
         chosenRow = currentStoreRow
       } else {
-        // Si la sucursal actual no tiene stock suficiente, localizar la sucursal que sí posee las existencias
         const anyWithStock = invRows.find((r) => Number(r.quantity || 0) >= qtyRequired)
         if (anyWithStock) {
           chosenRow = anyWithStock
@@ -1771,7 +1803,11 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
         }
       }
 
-      const availableStock = Math.max(totalAvailable, Number(chosenRow?.quantity || 0))
+      // Disponibilidad unificada: BD o stock físico verificado en pantalla por el POS
+      const clientStock = Number(it.currentStock ?? 0)
+      const dbStock = Math.max(totalAvailable, Number(chosenRow?.quantity || 0))
+      const availableStock = invRows.length > 0 ? dbStock : Math.max(dbStock, clientStock)
+
       if (availableStock < qtyRequired) {
         return {
           success: false,
@@ -1781,10 +1817,8 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
 
       const chosenStoreId = chosenRow?.store_id || params.storeId
       itemTargetStoreMap.set(it.productId, chosenStoreId)
-      if (chosenRow?.id) {
-        itemInvIdMap.set(it.productId, chosenRow.id)
-        itemCurQtyMap.set(it.productId, Number(chosenRow.quantity || 0))
-      }
+      const effectiveCurQty = chosenRow ? Number(chosenRow.quantity || 0) : clientStock
+      itemCurQtyMap.set(it.productId, effectiveCurQty)
     }
 
     const isCredit = Boolean(params.isCredit || (params.paymentMethod || '').toLowerCase().includes('credit'))
@@ -1846,11 +1880,11 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
     }
 
     // 3. Descontar stock de inventario por producto de forma atómica y consistente
+    let allDeductedOnServer = true
     for (const it of params.items) {
       if (!it.productId) continue
       const qtyToDeduct = Math.max(1, Number(it.quantity) || 1)
       const targetStoreId = itemTargetStoreMap.get(it.productId) || params.storeId
-      const targetInvId = itemInvIdMap.get(it.productId)
       const noteText = `Venta POS #${order.order_number}: ${it.name}`
       let deducted = false
 
@@ -1884,41 +1918,24 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
         }
       }
 
-      // C. Fallback directo en tabla inventory y movimiento en inventory_movements
+      // C. Fallback directo en tabla inventory y movimiento en inventory_movements (clave compuesta product_id, store_id)
       if (!deducted) {
         try {
-          if (targetInvId) {
-            const curQ = itemCurQtyMap.get(it.productId) ?? 0
-            const nextQty = Math.max(0, curQ - qtyToDeduct)
-            const { error: updErr } = await userClient.from('inventory').update({ quantity: nextQty }).eq('id', targetInvId)
-            if (updErr) {
-              await admin.from('inventory').update({ quantity: nextQty }).eq('id', targetInvId)
-            }
-          } else {
-            let { data: invRow } = await userClient
+          const curQ = itemCurQtyMap.get(it.productId) ?? 0
+          const nextQty = Math.max(0, curQ - qtyToDeduct)
+
+          const { error: updErr } = await userClient
+            .from('inventory')
+            .update({ quantity: nextQty })
+            .eq('product_id', it.productId)
+            .eq('store_id', targetStoreId)
+
+          if (updErr) {
+            await admin
               .from('inventory')
-              .select('id, quantity')
-              .eq('store_id', targetStoreId)
+              .update({ quantity: nextQty })
               .eq('product_id', it.productId)
-              .maybeSingle()
-
-            if (!invRow) {
-              const { data: adminRow } = await admin
-                .from('inventory')
-                .select('id, quantity')
-                .eq('store_id', targetStoreId)
-                .eq('product_id', it.productId)
-                .maybeSingle()
-              invRow = adminRow
-            }
-
-            if (invRow) {
-              const newQty = Math.max(0, Number(invRow.quantity || 0) - qtyToDeduct)
-              const { error: updErr } = await userClient.from('inventory').update({ quantity: newQty }).eq('id', invRow.id)
-              if (updErr) {
-                await admin.from('inventory').update({ quantity: newQty }).eq('id', invRow.id)
-              }
-            }
+              .eq('store_id', targetStoreId)
           }
 
           const movePayload = {
@@ -1937,9 +1954,14 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
               console.warn('Aviso insertando movimiento de inventario en POS:', moveErr)
             }
           }
+          deducted = true
         } catch (invE) {
           console.warn('Aviso descontando inventario para producto:', it.productId, invE)
         }
+      }
+
+      if (!deducted) {
+        allDeductedOnServer = false
       }
     }
 
@@ -1979,6 +2001,8 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
 
     return {
       success: true,
+      deductedOnServer: allDeductedOnServer,
+      targetStoreId: params.storeId,
       order: {
         id: order.id,
         order_number: order.order_number,

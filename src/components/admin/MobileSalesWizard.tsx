@@ -27,6 +27,7 @@ import {
 } from 'lucide-react'
 import { money } from '@/lib/format'
 import { createCustomPosOrder } from '@/actions/sales'
+import { getSupabase } from '@/lib/supabase/client'
 
 export interface WizardProduct {
   id: string
@@ -326,6 +327,7 @@ export function MobileSalesWizard({
           sku: it.product.sku,
           quantity: it.qty,
           unitPrice: it.unitPrice,
+          currentStock: it.product.stock,
         })),
         customerId: customer?.id || null,
         customerName: customer?.name || (isCredit ? 'Cliente a Crédito' : 'Cliente Mostrador'),
@@ -342,6 +344,24 @@ export function MobileSalesWizard({
       if (!res.success || !res.order) {
         setBusy(false)
         return toast(res.error || 'Error al procesar la venta', 'err')
+      }
+
+      // Refuerzo en cliente móvil si el servidor no pudo aplicar el RPC de inventario
+      if (!res.deductedOnServer) {
+        const supabase = getSupabase()
+        for (const it of selectedItems) {
+          try {
+            await supabase.rpc('adjust_inventory', {
+              p_product: it.product.id,
+              p_store: (res as any).targetStoreId || storeId,
+              p_delta: -it.qty,
+              p_reason: 'sale',
+              p_note: `Venta POS #${res.order.order_number}: ${it.product.name}`,
+            })
+          } catch (e) {
+            console.warn('Aviso deducción móvil en cliente:', e)
+          }
+        }
       }
 
       toast(

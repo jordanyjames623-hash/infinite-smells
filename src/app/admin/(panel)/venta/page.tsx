@@ -510,6 +510,7 @@ export default function VentaPage() {
         sku: it.sku || null,
         quantity: n,
         unitPrice: getItemPrice(it),
+        currentStock: it.stock,
       }
     })
 
@@ -543,6 +544,24 @@ export default function VentaPage() {
     setBusy(false)
     if (!res.success || !res.order) return toast(res.error || 'Error al procesar la venta', 'err')
     toast(`Venta #${res.order.order_number} registrada · ${money(res.order.total)}`)
+
+    // Refuerzo en cliente: si el servidor no pudo aplicar el RPC de inventario (ej. falta de service role en Server Actions),
+    // el cliente autenticado aplica el descuento directamente con el mismo RPC oficial
+    if (!res.deductedOnServer) {
+      for (const it of finalItems) {
+        try {
+          await supabase.rpc('adjust_inventory', {
+            p_product: it.productId,
+            p_store: (res as any).targetStoreId || storeId,
+            p_delta: -it.quantity,
+            p_reason: 'sale',
+            p_note: `Venta POS #${res.order.order_number}: ${it.name}`,
+          })
+        } catch (clientAdjErr) {
+          console.warn('Aviso deducción inventario cliente:', clientAdjErr)
+        }
+      }
+    }
 
     const instantInvoice = buildInstantInvoice({
       movementId: res.order.id,
@@ -961,8 +980,27 @@ export default function VentaPage() {
     try {
       const res = await deleteSaleRecord(id)
       if (!res.success) return toast(res.error || 'Error al anular venta', 'err')
+
+      // Refuerzo en cliente para restaurar stock si el servidor no pudo aplicar el RPC
+      if ((res as any).itemsToRestore && (res as any).itemsToRestore.length > 0) {
+        for (const item of (res as any).itemsToRestore) {
+          try {
+            await supabase.rpc('adjust_inventory', {
+              p_product: item.productId,
+              p_store: item.storeId || storeId,
+              p_delta: item.quantity,
+              p_reason: 'order_cancel',
+              p_note: `Cancelación Venta POS #${item.orderNumber}: ${item.productName || ''}`.trim(),
+            })
+          } catch (restErr) {
+            console.warn('Aviso restaurando inventario en cliente:', restErr)
+          }
+        }
+      }
+
       toast('Venta anulada')
       setEditingSale(null)
+      items.reload()
       loadHistory()
     } catch (e: any) {
       toast(errMsg(e), 'err')
