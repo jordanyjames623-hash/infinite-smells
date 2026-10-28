@@ -30,13 +30,17 @@ const THIRTY_DAYS_SECONDS = 60 * 60 * 24 * 30
 // Caché de sesión + perfil en middleware (90 segundos) para evitar tocar BD en cada request/Server Action
 const MW_AUTH_TTL_MS = 90 * 1000
 const MW_AUTH_COOKIE = 'is_mw_auth_v1'
+// SEC-028: inactividad máxima en el panel (8 h). Pasado ese tiempo sin
+// actividad, la sesión se cierra y hay que volver a entrar con credenciales.
+const LAST_ACTIVE_COOKIE = 'is_last_active_v1'
+const INACTIVITY_TIMEOUT_MS = 8 * 60 * 60 * 1000
 const mwAuthCache = new Map<string, CachedMiddlewareAuth>()
 
 // SEC-017: sin `https:` genérico en script/style/font (antes cualquier origen
 // https podía inyectar scripts/estilos). `unsafe-inline` se mantiene porque
 // Next.js 14 lo exige para sus propios scripts en línea; la migración a
 // nonces requiere validación en staging y queda como pendiente documentado.
-const CSP_POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline' https://nextex-seven.vercel.app https://telegram.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https: blob:; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://fmfcepxbpkrbpyivguni.supabase.co wss://fmfcepxbpkrbpyivguni.supabase.co wss: ws: https://api.telegram.org https://nextex-seven.vercel.app wss://nextex-seven.vercel.app; frame-src 'self' https://nextex-seven.vercel.app; frame-ancestors 'none';"
+const CSP_POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline' https://nextex-seven.vercel.app https://telegram.org https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https: blob:; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://fmfcepxbpkrbpyivguni.supabase.co wss://fmfcepxbpkrbpyivguni.supabase.co wss: ws: https://api.telegram.org https://nextex-seven.vercel.app wss://nextex-seven.vercel.app; frame-src 'self' https://nextex-seven.vercel.app https://challenges.cloudflare.com; frame-ancestors 'none';"
 
 function getTokenFingerprint(cookies: { name: string; value: string }[]): string {
   const authCookies = cookies
@@ -523,9 +527,12 @@ export async function middleware(request: NextRequest) {
     }
 
     if (authEntry) {
-      const isOwnerUser =
-        authEntry.email === 'jordanyjames623@gmail.com' ||
-        authEntry.email === 'admin@infinitesmells.com'
+      // SEC-007: super-admin por lista de entorno (mismo respaldo que serverAuth).
+      const superAdminEmails = (process.env.SUPER_ADMIN_EMAILS || 'admin@infinitesmells.com,jordanyjames623@gmail.com')
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean)
+      const isOwnerUser = superAdminEmails.includes((authEntry.email || '').trim().toLowerCase())
 
       // Validación super-admin
       if (isProtectedSuperAdmin) {
@@ -557,6 +564,34 @@ export async function middleware(request: NextRequest) {
           return applySecurityHeaders(redirectRes, true)
         }
       }
+
+      // SEC-028: timeout por inactividad. Si la última actividad supera
+      // 8 h, se cierra la sesión de verdad: se borran la cookie MW, la de
+      // actividad y las cookies de sesión de Supabase (si no, el login
+      // reautenticaría solo con la sesión persistente de 30 días).
+      const lastActiveRaw = request.cookies.get(LAST_ACTIVE_COOKIE)?.value
+      const lastActiveMs = lastActiveRaw ? Number(lastActiveRaw) : NaN
+      if (lastActiveMs && Date.now() - lastActiveMs > INACTIVITY_TIMEOUT_MS) {
+        const loginUrl = request.nextUrl.clone()
+        loginUrl.pathname = '/admin/login'
+        loginUrl.search = '?error=sesion_inactiva'
+        const redirectRes = NextResponse.redirect(loginUrl)
+        response.cookies.getAll().forEach((c) => redirectRes.cookies.set(c))
+        redirectRes.cookies.delete(MW_AUTH_COOKIE)
+        redirectRes.cookies.delete(LAST_ACTIVE_COOKIE)
+        request.cookies.getAll()
+          .filter((c) => c.name.startsWith('sb-') && c.name.includes('auth-token'))
+          .forEach((c) => redirectRes.cookies.delete(c.name))
+        return applySecurityHeaders(redirectRes, true)
+      }
+      // Actividad: sellar el momento actual en la respuesta.
+      response.cookies.set(LAST_ACTIVE_COOKIE, String(Date.now()), {
+        httpOnly: true,
+        secure: isProd,
+        sameSite: 'lax',
+        path: '/',
+        maxAge: THIRTY_DAYS_SECONDS,
+      })
 
       // Adjuntar cookie firmada de corta duración (90s) si se acaba de resolver
       if (freshlyResolved) {

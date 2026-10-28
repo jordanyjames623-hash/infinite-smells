@@ -3,6 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { verifyServerTenantAccess } from '@/lib/serverAuth'
 import { createSupabaseServer } from '@/lib/supabase/server'
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit'
 
 // Verificación segura de código de colaborador en servidor (evita exponer la tabla a lecturas públicas)
 export async function verifyCollaboratorCode(code: string) {
@@ -10,6 +11,14 @@ export async function verifyCollaboratorCode(code: string) {
     const cleanCode = (code || '').trim().toUpperCase().slice(0, 30)
     if (!cleanCode) {
       return { success: false, error: 'Código de colaboración vacío' }
+    }
+
+    // SEC-021: mismo rate limit DB de los códigos mayoristas (6/min por IP
+    // real). Sin él, los códigos (MARIA-1J y patrones adivinables) se podían
+    // enumerar sin freno.
+    const codeLimit = await checkRateLimit('collab-code', getClientIp(), 6, 60_000)
+    if (!codeLimit.allowed) {
+      return { success: false, error: 'Demasiados intentos, espera un minuto.' }
     }
 
     const admin = getAdminClient()

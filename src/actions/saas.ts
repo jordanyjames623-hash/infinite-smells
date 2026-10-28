@@ -3,13 +3,16 @@
 import { createClient } from '@supabase/supabase-js'
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
+import { isPlatformSuperAdmin } from '@/lib/serverAuth'
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit'
 import type { Company, SaaSPlan, Store, Profile } from '@/lib/types'
 import { DEFAULT_PLANS } from '@/lib/saas-plans'
 
 // Candado de super-admin del SaaS (SEC-008): fail-closed. Solo la cuenta
-// super-admin de la plataforma (perfil activo + is_super_admin, o el email
-// del dueño) puede ejecutar las acciones SaaS sensibles. Sin sesión o sin
-// ese rol, devuelve false y la acción debe rechazar sin escribir nada.
+// super-admin de la plataforma (perfil activo + is_super_admin, o un email
+// de la lista SUPER_ADMIN_EMAILS) puede ejecutar las acciones SaaS sensibles.
+// Sin sesión o sin ese rol, devuelve false y la acción debe rechazar sin
+// escribir nada. SEC-007: un solo helper (serverAuth), sin emails sueltos.
 async function requireSuperAdmin(): Promise<boolean> {
   try {
     const userClient = createSupabaseServer()
@@ -23,9 +26,7 @@ async function requireSuperAdmin(): Promise<boolean> {
       .select('role, active, is_super_admin')
       .eq('id', user.id)
       .maybeSingle()
-    return Boolean(
-      profile && profile.active && (profile.is_super_admin || user.email === 'admin@infinitesmells.com'),
-    )
+    return Boolean(profile && profile.active && isPlatformSuperAdmin(user.email, profile))
   } catch {
     return false
   }
@@ -42,6 +43,26 @@ export interface CreateCompanyInput {
 }
 
 // 1. Crear empresa desde Super Admin
+
+// SEC-028: reautenticación para operaciones sensibles de plataforma (cambio
+// de plan, suspensión, edición de empresa, borrado de tenant). Exige que el
+// último inicio de sesión tenga menos de 30 minutos; si no, el super-admin
+// debe volver a entrar y reintentar. Sin UI de reauth todavía, el re-login
+// completo es la barrera (las operaciones son raras y el costo es bajo).
+async function requireFreshLogin(): Promise<boolean> {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+    if (!user?.last_sign_in_at) return false
+    const ageMs = Date.now() - new Date(user.last_sign_in_at).getTime()
+    return ageMs >= 0 && ageMs <= 30 * 60 * 1000
+  } catch {
+    return false
+  }
+}
+
 export async function createCompanyServerAction(input: CreateCompanyInput) {
   try {
     if (!(await requireSuperAdmin())) {
@@ -133,8 +154,8 @@ export async function createCompanyWithAdminAction(input: CreateCompanyWithAdmin
       return { success: false, error: 'Nombre de empresa, correo y contraseña son obligatorios' }
     }
 
-    if (password.length < 6) {
-      return { success: false, error: 'La contraseña debe tener al menos 6 caracteres' }
+    if (password.length < 8) {
+      return { success: false, error: 'La contraseña debe tener al menos 8 caracteres' }
     }
 
     const baseSlug = (input.slug || companyName)
@@ -250,6 +271,33 @@ export interface RegisterTenantInput {
   email: string
   phone: string
   password?: string
+  // SEC-039: token de Turnstile (Cloudflare). Sin claves configuradas en
+  // Vercel, la verificación se omite con aviso (ver verifyTurnstileToken).
+  turnstileToken?: string | null
+}
+
+// SEC-039: verificación de Turnstile. Si TURNSTILE_SECRET_KEY no está
+// configurado, NO bloquea el registro (JC debe crear las claves en
+// Cloudflare y ponerlas en Vercel para activar el CAPTCHA de verdad);
+// si está configurado, un token ausente o inválido rechaza el registro.
+async function verifyTurnstileToken(token: string | null | undefined): Promise<boolean> {
+  const secret = (process.env.TURNSTILE_SECRET_KEY || '').trim()
+  if (!secret) {
+    console.warn('[SEGURIDAD] TURNSTILE_SECRET_KEY ausente: registro sin CAPTCHA (configurar en Vercel).')
+    return true
+  }
+  if (!token) return false
+  try {
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `secret=${encodeURIComponent(secret)}&response=${encodeURIComponent(token)}`,
+    })
+    const data = await res.json().catch(() => ({}))
+    return Boolean((data as any).success)
+  } catch {
+    return false
+  }
 }
 
 export async function registerNewTenantAction(input: RegisterTenantInput) {
@@ -262,6 +310,18 @@ export async function registerNewTenantAction(input: RegisterTenantInput) {
 
     if (!email || !businessName || (!input.password && !input.userId)) {
       return { success: false, error: 'Todos los campos obligatorios deben completarse' }
+    }
+
+    // SEC-039: rate limit de registro (10/min por IP real): sin él,
+    // cualquiera podía crear empresas en masa y llenar la BD.
+    const regLimit = await checkRateLimit('register', getClientIp(), 10, 60_000)
+    if (!regLimit.allowed) {
+      return { success: false, error: 'Demasiados intentos de registro. Espera un minuto.' }
+    }
+
+    // SEC-039: CAPTCHA Turnstile (si está configurado).
+    if (!(await verifyTurnstileToken(input.turnstileToken))) {
+      return { success: false, error: 'Verificación de seguridad fallida. Recarga la página e intenta de nuevo.' }
     }
 
     const baseSlug =
@@ -285,8 +345,11 @@ export async function registerNewTenantAction(input: RegisterTenantInput) {
       if (authErr) {
         return {
           success: false,
+          // SEC-039: mensaje genérico ante email ya registrado (sin
+          // enumeración de cuentas). Otros errores de Auth se conservan
+          // porque son mensajes propios de Supabase para el usuario.
           error: authErr.message.includes('already')
-            ? 'Este correo ya tiene una cuenta registrada. Inicia sesión.'
+            ? 'No pudimos completar el registro. Si ya tienes una cuenta, inicia sesión con tus credenciales.'
             : authErr.message,
         }
       }
@@ -426,6 +489,9 @@ export async function updateCompanyPlanServerAction(companyId: string, planId: s
     if (!(await requireSuperAdmin())) {
       return { success: false, error: 'No autorizado' }
     }
+    if (!(await requireFreshLogin())) {
+      return { success: false, error: 'Esta operación sensible requiere que vuelvas a iniciar sesión.' }
+    }
     const admin = getAdminClient()
     const { error } = await admin.from('companies').update({ plan_id: planId }).eq('id', companyId)
     if (error) return { success: false, error: error.message }
@@ -441,6 +507,9 @@ export async function toggleCompanyStatusServerAction(companyId: string, nextSta
   try {
     if (!(await requireSuperAdmin())) {
       return { success: false, error: 'No autorizado' }
+    }
+    if (!(await requireFreshLogin())) {
+      return { success: false, error: 'Esta operación sensible requiere que vuelvas a iniciar sesión.' }
     }
     const admin = getAdminClient()
     const { error } = await admin.from('companies').update({ status: nextStatus }).eq('id', companyId)
@@ -518,6 +587,9 @@ export async function updateCompanyDetailsAction(input: UpdateCompanyDetailsInpu
     if (!(await requireSuperAdmin())) {
       return { success: false, error: 'No autorizado' }
     }
+    if (!(await requireFreshLogin())) {
+      return { success: false, error: 'Esta operación sensible requiere que vuelvas a iniciar sesión.' }
+    }
     const admin = getAdminClient()
 
     const updatePayload: any = {
@@ -569,7 +641,12 @@ export async function updateCompanyDetailsAction(input: UpdateCompanyDetailsInpu
       }
 
       // Si el super admin asignó una nueva contraseña directamente
-      if (input.adminNewPassword && input.adminNewPassword.trim().length >= 6) {
+      // SEC-026: mínimo 8; una contraseña corta se rechaza con error claro
+      // (antes se ignoraba en silencio).
+      if (input.adminNewPassword && input.adminNewPassword.trim()) {
+        if (input.adminNewPassword.trim().length < 8) {
+          return { success: false, error: 'La contraseña nueva debe tener al menos 8 caracteres' }
+        }
         try {
           await admin.auth.admin.updateUserById(input.adminUserId, {
             password: input.adminNewPassword.trim(),
@@ -610,9 +687,7 @@ export async function loadSuperAdminDataAction() {
       .eq('id', user.id)
       .maybeSingle()
 
-    const isPlatformAdmin = Boolean(
-      profile && profile.active && (profile.is_super_admin || user.email === 'admin@infinitesmells.com'),
-    )
+    const isPlatformAdmin = Boolean(profile && profile.active && isPlatformSuperAdmin(user.email, profile))
 
     if (!isPlatformAdmin) {
       return { success: false, error: 'Permisos insuficientes para acceder al Centro de Control SaaS' }
@@ -689,12 +764,13 @@ export async function deleteCompanyTenantAction(input: DeleteCompanyTenantInput)
       .eq('id', user.id)
       .maybeSingle()
 
-    const isPlatformAdmin = Boolean(
-      profile && profile.active && (profile.is_super_admin || user.email === 'admin@infinitesmells.com'),
-    )
+    const isPlatformAdmin = Boolean(profile && profile.active && isPlatformSuperAdmin(user.email, profile))
 
     if (!isPlatformAdmin) {
       return { success: false, error: 'Permisos insuficientes. Solo el Administrador de la plataforma puede borrar cuentas.' }
+    }
+    if (!(await requireFreshLogin())) {
+      return { success: false, error: 'Esta operación sensible requiere que vuelvas a iniciar sesión.' }
     }
 
     // 2. Proteger la empresa principal / tenant maestro
@@ -859,11 +935,7 @@ export async function loadAdminShellDataAction(preferredCompanyId?: string) {
     const allRoles = sysRolesRes.data ?? []
     const allPlans = plansRes.data ?? []
 
-    const isSuperAdmin = Boolean(
-      profile.is_super_admin ||
-      user.email === 'admin@infinitesmells.com' ||
-      user.email === 'jordanyjames623@gmail.com'
-    )
+    const isSuperAdmin = Boolean(profile.active && isPlatformSuperAdmin(user.email, profile))
 
     // Determinar IDs de empresas accesibles para lanzar OLA 2 en paralelo
     const accessibleCompanyIds = new Set<string>()

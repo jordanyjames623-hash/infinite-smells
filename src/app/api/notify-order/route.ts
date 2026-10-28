@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getAdminClient } from '@/lib/supabase/admin'
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit'
 
 function escapeHtml(str: any): string {
   if (str === null || str === undefined) return ''
@@ -22,30 +23,40 @@ export async function POST(req: Request) {
     const token = rawToken.replace(/['"\s]/g, '').trim()
     const chatId = rawChatId.replace(/['"\s]/g, '').trim()
 
+    // SEC-020: rate limit por IP real (10/min): sin él, cualquiera podía
+    // disparar un mensaje de Telegram por cada número de pedido secuencial.
+    const notifyLimit = await checkRateLimit('notify-order', getClientIp(), 10, 60_000)
+    if (!notifyLimit.allowed) {
+      return NextResponse.json({ ok: false }, { status: 429 })
+    }
+
     const body = await req.json().catch(() => ({}))
     const parsedOrderNum = Number(body.orderNumber)
     const checkoutToken = typeof body.checkoutToken === 'string' ? body.checkoutToken.trim() : null
 
     if (isNaN(parsedOrderNum) || parsedOrderNum <= 0) {
-      return NextResponse.json({ ok: false, error: 'Número de pedido inválido' }, { status: 400 })
+      return NextResponse.json({ ok: false }, { status: 400 })
+    }
+
+    // SEC-020: el token de checkout es OBLIGATORIO (antes era opcional, el
+    // mismo patrón de SEC-011). Sin token válido no se envía nada, y la
+    // respuesta es idéntica exista o no el pedido (sin oráculo 404/200).
+    if (!checkoutToken) {
+      return NextResponse.json({ ok: false }, { status: 401 })
     }
 
     // BLINDAJE DE SEGURIDAD: Verificar el pedido REAL en la base de datos
     // Ningún atacante puede enviar datos falsos o inflados; todo se lee del servidor.
     const admin = getAdminClient()
-    let query = admin
+    const { data: order, error: orderErr } = await admin
       .from('orders')
       .select('*, order_items(*)')
       .eq('order_number', parsedOrderNum)
-
-    if (checkoutToken) {
-      query = query.eq('checkout_token', checkoutToken)
-    }
-
-    const { data: order, error: orderErr } = await query.maybeSingle()
+      .eq('checkout_token', checkoutToken)
+      .maybeSingle()
 
     if (orderErr || !order) {
-      return NextResponse.json({ ok: false, error: 'Pedido inexistente o no verificado' }, { status: 404 })
+      return NextResponse.json({ ok: false }, { status: 401 })
     }
 
     // Prevenir ataques de repetición / spam masivo a Telegram
@@ -118,7 +129,8 @@ export async function POST(req: Request) {
       }),
     })
 
-    const data = await res.json().catch(() => ({}))
+    // SEC-020: nunca devolver el JSON de Telegram (exponía chat/mensaje).
+    await res.json().catch(() => ({}))
 
     // Marcar orden como notificada para evitar repetición
     const updatedNotes = [order.notes?.trim(), '[TG_NOTIFIED]'].filter(Boolean).join(' ')
@@ -131,9 +143,9 @@ export async function POST(req: Request) {
       // Ignorar fallo de actualización secundaria
     }
 
-    return NextResponse.json(data)
+    return NextResponse.json({ ok: true })
   } catch (error: any) {
     console.error('Error al enviar a Telegram:', error)
-    return NextResponse.json({ ok: false, error: 'Error procesando notificación' }, { status: 500 })
+    return NextResponse.json({ ok: false }, { status: 500 })
   }
 }

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { getAdminClient } from '@/lib/supabase/admin'
 import { verifyServerTenantAccess } from '@/lib/serverAuth'
+import { apiServerError } from '@/lib/apiError'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,12 +31,15 @@ export async function POST(req: NextRequest) {
 async function handleHealthCheck(req: NextRequest) {
   try {
     // 1. Verificación de autorización (Vercel Cron o Administrador autenticado)
+    // SEC-029: SOLO Bearer. El parámetro ?secret= se eliminó: las URLs con
+    // secreto quedan en logs de Vercel/proxies. El cron de Vercel ya envía
+    // `Authorization: Bearer $CRON_SECRET` automáticamente (vercel.json no
+    // pasa secreto en la URL, así que el cron sigue funcionando).
     const authHeader = req.headers.get('authorization')
     const cronSecret = process.env.CRON_SECRET
-    const urlSecret = req.nextUrl.searchParams.get('secret')
 
     let isAuthorized = false
-    if (cronSecret && (authHeader === `Bearer ${cronSecret}` || urlSecret === cronSecret)) {
+    if (cronSecret && authHeader === `Bearer ${cronSecret}`) {
       isAuthorized = true
     } else {
       const serverAuth = await verifyServerTenantAccess()
@@ -289,7 +293,7 @@ async function handleHealthCheck(req: NextRequest) {
       alerts_created: newAlerts.length,
     })
   } catch (err: any) {
-    console.error('[HEALTH-CHECK EXCEPTION]', err)
-    return NextResponse.json({ error: err.message || 'Error interno en health-check' }, { status: 500 })
+    // SEC-022: genérico al cliente; el detalle queda en el log.
+    return apiServerError('[HEALTH-CHECK EXCEPTION]', err)
   }
 }

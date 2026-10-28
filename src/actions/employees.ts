@@ -3,7 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { checkCompanyPlanLimit } from './saas'
-import { verifyServerTenantAccess } from '@/lib/serverAuth'
+import { verifyServerTenantAccess, isPlatformSuperAdmin } from '@/lib/serverAuth'
 import { registrarAuditoria } from '@/actions/audit'
 
 export interface CreateEmployeeInput {
@@ -719,7 +719,26 @@ export async function resolveLoginIdentifierAction(identifier: string) {
  */
 export async function initializeAllCompanyCodesAction() {
   try {
+    // SEC-038: operación de plataforma, solo super-admin. Antes cualquiera
+    // (sin sesión) listaba todas las empresas con sus códigos internos y
+    // disparaba asignaciones masivas como efecto secundario.
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+    if (!user) {
+      return { success: false, error: 'No autorizado' }
+    }
     const admin = getAdminClient()
+    const { data: profile } = await admin
+      .from('profiles')
+      .select('active, is_super_admin')
+      .eq('id', user.id)
+      .maybeSingle()
+    if (!isPlatformSuperAdmin(user.email, profile) || !profile?.active) {
+      return { success: false, error: 'No autorizado' }
+    }
+
     const { data: companies } = await admin.from('companies').select('id, name, slug, code')
 
     const assignedCodes: Record<string, string> = {}
@@ -730,7 +749,7 @@ export async function initializeAllCompanyCodesAction() {
 
     return { success: true, assignedCodes }
   } catch (err: any) {
-    return { success: false, error: err.message }
+    return { success: false, error: 'Error inesperado' }
   }
 }
 

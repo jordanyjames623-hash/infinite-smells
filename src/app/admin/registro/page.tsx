@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import Script from 'next/script'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -74,8 +75,9 @@ export default function RegistroPage() {
       return
     }
 
-    if (password.length < 6) {
-      setErrorMsg('La contraseña debe tener al menos 6 caracteres')
+    // SEC-026: mínimo 8 (igual que en servidor).
+    if (password.length < 8) {
+      setErrorMsg('La contraseña debe tener al menos 8 caracteres')
       return
     }
 
@@ -99,7 +101,8 @@ export default function RegistroPage() {
           signUpErr.message.includes('already') ||
           signUpErr.message.toLowerCase().includes('already registered')
         ) {
-          setErrorMsg('Este correo ya tiene una cuenta registrada. Inicia sesión con tus credenciales.')
+          // SEC-039: genérico, sin confirmar que el correo existe.
+          setErrorMsg('No pudimos completar el registro. Si ya tienes una cuenta, inicia sesión con tus credenciales.')
         } else {
           setErrorMsg(signUpErr.message)
         }
@@ -110,6 +113,8 @@ export default function RegistroPage() {
       const userId = signUpData.user?.id
 
       // Dar de alta la empresa en la base de datos (inactiva hasta confirmar el código)
+      // SEC-039: token de Turnstile si el widget está activo.
+      const turnEl = document.querySelector('input[name="cf-turnstile-response"]') as HTMLInputElement | null
       const res = await registerNewTenantAction({
         userId,
         fullName: cleanName,
@@ -117,6 +122,7 @@ export default function RegistroPage() {
         email: cleanEmail,
         phone: cleanPhone,
         password,
+        turnstileToken: turnEl?.value || null,
       })
 
       if (!res.success) {
@@ -452,13 +458,27 @@ export default function RegistroPage() {
                   <input
                     type="password"
                     required
-                    placeholder="Mínimo 6 caracteres"
+                    placeholder="Mínimo 8 caracteres"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="w-full rounded-2xl border border-white/10 bg-black/40 pl-10 pr-4 py-2.5 text-xs text-sand-50 outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
+
+              {/* SEC-039: Turnstile solo si hay site key pública configurada. */}
+              {process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ? (
+                <>
+                  <Script
+                    src="https://challenges.cloudflare.com/turnstile/v0/api.js"
+                    strategy="afterInteractive"
+                  />
+                  <div
+                    className="cf-turnstile flex justify-center"
+                    data-sitekey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY}
+                  />
+                </>
+              ) : null}
 
               <button
                 type="submit"

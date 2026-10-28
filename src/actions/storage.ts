@@ -2,7 +2,7 @@
 
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
-import { verifyServerTenantAccess } from '@/lib/serverAuth'
+import { verifyServerTenantAccess, isPlatformSuperAdmin } from '@/lib/serverAuth'
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit'
 
 const ALLOWED_IMAGE_TYPES = [
@@ -53,13 +53,7 @@ function sniffImage(buffer: Buffer, mimeType: string): boolean {
 }
 
 // Super-admin de plataforma con el mismo idiom que serverAuth.ts.
-function isPlatformSuperAdmin(userEmail: string | undefined, profile: any): boolean {
-  return Boolean(
-    profile?.is_super_admin ||
-      userEmail === 'admin@infinitesmells.com' ||
-      userEmail === 'jordanyjames623@gmail.com',
-  )
-}
+
 
 /**
  * Sube una imagen de producto a Supabase Storage (bucket product-images)
