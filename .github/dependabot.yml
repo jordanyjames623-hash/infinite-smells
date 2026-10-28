@@ -1,0 +1,10 @@
+# Dependabot: actualizaciones semanales de dependencias npm (auditoría P3).
+# Los PR de seguridad se revisan antes de mergear; nunca auto-mergear un
+# major de Next.js sin prueba funcional.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

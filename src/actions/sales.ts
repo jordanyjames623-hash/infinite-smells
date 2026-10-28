@@ -5,6 +5,136 @@ import { createSupabaseServer } from '@/lib/supabase/server'
 import { verifyServerTenantAccess } from '@/lib/serverAuth'
 import { registrarAuditoria } from '@/actions/audit'
 
+// ============================================================================
+// SEC-024: precios validados en servidor (POS y cotizaciones).
+// Antes subtotal/descuento/total se calculaban con los precios que mandaba
+// el cliente: un empleado podía vender a RD$1 un producto de RD$3,900.
+// Ahora el servidor recalcula cada precio desde `products` (PVP o mayorista
+// según el cliente) y solo acepta el precio del cliente en dos casos:
+//  - coincide con el de servidor, o
+//  - el llamador es admin Y da un motivo (precio manual auditado).
+// Techos de descuento por rol (% del subtotal recalculado). Ajustables por
+// JC en un solo lugar; superar el techo rechaza la venta.
+// ============================================================================
+const DISCOUNT_CEILINGS_BY_ROLE: Record<string, number> = {
+  employee: 10,
+  manager: 25,
+  admin: 50,
+}
+
+interface ServerPricedItem {
+  productId: string | null
+  name: string
+  sku: string | null
+  quantity: number
+  unitPrice: number
+  manualOverride: boolean
+}
+
+function serverPriceForProduct(
+  prod: { price: any; wholesale_price: any; wholesale_price_2: any },
+  tier: 1 | 2 | null,
+): number {
+  const pvp = Number(prod.price || 0)
+  const n1 = Number(prod.wholesale_price || 0)
+  const n2 = Number(prod.wholesale_price_2 || 0)
+  if (tier === 2) return n2 > 0 ? n2 : n1 > 0 ? n1 : pvp
+  if (tier === 1) return n1 > 0 ? n1 : pvp
+  return pvp
+}
+
+async function priceItemsFromServer(
+  admin: any,
+  companyId: string,
+  customerId: string | null,
+  items: { productId?: string | null; name: string; sku?: string | null; quantity: number; unitPrice?: number; price?: number }[],
+  callerRole: string,
+  manualPriceReason: string | null,
+): Promise<{ items: ServerPricedItem[]; subtotal: number; manualOverrides: ServerPricedItem[]; error?: string }> {
+  // Nivel mayorista del cliente (si lo hay). La columna wholesale_tier vive
+  // en customers; si la consulta falla, se vende a PVP (fail-closed).
+  let tier: 1 | 2 | null = null
+  if (customerId) {
+    const { data: cust } = await admin
+      .from('customers')
+      .select('id, wholesale_tier')
+      .eq('id', customerId)
+      .eq('company_id', companyId)
+      .maybeSingle()
+    const rawTier = String((cust as any)?.wholesale_tier ?? '').toLowerCase()
+    if (rawTier.includes('2')) tier = 2
+    else if (rawTier.includes('1') || rawTier.includes('mayor')) tier = 1
+  }
+
+  const ids = items.map((it) => it.productId).filter(Boolean) as string[]
+  const { data: prods } = await admin
+    .from('products')
+    .select('id, price, wholesale_price, wholesale_price_2, active')
+    .eq('company_id', companyId)
+    .in('id', ids.length > 0 ? ids : ['00000000-0000-0000-0000-000000000000'])
+  const prodMap = new Map<string, any>((prods || []).map((p: any) => [p.id, p]))
+
+  const priced: ServerPricedItem[] = []
+  const manualOverrides: ServerPricedItem[] = []
+  let subtotal = 0
+
+  for (const it of items) {
+    const qty = Math.max(1, Number(it.quantity) || 1)
+    const requested = Number(it.unitPrice ?? it.price) || 0
+
+    if (!it.productId) {
+      // Línea sin producto (servicio, cargo manual): solo admin con motivo.
+      if (callerRole === 'admin' && manualPriceReason?.trim()) {
+        const line: ServerPricedItem = { productId: null, name: it.name, sku: it.sku || null, quantity: qty, unitPrice: requested, manualOverride: true }
+        priced.push(line)
+        manualOverrides.push(line)
+        subtotal += requested * qty
+        continue
+      }
+      return { items: [], subtotal: 0, manualOverrides: [], error: `La línea "${it.name}" no tiene producto: solo un admin puede venderla indicando el motivo.` }
+    }
+
+    const prod = prodMap.get(it.productId)
+    if (!prod) {
+      return { items: [], subtotal: 0, manualOverrides: [], error: `Producto "${it.name}" no encontrado en esta empresa.` }
+    }
+    if (prod.active === false) {
+      return { items: [], subtotal: 0, manualOverrides: [], error: `Producto "${it.name}" no está activo para la venta.` }
+    }
+
+    // Precio válido: el de su nivel si el cliente tiene nivel mayorista;
+    // si no se conoce el nivel, cualquiera de los precios del producto
+    // (PVP/N1/N2). Un precio fuera de esa lista es fraude o error y se
+    // rechaza (salvo precio manual de admin con motivo).
+    const pvp = Number(prod.price || 0)
+    const n1 = Number(prod.wholesale_price || 0)
+    const n2 = Number(prod.wholesale_price_2 || 0)
+    const allowedPrices = tier
+      ? [serverPriceForProduct(prod, tier)]
+      : [pvp, n1, n2].filter((p) => p > 0)
+    const expected = allowedPrices[0] ?? pvp
+    if (!allowedPrices.includes(requested)) {
+      if (callerRole === 'admin' && manualPriceReason?.trim()) {
+        const line: ServerPricedItem = { productId: it.productId, name: it.name, sku: it.sku || null, quantity: qty, unitPrice: requested, manualOverride: true }
+        priced.push(line)
+        manualOverrides.push(line)
+        subtotal += requested * qty
+        continue
+      }
+      return { items: [], subtotal: 0, manualOverrides: [], error: `El precio de "${it.name}" cambió: en servidor es RD$${expected.toLocaleString('es-DO')} (recibido RD$${requested.toLocaleString('es-DO')}). Actualiza el POS e intenta de nuevo.` }
+    }
+
+    priced.push({ productId: it.productId, name: it.name, sku: it.sku || null, quantity: qty, unitPrice: requested, manualOverride: false })
+    subtotal += requested * qty
+  }
+
+  return { items: priced, subtotal, manualOverrides }
+}
+
+function discountCeilingForRole(role: string): number {
+  return DISCOUNT_CEILINGS_BY_ROLE[role] ?? DISCOUNT_CEILINGS_BY_ROLE.employee
+}
+
 export interface FlashSaleInput {
   storeId: string
   companyId?: string | null
@@ -430,11 +560,16 @@ export async function updateSaleRecord(params: UpdateSaleInput) {
 
     const { data: order, error: fetchErr } = await admin
       .from('orders')
-      .select('id, notes, total, subtotal, order_number, status, store_id, stock_committed, order_items(product_id, quantity, product_name)')
+      .select('id, company_id, notes, total, subtotal, order_number, status, store_id, stock_committed, order_items(product_id, quantity, product_name)')
       .eq('id', params.id)
       .maybeSingle()
 
     if (fetchErr || !order) return { success: false, error: 'Venta / Orden no encontrada' }
+
+    // SEC-012: la empresa del registro manda (ver updateOrderStatusAction).
+    const saleCompanyId = (order as any).company_id as string | null
+    const tenantAuth = await verifyServerTenantAccess(saleCompanyId)
+    if (!tenantAuth.authorized || (!saleCompanyId && !tenantAuth.isSuperAdmin)) return { success: false, error: 'No autorizado' }
 
     const updatePayload: Record<string, any> = {}
     if (params.customerName !== undefined) updatePayload.customer_name = params.customerName.trim()
@@ -597,11 +732,16 @@ export async function deleteSaleRecord(id: string) {
 
     const { data: order, error: fetchErr } = await admin
       .from('orders')
-      .select('id, order_number, status, store_id, stock_committed, order_items(product_id, quantity, product_name)')
+      .select('id, company_id, order_number, status, store_id, stock_committed, order_items(product_id, quantity, product_name)')
       .eq('id', id)
       .maybeSingle()
 
     if (fetchErr || !order) return { success: false, error: 'Venta no encontrada' }
+
+    // SEC-012: la empresa del registro manda.
+    const saleCompanyIdDel = (order as any).company_id as string | null
+    const tenantAuthDel = await verifyServerTenantAccess(saleCompanyIdDel)
+    if (!tenantAuthDel.authorized || (!saleCompanyIdDel && !tenantAuthDel.isSuperAdmin)) return { success: false, error: 'No autorizado' }
 
     if (order.status === 'cancelled') {
       return { success: true }
@@ -846,6 +986,8 @@ export interface QuotationInput {
   items: QuotationItemInput[]
   discountAmount?: number
   notes?: string | null
+  // SEC-024: motivo obligatorio para aceptar un precio distinto al de servidor (solo admin).
+  manualPriceReason?: string | null
 }
 
 export async function createQuotationOrder(params: QuotationInput) {
@@ -879,19 +1021,35 @@ export async function createQuotationOrder(params: QuotationInput) {
       return { success: false, error: 'Agrega al menos un producto a la cotización' }
     }
 
-    const subtotal = params.items.reduce((acc, it) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0)
-    const discount = Math.max(0, Number(params.discountAmount) || 0)
-    const total = Math.max(0, subtotal - discount)
-
-    if (total <= 0) {
-      return { success: false, error: 'El monto total de la cotización debe ser mayor a 0' }
-    }
-
     const auth = await verifyServerTenantAccess(params.companyId)
     if (!auth.authorized || !auth.effectiveCompanyId) {
       return { success: false, error: auth.error || 'No autorizado para operar en esta empresa' }
     }
     const companyId = auth.effectiveCompanyId
+
+    // SEC-024: precios recalculados en servidor (el cliente ya no impone el precio).
+    const pricedQuote = await priceItemsFromServer(
+      admin,
+      companyId,
+      params.customerId || null,
+      params.items,
+      profile.role,
+      params.manualPriceReason || null,
+    )
+    if (pricedQuote.error) {
+      return { success: false, error: pricedQuote.error }
+    }
+    const subtotal = pricedQuote.subtotal
+    const discount = Math.max(0, Number(params.discountAmount) || 0)
+    const ceilingQuote = Math.floor((subtotal * discountCeilingForRole(profile.role)) / 100)
+    if (discount > ceilingQuote) {
+      return { success: false, error: `El descuento RD$${discount.toLocaleString('es-DO')} supera tu techo (${discountCeilingForRole(profile.role)}%: RD$${ceilingQuote.toLocaleString('es-DO')}).` }
+    }
+    const total = Math.max(0, subtotal - discount)
+
+    if (total <= 0) {
+      return { success: false, error: 'El monto total de la cotización debe ser mayor a 0' }
+    }
 
     const machineTag = `[COTIZACION:valid_days=7:total=${total}:subtotal=${subtotal}:discount=${discount}]`
     const humanTag = `[COTIZACIÓN] Válido por 7 días · Los precios pueden variar · No reserva inventario`
@@ -928,13 +1086,13 @@ export async function createQuotationOrder(params: QuotationInput) {
       return { success: false, error: orderErr?.message || 'Error al guardar la cotización' }
     }
 
-    const itemsPayload = params.items.map((it) => ({
+    const itemsPayload = pricedQuote.items.map((it) => ({
       order_id: order.id,
       product_id: it.productId || null,
       product_name: it.name,
       sku: it.sku || null,
-      quantity: Math.max(1, Number(it.quantity) || 1),
-      unit_price: Number(it.price) || 0,
+      quantity: it.quantity,
+      unit_price: it.unitPrice,
     }))
 
     const { error: itemsErr } = await admin.from('order_items').insert(itemsPayload)
@@ -949,7 +1107,7 @@ export async function createQuotationOrder(params: QuotationInput) {
         modulo: 'cotizaciones',
         accion: 'CREATE',
         registro_id: String(order.order_number),
-        detalle: { id: order.id, order_number: order.order_number, cliente: order.customer_name, total: order.total },
+        detalle: { id: order.id, order_number: order.order_number, cliente: order.customer_name, total: order.total, descuento: discount, preciosManuales: pricedQuote.manualOverrides.map((m) => ({ producto: m.name, precio: m.unitPrice })), motivoPrecioManual: params.manualPriceReason || null },
       })
     } catch (auditErr: any) {
       console.error('[AUDITORIA] Error registrando creación de cotización:', auditErr?.message)
@@ -967,7 +1125,7 @@ export async function createQuotationOrder(params: QuotationInput) {
         customer_phone: order.customer_phone,
         created_at: order.created_at,
         notes: order.notes,
-        items: params.items,
+        items: pricedQuote.items.map((it) => ({ productId: it.productId, name: it.name, sku: it.sku, price: it.unitPrice, quantity: it.quantity })),
       },
     }
   } catch (err: any) {
@@ -1703,6 +1861,8 @@ export interface CustomPosSaleInput {
   isCredit?: boolean
   creditDays?: number
   advanceAmount?: number
+  // SEC-024: motivo obligatorio para aceptar un precio distinto al de servidor (solo admin).
+  manualPriceReason?: string | null
 }
 
 export async function createCustomPosOrder(params: CustomPosSaleInput) {
@@ -1735,18 +1895,31 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
       return { success: false, error: 'Selecciona al menos un producto' }
     }
 
-    const subtotal = params.items.reduce(
-      (acc, it) => acc + (Number(it.unitPrice) || 0) * (Number(it.quantity) || 1),
-      0,
-    )
-    const discount = Math.max(0, Number(params.discountAmount) || 0)
-    const total = Math.max(0, subtotal - discount)
-
     const auth = await verifyServerTenantAccess(params.companyId)
     if (!auth.authorized || !auth.effectiveCompanyId) {
       return { success: false, error: auth.error || 'No autorizado para operar en esta empresa' }
     }
     const companyId = auth.effectiveCompanyId
+
+    // SEC-024: precios recalculados en servidor (el cliente ya no impone el precio).
+    const pricedPos = await priceItemsFromServer(
+      admin,
+      companyId,
+      params.customerId || null,
+      params.items,
+      profile.role,
+      params.manualPriceReason || null,
+    )
+    if (pricedPos.error) {
+      return { success: false, error: pricedPos.error }
+    }
+    const subtotal = pricedPos.subtotal
+    const discount = Math.max(0, Number(params.discountAmount) || 0)
+    const ceilingPos = Math.floor((subtotal * discountCeilingForRole(profile.role)) / 100)
+    if (discount > ceilingPos) {
+      return { success: false, error: `El descuento RD$${discount.toLocaleString('es-DO')} supera tu techo (${discountCeilingForRole(profile.role)}%: RD$${ceilingPos.toLocaleString('es-DO')}).` }
+    }
+    const total = Math.max(0, subtotal - discount)
 
     // 0. VERIFICACIÓN PREVIA DE STOCK: una sola fuente de verdad (inventory)
     // Se valida la disponibilidad física real antes de insertar la orden
@@ -1864,14 +2037,14 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
       return { success: false, error: orderErr?.message || 'Error al guardar la venta' }
     }
 
-    // 2. Insertar líneas de orden
-    const itemsPayload = params.items.map((it) => ({
+    // 2. Insertar líneas de orden (con precios de servidor, no del cliente)
+    const itemsPayload = pricedPos.items.map((it) => ({
       order_id: order.id,
       product_id: it.productId,
       product_name: it.name,
       sku: it.sku || null,
-      quantity: Math.max(1, Number(it.quantity) || 1),
-      unit_price: Number(it.unitPrice) || 0,
+      quantity: it.quantity,
+      unit_price: it.unitPrice,
     }))
 
     const { error: itemsErr } = await admin.from('order_items').insert(itemsPayload)
@@ -1962,6 +2135,21 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
 
       if (!deducted) {
         allDeductedOnServer = false
+      }
+    }
+
+    // 3b. SEC-024: auditar descuentos y precios manuales de la venta.
+    if (discount > 0 || pricedPos.manualOverrides.length > 0) {
+      try {
+        await registrarAuditoria({
+          companyId: companyId,
+          modulo: 'ventas',
+          accion: 'CREATE',
+          registro_id: String(order.order_number),
+          detalle: { id: order.id, order_number: order.order_number, cliente: order.customer_name, total: order.total, descuento: discount, rol: profile.role, preciosManuales: pricedPos.manualOverrides.map((m) => ({ producto: m.name, precio: m.unitPrice })), motivoPrecioManual: params.manualPriceReason || null },
+        })
+      } catch (auditErr: any) {
+        console.error('[AUDITORIA] Error registrando venta POS:', auditErr?.message)
       }
     }
 

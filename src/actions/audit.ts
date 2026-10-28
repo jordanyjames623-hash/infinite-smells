@@ -20,7 +20,9 @@ const isValidUuid = (val: any): boolean =>
  * Registra un evento de trazabilidad inmutable en la tabla audit_logs de Supabase.
  * Soporta el esquema en español (modulo, accion, registro_id, detalle, usuario_id)
  * y el esquema en inglés (action, module, entity_id, user_id, new_values).
- * Nota: La tabla audit_logs en producción NO posee columna company_id.
+ * Nota: desde la migración P1 (20261028_p1_seguridad.sql) audit_logs SÍ
+ * posee company_id; el payload con company_id se intenta primero y los
+ * payloads sin ella quedan como fallback pre-migración.
  */
 export async function registrarAuditoria(params: RegistrarAuditoriaParams): Promise<{ success: boolean; error?: string }> {
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -40,6 +42,36 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams): Prom
       }
     } catch {
       // Sin sesión activa
+    }
+
+    // SEC-016: sin sesión no se registra nada (antes cualquier POST sin
+    // sesión podía inyectar eventos falsos en el log).
+    if (!userId) {
+      return { success: false, error: 'No autorizado' }
+    }
+
+    // SEC-016: la empresa del evento debe ser una a la que el llamador
+    // tenga acceso activo (o super-admin). Sin empresa, solo super-admin.
+    const callerCompanyId = params.companyId?.trim() ? String(params.companyId).trim() : null
+    const { data: auditProfile } = await admin
+      .from('profiles')
+      .select('active, is_super_admin')
+      .eq('id', userId)
+      .maybeSingle()
+    if (!(auditProfile?.active && auditProfile?.is_super_admin)) {
+      if (!callerCompanyId) {
+        return { success: false, error: 'No autorizado' }
+      }
+      const { data: auditAccess } = await admin
+        .from('user_company_access')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('company_id', callerCompanyId)
+        .eq('active', true)
+        .maybeSingle()
+      if (!auditAccess) {
+        return { success: false, error: 'No autorizado' }
+      }
     }
 
     // Normalizar acción y módulo
@@ -66,8 +98,28 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams): Prom
     const finalOld = isDelete ? (safeDetail || safeOld) : safeOld
     const finalNew = safeDetail
 
-    // Intentos ordenados según las columnas existentes en producción
+    // Intentos ordenados según las columnas existentes en producción.
+    // Primero el payload con company_id (migración P1); si la columna aún
+    // no existe, el insert falla y se prueban los payloads sin ella.
     const payloads = [
+      ...(callerCompanyId
+        ? [
+            {
+              usuario_id: userId,
+              user_id: userId,
+              accion: finalAction,
+              action: finalAction,
+              modulo: moduleNormalized,
+              module: moduleNormalized,
+              registro_id: params.registro_id ? String(params.registro_id) : null,
+              entity_id: params.registro_id ? String(params.registro_id) : null,
+              company_id: callerCompanyId,
+              detalle: finalNew,
+              new_values: finalNew,
+              old_values: finalOld,
+            },
+          ]
+        : []),
       // 1. Esquema real en español (confirmado por PostgreSQL HINT modulo)
       {
         usuario_id: userId,
@@ -123,15 +175,10 @@ export async function registrarAuditoria(params: RegistrarAuditoriaParams): Prom
       lastError = res.error
     }
 
-    // Intento 2: Con cliente de usuario autenticado
-    for (let i = 0; i < payloads.length; i++) {
-      const p = payloads[i]
-      const res = await (userClient.from('audit_logs') as any).insert(p)
-      if (!res.error) {
-        return { success: true }
-      }
-      lastError = res.error
-    }
+    // SEC-016: sin segundo intento con el cliente del usuario: el INSERT
+    // queda reservado a service_role (la migración P1 retira la política
+    // de INSERT para authenticated; el acceso directo por API ya no puede
+    // escribir en el log).
 
     const errorMsg = lastError?.message || lastError?.error_description || JSON.stringify(lastError) || 'Error al insertar en audit_logs'
     console.error('[AUDITORIA SERVER] Error al insertar audit_logs:', errorMsg)

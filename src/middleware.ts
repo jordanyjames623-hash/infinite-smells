@@ -30,9 +30,17 @@ const THIRTY_DAYS_SECONDS = 60 * 60 * 24 * 30
 // Caché de sesión + perfil en middleware (90 segundos) para evitar tocar BD en cada request/Server Action
 const MW_AUTH_TTL_MS = 90 * 1000
 const MW_AUTH_COOKIE = 'is_mw_auth_v1'
+// SEC-028: inactividad máxima en el panel (8 h). Pasado ese tiempo sin
+// actividad, la sesión se cierra y hay que volver a entrar con credenciales.
+const LAST_ACTIVE_COOKIE = 'is_last_active_v1'
+const INACTIVITY_TIMEOUT_MS = 8 * 60 * 60 * 1000
 const mwAuthCache = new Map<string, CachedMiddlewareAuth>()
 
-const CSP_POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://fmfcepxbpkrbpyivguni.supabase.co wss://fmfcepxbpkrbpyivguni.supabase.co wss: ws: https://api.telegram.org https://nextex-seven.vercel.app wss://nextex-seven.vercel.app; frame-src 'self' https://nextex-seven.vercel.app; frame-ancestors 'none';"
+// SEC-017: sin `https:` genérico en script/style/font (antes cualquier origen
+// https podía inyectar scripts/estilos). `unsafe-inline` se mantiene porque
+// Next.js 14 lo exige para sus propios scripts en línea; la migración a
+// nonces requiere validación en staging y queda como pendiente documentado.
+const CSP_POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline' https://nextex-seven.vercel.app https://telegram.org https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https: blob:; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://fmfcepxbpkrbpyivguni.supabase.co wss://fmfcepxbpkrbpyivguni.supabase.co wss: ws: https://api.telegram.org https://nextex-seven.vercel.app wss://nextex-seven.vercel.app; frame-src 'self' https://nextex-seven.vercel.app https://challenges.cloudflare.com; frame-ancestors 'none';"
 
 function getTokenFingerprint(cookies: { name: string; value: string }[]): string {
   const authCookies = cookies
@@ -49,15 +57,27 @@ function getTokenFingerprint(cookies: { name: string; value: string }[]): string
   return `${ (hash >>> 0).toString(36)}_${raw.length}`
 }
 
+// SEC-004: secreto HMAC dedicado y fail-closed. En producción falta de
+// MW_HMAC_SECRET rompe el arranque (deliberado: un secreto nunca debe
+// degradar a la llave pública anon ni a un literal). Firma completa SHA-256
+// (64 hex), no truncada a 16 bytes. Las cookies MW antiguas (firma corta)
+// se invalidan solas al cambiar el esquema (TTL 90 s).
+function getMwHmacSecret(): string {
+  const dedicated = (process.env.MW_HMAC_SECRET || '').trim()
+  if (dedicated) return dedicated
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('MW_HMAC_SECRET no configurado en producción. Configúralo en Vercel antes de desplegar.')
+  }
+  console.warn('[SEGURIDAD] MW_HMAC_SECRET ausente: usando secreto de desarrollo (solo dev).')
+  return 'dev-only-mw-secret-no-usar-en-produccion'
+}
+
 async function signPayloadHmac(dataStr: string): Promise<string> {
-  const secret =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    'infinite-smells-mw-secret'
+  const secret = getMwHmacSecret()
   const enc = new TextEncoder()
   const key = await crypto.subtle.importKey(
     'raw',
-    enc.encode(secret.slice(0, 64)),
+    enc.encode(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign']
@@ -65,7 +85,7 @@ async function signPayloadHmac(dataStr: string): Promise<string> {
   const sigBuf = await crypto.subtle.sign('HMAC', key, enc.encode(dataStr))
   const bytes = new Uint8Array(sigBuf)
   let hex = ''
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < bytes.length; i++) {
     hex += bytes[i].toString(16).padStart(2, '0')
   }
   return hex
@@ -185,6 +205,8 @@ export async function middleware(request: NextRequest) {
     {
       cookieOptions: {
         maxAge: THIRTY_DAYS_SECONDS,
+        // SEC-005: httpOnly explícito en todas las cookies de sesión.
+        httpOnly: true,
         sameSite: 'lax',
         secure: isProd,
         path: '/',
@@ -212,6 +234,8 @@ export async function middleware(request: NextRequest) {
               ...options,
               maxAge,
               expires: isDeleting ? new Date(0) : new Date(Date.now() + maxAge * 1000),
+              // SEC-005: httpOnly explícito (un XSS no debe leer tokens).
+              httpOnly: true,
               secure: isProd,
               sameSite: 'lax',
               path: '/',
@@ -241,11 +265,21 @@ export async function middleware(request: NextRequest) {
     let tenant = getCachedTenant(sub)
 
     if (tenant === undefined) {
-      const { data: comp } = await supabase
-        .from('companies')
-        .select('id, slug, name, status, settings')
-        .eq('slug', sub)
+      // SEC-023: resolución por RPC privilegiada (SECURITY DEFINER) que
+      // devuelve SOLO id/slug/nombre/estado. Nunca SELECT anon sobre
+      // companies (RLS lo devuelve vacío) ni abrir esa tabla a anon.
+      const { data: rpcRow } = await supabase
+        .rpc('resolve_company_by_slug', { p_slug: sub })
         .maybeSingle()
+      const comp = rpcRow
+        ? {
+            id: (rpcRow as any).company_id,
+            slug: (rpcRow as any).slug,
+            name: (rpcRow as any).name,
+            status: (rpcRow as any).status,
+            settings: undefined,
+          }
+        : null
 
       if (!comp || comp.status === 'inactive' || comp.status === 'suspended') {
         setCachedTenant(sub, null)
@@ -298,11 +332,21 @@ export async function middleware(request: NextRequest) {
       const sub = urlTenantSlug.toLowerCase().trim()
       let cached = getCachedTenant(sub)
       if (cached === undefined) {
-        const { data: comp } = await supabase
-          .from('companies')
-          .select('id, slug, name, status, settings')
-          .eq('slug', sub)
+        // SEC-023: resolución por RPC privilegiada (SECURITY DEFINER) que
+        // devuelve SOLO id/slug/nombre/estado. Nunca SELECT anon sobre
+        // companies (RLS lo devuelve vacío) ni abrir esa tabla a anon.
+        const { data: rpcRow } = await supabase
+          .rpc('resolve_company_by_slug', { p_slug: sub })
           .maybeSingle()
+        const comp = rpcRow
+          ? {
+              id: (rpcRow as any).company_id,
+              slug: (rpcRow as any).slug,
+              name: (rpcRow as any).name,
+              status: (rpcRow as any).status,
+              settings: undefined,
+            }
+          : null
 
         if (comp && comp.status !== 'inactive' && comp.status !== 'suspended') {
           cached = {
@@ -331,11 +375,19 @@ export async function middleware(request: NextRequest) {
     } else {
       let ownerTenant = getCachedTenant('infinite-smells')
       if (ownerTenant === undefined) {
-        const { data: comp } = await supabase
-          .from('companies')
-          .select('id, slug, name, status, settings')
-          .eq('slug', 'infinite-smells')
+        // SEC-023: igual que arriba, por RPC privilegiada.
+        const { data: rpcRow } = await supabase
+          .rpc('resolve_company_by_slug', { p_slug: 'infinite-smells' })
           .maybeSingle()
+        const comp = rpcRow
+          ? {
+              id: (rpcRow as any).company_id,
+              slug: (rpcRow as any).slug,
+              name: (rpcRow as any).name,
+              status: (rpcRow as any).status,
+              settings: undefined,
+            }
+          : null
 
         if (comp) {
           ownerTenant = {
@@ -475,9 +527,12 @@ export async function middleware(request: NextRequest) {
     }
 
     if (authEntry) {
-      const isOwnerUser =
-        authEntry.email === 'jordanyjames623@gmail.com' ||
-        authEntry.email === 'admin@infinitesmells.com'
+      // SEC-007: super-admin por lista de entorno (mismo respaldo que serverAuth).
+      const superAdminEmails = (process.env.SUPER_ADMIN_EMAILS || 'admin@infinitesmells.com,jordanyjames623@gmail.com')
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean)
+      const isOwnerUser = superAdminEmails.includes((authEntry.email || '').trim().toLowerCase())
 
       // Validación super-admin
       if (isProtectedSuperAdmin) {
@@ -509,6 +564,34 @@ export async function middleware(request: NextRequest) {
           return applySecurityHeaders(redirectRes, true)
         }
       }
+
+      // SEC-028: timeout por inactividad. Si la última actividad supera
+      // 8 h, se cierra la sesión de verdad: se borran la cookie MW, la de
+      // actividad y las cookies de sesión de Supabase (si no, el login
+      // reautenticaría solo con la sesión persistente de 30 días).
+      const lastActiveRaw = request.cookies.get(LAST_ACTIVE_COOKIE)?.value
+      const lastActiveMs = lastActiveRaw ? Number(lastActiveRaw) : NaN
+      if (lastActiveMs && Date.now() - lastActiveMs > INACTIVITY_TIMEOUT_MS) {
+        const loginUrl = request.nextUrl.clone()
+        loginUrl.pathname = '/admin/login'
+        loginUrl.search = '?error=sesion_inactiva'
+        const redirectRes = NextResponse.redirect(loginUrl)
+        response.cookies.getAll().forEach((c) => redirectRes.cookies.set(c))
+        redirectRes.cookies.delete(MW_AUTH_COOKIE)
+        redirectRes.cookies.delete(LAST_ACTIVE_COOKIE)
+        request.cookies.getAll()
+          .filter((c) => c.name.startsWith('sb-') && c.name.includes('auth-token'))
+          .forEach((c) => redirectRes.cookies.delete(c.name))
+        return applySecurityHeaders(redirectRes, true)
+      }
+      // Actividad: sellar el momento actual en la respuesta.
+      response.cookies.set(LAST_ACTIVE_COOKIE, String(Date.now()), {
+        httpOnly: true,
+        secure: isProd,
+        sameSite: 'lax',
+        path: '/',
+        maxAge: THIRTY_DAYS_SECONDS,
+      })
 
       // Adjuntar cookie firmada de corta duración (90s) si se acaba de resolver
       if (freshlyResolved) {

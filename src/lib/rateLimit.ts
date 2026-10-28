@@ -12,25 +12,51 @@ export interface RateLimitResult {
 const inMemoryLimits = new Map<string, { count: number; resetAt: number }>()
 
 /**
- * Obtiene la dirección IP real del cliente desde las cabeceras HTTP de la petición (Vercel, Cloudflare o proxy).
+ * Obtiene la IP del edge desde las cabeceras HTTP de la petición.
+ *
+ * SEC-001: NUNCA el primer elemento de `x-forwarded-for` (lo controla el
+ * cliente) ni `cf-connecting-ip` (falsificable si no hay Cloudflare delante).
+ * Vercel añade la IP del peer directo AL FINAL de la cadena, así que el
+ * último elemento es el único no falsificable. Detrás de un proxy compartido
+ * (Cloudflare/NAT) varias personas comparten esa IP: por eso las claves de
+ * límite deben incluir un identificador (cuenta/código) además de la IP.
  */
 export function getClientIp(): string {
   try {
     const h = headers()
-    const cfIp = h.get('cf-connecting-ip')
-    if (cfIp) return cfIp.trim()
-
-    const realIp = h.get('x-real-ip')
-    if (realIp) return realIp.trim()
-
     const forwarded = h.get('x-forwarded-for')
     if (forwarded) {
-      return forwarded.split(',')[0].trim()
+      const parts = forwarded.split(',').map((s) => s.trim()).filter(Boolean)
+      if (parts.length > 0) return parts[parts.length - 1]
     }
+    const realIp = h.get('x-real-ip')
+    if (realIp) return realIp.trim()
   } catch {
     // Fuera de contexto de request
   }
   return '127.0.0.1'
+}
+
+/**
+ * Limpia un contador de rate limit en memoria y en la tabla `rate_limits`.
+ * Sin identificador, limpia todo el prefijo (p. ej. todos los `login:*`).
+ * Solo debe llamarla un super-admin (ver unlockIpAction).
+ */
+export async function clearRateLimit(prefix: string, identifier?: string): Promise<void> {
+  const memPrefix = identifier ? `${prefix}:${identifier}` : `${prefix}:`
+  for (const key of Array.from(inMemoryLimits.keys())) {
+    if (key.startsWith(memPrefix)) inMemoryLimits.delete(key)
+  }
+  try {
+    const admin = getAdminClient()
+    if (identifier) {
+      await admin.from('rate_limits').delete().eq('key', `${prefix}:${identifier}`)
+    } else {
+      await admin.from('rate_limits').delete().like('key', `${prefix}:%`)
+    }
+  } catch {
+    // Sin tabla, solo memoria
+  }
 }
 
 /**

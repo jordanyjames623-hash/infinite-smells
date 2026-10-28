@@ -5,6 +5,7 @@ import { createSupabaseServer } from '@/lib/supabase/server'
 import { registerCommission } from '@/actions/checkout'
 import { registrarAuditoria } from '@/actions/audit'
 import type { OrderStatus } from '@/lib/types'
+import { verifyServerTenantAccess } from '@/lib/serverAuth'
 
 export interface UpdateOrderStatusParams {
   orderId: string
@@ -38,6 +39,14 @@ export async function updateOrderStatusAction({
 
     if (orderErr || !order) {
       return { success: false, error: 'Pedido no encontrado' }
+    }
+
+    // SEC-012: la empresa del registro manda. Solo personal con acceso a
+    // esa empresa (o super-admin) puede mutarla; de otra empresa: no.
+    const orderCompanyId = (order as any).company_id as string | null
+    const tenantAuth = await verifyServerTenantAccess(orderCompanyId)
+    if (!tenantAuth.authorized || (!orderCompanyId && !tenantAuth.isSuperAdmin)) {
+      return { success: false, error: 'No autorizado' }
     }
 
     const previousStatus = order.status as OrderStatus
@@ -219,6 +228,35 @@ export async function deleteOrderAction(orderId: string) {
       .select('id, order_number, customer_name, company_id')
       .eq('id', orderId)
       .maybeSingle()
+
+    // SEC-010: solo personal con acceso activo a la empresa del pedido
+    // (o super-admin) puede borrarlo. Sin sesión o de otra empresa: no.
+    const {
+      data: { user: deleteUser },
+    } = await userClient.auth.getUser()
+    if (!deleteUser) {
+      return { success: false, error: 'No autorizado' }
+    }
+    if (!orderToDelete) {
+      return { success: false, error: 'Pedido no encontrado' }
+    }
+    const { data: deleteProfile } = await admin
+      .from('profiles')
+      .select('active, is_super_admin')
+      .eq('id', deleteUser.id)
+      .maybeSingle()
+    if (!(deleteProfile?.active && deleteProfile?.is_super_admin)) {
+      const { data: deleteAccess } = await admin
+        .from('user_company_access')
+        .select('id')
+        .eq('user_id', deleteUser.id)
+        .eq('company_id', orderToDelete.company_id)
+        .eq('active', true)
+        .maybeSingle()
+      if (!deleteAccess) {
+        return { success: false, error: 'No autorizado' }
+      }
+    }
 
     // 1. Eliminar primero los items de la orden para evitar violaciones de clave foránea
     await admin.from('order_items').delete().eq('order_id', orderId)

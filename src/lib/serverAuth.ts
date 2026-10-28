@@ -3,6 +3,30 @@ import { createSupabaseServer } from '@/lib/supabase/server'
 import type { Profile } from '@/lib/types'
 import type { User } from '@supabase/supabase-js'
 
+
+// SEC-007: única fuente de super-admin de plataforma. Lista por entorno
+// (SUPER_ADMIN_EMAILS, separada por comas) con los dos correos históricos
+// como respaldo; quitar un correo de la variable lo revoca sin tocar código
+// (aplica tras el siguiente despliegue, que lee variables nuevas).
+export function getSuperAdminEmails(): string[] {
+  const fromEnv = (process.env.SUPER_ADMIN_EMAILS || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+  return fromEnv.length > 0
+    ? fromEnv
+    : ['admin@infinitesmells.com', 'jordanyjames623@gmail.com']
+}
+
+export function isPlatformSuperAdmin(
+  email: string | null | undefined,
+  profile: { is_super_admin?: boolean | null } | null,
+): boolean {
+  if (profile?.is_super_admin) return true
+  const clean = (email || '').trim().toLowerCase()
+  return clean !== '' && getSuperAdminEmails().includes(clean)
+}
+
 export interface ServerTenantAuthResult {
   authorized: boolean
   error?: string
@@ -79,11 +103,7 @@ export async function verifyServerTenantAccess(
       return { authorized: false, error: 'Acceso denegado: Perfil de usuario inactivo o no encontrado.' }
     }
 
-    const isSuperAdmin = Boolean(
-      profile.is_super_admin ||
-        user.email === 'admin@infinitesmells.com' ||
-        user.email === 'jordanyjames623@gmail.com'
-    )
+    const isSuperAdmin = isPlatformSuperAdmin(user.email, profile)
 
     // 2. Si es Super Admin de plataforma, tiene acceso a cualquier empresa solicitada o a la master
     if (isSuperAdmin) {
@@ -104,7 +124,13 @@ export async function verifyServerTenantAccess(
     // 3. Validar empresas a las que este usuario tiene acceso explícito
     const accesses = accessRes.data || []
     const allowedCompanyIds = new Set<string>()
-    if (profile.default_company_id) {
+    // SEC-006: default_company_id SOLO cuenta si tiene fila de acceso
+    // ACTIVA (accessRes ya viene filtrada por active = true). Antes el
+    // default se añadía sin condiciones y la revocación no era efectiva.
+    if (
+      profile.default_company_id &&
+      accesses.some((a) => a.company_id === profile.default_company_id)
+    ) {
       allowedCompanyIds.add(profile.default_company_id)
     }
     accesses.forEach((a) => {

@@ -83,18 +83,25 @@ export async function GET(req: Request) {
         catsQuery = catsQuery.eq('company_id', companyId)
       }
 
-      const [prodsRes, catsRes, invRes] = await Promise.all([
-        prodsQuery,
-        catsQuery,
-        admin.from('inventory').select('product_id, quantity'),
-      ])
+      const [prodsRes, catsRes] = await Promise.all([prodsQuery, catsQuery])
 
+      // SEC-022: genérico al cliente; el detalle queda en el log.
       if (prodsRes.error) {
+        console.error('Error al consultar productos (nextex):', prodsRes.error)
         return NextResponse.json(
-          { error: `Error al consultar productos: ${prodsRes.error.message}` },
+          { error: 'Error interno del servidor' },
           { status: 500, headers: CORS_HEADERS }
         )
       }
+
+      // SEC-034: el inventario se acota a los productos del tenant (antes
+      // se consultaba sin filtro y se sumaba por product_id; hoy sin fuga
+      // práctica por los UUID, pero el descuido podía convertirse en fuga).
+      const tenantProdIds = (prodsRes.data ?? []).map((p: any) => p.id).filter(Boolean)
+      const { data: invData } = tenantProdIds.length > 0
+        ? await admin.from('inventory').select('product_id, quantity').in('product_id', tenantProdIds)
+        : { data: [] }
+      const invRes = { data: invData }
 
       const categoryMap = new Map<string, string>()
       for (const cat of catsRes.data ?? []) {
@@ -153,8 +160,9 @@ export async function GET(req: Request) {
         .limit(10)
 
       if (ordersErr) {
+        console.error('Error al consultar pedidos (nextex):', ordersErr)
         return NextResponse.json(
-          { error: `Error al consultar pedidos: ${ordersErr.message}` },
+          { error: 'Error interno del servidor' },
           { status: 500, headers: CORS_HEADERS }
         )
       }
@@ -179,7 +187,7 @@ export async function GET(req: Request) {
   } catch (err: any) {
     console.error('Error en API /api/v1/nextex:', err)
     return NextResponse.json(
-      { error: err?.message || 'Error interno del servidor' },
+      { error: 'Error interno del servidor' },
       { status: 500, headers: CORS_HEADERS }
     )
   }
@@ -190,7 +198,15 @@ import crypto from 'crypto'
 export async function POST(req: Request) {
   try {
     const signature = req.headers.get('x-nextex-signature') || req.headers.get('x-signature-256') || req.headers.get('x-hub-signature-256')
-    const secret = process.env.NEXTEX_WEBHOOK_SECRET || process.env.NEXT_PUBLIC_NEXTEX_WIDGET_KEY || ''
+    // SEC-033: fail-closed. Sin NEXTEX_WEBHOOK_SECRET dedicado, el webhook
+    // no se verifica (nunca la llave pública del widget ni cadena vacía).
+    const secret = process.env.NEXTEX_WEBHOOK_SECRET
+    if (!secret) {
+      return NextResponse.json(
+        { error: 'Webhook no configurado en el servidor' },
+        { status: 500, headers: CORS_HEADERS },
+      )
+    }
 
     if (!signature) {
       return NextResponse.json(
@@ -203,7 +219,10 @@ export async function POST(req: Request) {
     const cleanSig = signature.replace(/^sha256=/i, '').trim()
     const hmac = crypto.createHmac('sha256', secret).update(rawBody).digest('hex')
 
-    if (!crypto.timingSafeEqual(Buffer.from(cleanSig, 'hex'), Buffer.from(hmac, 'hex'))) {
+    // Longitudes distintas no son comparables (timingSafeEqual lanzaría).
+    const cleanBuf = Buffer.from(cleanSig, 'hex')
+    const hmacBuf = Buffer.from(hmac, 'hex')
+    if (cleanBuf.length !== hmacBuf.length || !crypto.timingSafeEqual(cleanBuf, hmacBuf)) {
       return NextResponse.json(
         { error: 'No autorizado: firma HMAC no coincide' },
         { status: 401, headers: CORS_HEADERS }
@@ -222,7 +241,7 @@ export async function POST(req: Request) {
   } catch (err: any) {
     console.error('Error procesando webhook de NexTex:', err)
     return NextResponse.json(
-      { error: err?.message || 'Error interno del webhook' },
+      { error: 'Error interno del servidor' },
       { status: 500, headers: CORS_HEADERS }
     )
   }
