@@ -9,6 +9,7 @@ export interface GetOrCreateInvoiceParams {
   movementId: string
   type: 'venta' | 'cotizacion'
   companyId?: string | null
+  orderNumber?: number | string | null
   fallbackData?: Partial<InvoiceData>
 }
 
@@ -46,14 +47,8 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
     }
     const companyId = auth.effectiveCompanyId
 
-    // 1. Ejecutar en paralelo: verificar si ya existe, obtener empresa, consecutivo y orden (si hace falta)
-    const hasSufficientFallback = Boolean(
-      params.fallbackData?.lines &&
-        params.fallbackData.lines.length > 0 &&
-        params.fallbackData.total !== undefined,
-    )
-
-    const [existingRes, compRes, latestSeqRes, orderRes] = await Promise.all([
+    // 1. Ejecutar en paralelo: verificar si ya existe, obtener datos de empresa y orden
+    const [existingRes, compRes, orderRes, allInvsRes, topOrderRes] = await Promise.all([
       (async () => {
         try {
           return await admin
@@ -75,30 +70,65 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
       (async () => {
         try {
           return await admin
+            .from('orders')
+            .select(
+              'id, order_number, customer_name, customer_phone, subtotal, discount_amount, total, payment_method, notes, created_at, order_items(id, product_name, sku, quantity, unit_price)',
+            )
+            .eq('id', params.movementId)
+            .maybeSingle()
+        } catch {
+          return { data: null, error: null }
+        }
+      })(),
+      (async () => {
+        try {
+          return await admin
             .from('invoices')
             .select('number')
             .eq('company_id', companyId)
             .eq('type', params.type)
-            .order('created_at', { ascending: false })
+        } catch {
+          return { data: null, error: null }
+        }
+      })(),
+      (async () => {
+        try {
+          return await admin
+            .from('orders')
+            .select('order_number')
+            .eq('company_id', companyId)
+            .order('order_number', { ascending: false })
             .limit(1)
             .maybeSingle()
         } catch {
           return { data: null, error: null }
         }
       })(),
-      hasSufficientFallback
-        ? Promise.resolve({ data: null, error: null })
-        : admin
-            .from('orders')
-            .select(
-              'id, order_number, customer_name, customer_phone, subtotal, discount_amount, total, payment_method, notes, created_at, order_items(id, product_name, sku, quantity, unit_price)',
-            )
-            .eq('id', params.movementId)
-            .maybeSingle(),
     ])
 
+    const order = orderRes?.data
+    const ordNum = Number(params.orderNumber || order?.order_number || 0)
+
     if (existingRes?.data) {
-      return { success: true, invoice: existingRes.data as Invoice }
+      const existingInv = existingRes.data as Invoice
+      // Auto-sanar números anómalos reiniciados (< 18) en facturas de venta cuando la orden era >= 18
+      if (params.type === 'venta' && ordNum >= 18) {
+        const match = existingInv.number.match(/\d+$/)
+        const currentInvSeq = match ? parseInt(match[0], 10) : 0
+        if (currentInvSeq < 18) {
+          const healedNumber = `VTA-${String(ordNum).padStart(6, '0')}`
+          try {
+            await admin
+              .from('invoices')
+              .update({ number: healedNumber })
+              .eq('id', existingInv.id)
+            existingInv.number = healedNumber
+          } catch (healErr) {
+            console.warn('Aviso auto-sanando factura previa:', healErr)
+          }
+        }
+      }
+      return { success: true, invoice: existingInv }
     }
 
     const comp = compRes?.data
@@ -143,7 +173,6 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
       rnc: params.fallbackData?.company?.rnc || comp?.rnc || compSettings.rnc || null,
     }
 
-    const order = orderRes?.data
     let lines: InvoiceLine[] = []
     let subtotal = 0
     let discount = 0
@@ -229,19 +258,44 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
       validity_note: validityNote,
     }
 
-    // Consecutivo en paralelo
+    // Determinación robusta del consecutivo de factura
     const prefix = params.type === 'venta' ? 'VTA' : 'COT'
-    let nextSeq = 1
 
-    const latest = latestSeqRes?.data
-    if (latest?.number) {
-      const match = latest.number.match(/\d+$/)
-      if (match) {
-        nextSeq = parseInt(match[0], 10) + 1
+    // Consultar todos los números existentes en la tabla invoices para evitar duplicados
+    let maxInvoiceSeq = 0
+    const existingNumberSet = new Set<string>()
+
+    for (const inv of allInvsRes?.data || []) {
+      if (inv.number) {
+        existingNumberSet.add(inv.number)
+        const m = inv.number.match(/\d+$/)
+        if (m) {
+          const val = parseInt(m[0], 10)
+          if (val > maxInvoiceSeq) maxInvoiceSeq = val
+        }
       }
     }
 
-    const number = `${prefix}-${String(nextSeq).padStart(6, '0')}`
+    // Consultar el order_number más alto en orders
+    const maxOrderSeq = Number(topOrderRes?.data?.order_number || 0)
+
+    // Piso histórico garantizado: para ventas, el histórico real no puede bajar de 18
+    const floor = params.type === 'venta' ? 18 : 1
+
+    let targetSeq = 1
+
+    if (ordNum > 0 && ordNum >= floor && !existingNumberSet.has(`${prefix}-${String(ordNum).padStart(6, '0')}`)) {
+      // Coherencia directa con el número de orden oficial
+      targetSeq = ordNum
+    } else {
+      // Si la orden no tiene número o su número ya está ocupado, continuar desde el máximo histórico
+      targetSeq = Math.max(ordNum, maxInvoiceSeq, maxOrderSeq, floor) + 1
+      while (existingNumberSet.has(`${prefix}-${String(targetSeq).padStart(6, '0')}`)) {
+        targetSeq++
+      }
+    }
+
+    const number = `${prefix}-${String(targetSeq).padStart(6, '0')}`
 
     // Insertar factura persistente
     try {
@@ -313,7 +367,14 @@ export async function getInvoiceByMovementAction(
     }
     const effCompanyId = auth.effectiveCompanyId
 
-    // 1. Buscar factura existente con índice
+    // 1. Obtener la orden de origen primero para conocer su número y tipo
+    const { data: order } = await admin
+      .from('orders')
+      .select('id, order_number, notes, payment_method')
+      .eq('id', movementId)
+      .maybeSingle()
+
+    // 2. Buscar factura existente con índice
     try {
       const { data: inv, error: invErr } = await admin
         .from('invoices')
@@ -323,16 +384,27 @@ export async function getInvoiceByMovementAction(
         .maybeSingle()
 
       if (inv && !invErr) {
-        return { success: true, invoice: inv as Invoice }
+        const existingInv = inv as Invoice
+        const ordNum = Number(order?.order_number || 0)
+        if (existingInv.type === 'venta' && ordNum >= 18) {
+          const match = existingInv.number.match(/\d+$/)
+          const currentInvSeq = match ? parseInt(match[0], 10) : 0
+          if (currentInvSeq < 18) {
+            const healedNumber = `VTA-${String(ordNum).padStart(6, '0')}`
+            try {
+              await admin
+                .from('invoices')
+                .update({ number: healedNumber })
+                .eq('id', existingInv.id)
+              existingInv.number = healedNumber
+            } catch (healErr) {
+              console.warn('Aviso auto-sanando factura previa en getInvoiceByMovementAction:', healErr)
+            }
+          }
+        }
+        return { success: true, invoice: existingInv }
       }
     } catch {}
-
-    // 2. Si no existe, averiguar tipo desde orders y generarla
-    const { data: order } = await admin
-      .from('orders')
-      .select('id, notes, payment_method')
-      .eq('id', movementId)
-      .maybeSingle()
 
     if (!order) {
       return { success: false, error: 'Movimiento no encontrado' }
@@ -348,6 +420,7 @@ export async function getInvoiceByMovementAction(
       movementId: order.id,
       type,
       companyId: effCompanyId,
+      orderNumber: order.order_number,
     })
   } catch (err: any) {
     return { success: false, error: err.message || 'Error al obtener factura' }

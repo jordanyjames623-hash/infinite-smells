@@ -590,6 +590,7 @@ export default function VentaPage() {
       movementId: res.order.id,
       type: 'venta',
       companyId,
+      orderNumber: res.order.order_number,
       fallbackData: instantInvoice.data,
     }).then((invRes) => {
       if (invRes.success && invRes.invoice) {
@@ -601,6 +602,7 @@ export default function VentaPage() {
         movementId: res.order.id,
         type: 'venta',
         companyId,
+        orderNumber: res.order.order_number,
         fallbackData: instantInvoice.data,
       }).then((retryRes) => {
         if (retryRes.success && retryRes.invoice) {
@@ -711,6 +713,7 @@ export default function VentaPage() {
         movementId: res.order.id,
         type: 'venta',
         companyId,
+        orderNumber: res.order.order_number,
         fallbackData: instantInvoice.data,
       }).then((invRes) => {
         if (invRes.success && invRes.invoice) {
@@ -1077,6 +1080,7 @@ export default function VentaPage() {
                 movementId: order.id,
                 type: 'venta',
                 companyId,
+                orderNumber: order.order_number,
                 fallbackData: instantInvoice.data,
               }).then((invRes) => {
                 if (invRes.success && invRes.invoice) {

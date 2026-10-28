@@ -19,7 +19,9 @@ export interface BuildInstantInvoiceParams {
 export function buildInstantInvoice(params: BuildInstantInvoiceParams): Invoice {
   const isQuote = params.type === 'cotizacion'
   const prefix = isQuote ? 'COT' : 'VTA'
-  const seqStr = params.orderNumber ? String(params.orderNumber).padStart(6, '0') : '000001'
+  const rawNum = Number(params.orderNumber || 0)
+  const effectiveSeq = (!isQuote && rawNum > 0 && rawNum < 18) ? Math.max(rawNum, 18) : rawNum
+  const seqStr = effectiveSeq ? String(effectiveSeq).padStart(6, '0') : (!isQuote ? '000018' : '000001')
   const provisionalNumber = `${prefix}-${seqStr}`
 
   const compSettings = (params.company?.settings as Record<string, any>) || {}

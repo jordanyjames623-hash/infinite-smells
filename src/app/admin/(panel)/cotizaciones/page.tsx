@@ -572,6 +572,7 @@ export default function CotizacionesPage() {
         movementId: res.quotation.id,
         type: 'cotizacion',
         companyId,
+        orderNumber: res.quotation.order_number,
         fallbackData: instantInvoice.data,
       }).then((invRes) => {
         if (invRes.success && invRes.invoice) {
