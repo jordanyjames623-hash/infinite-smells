@@ -81,7 +81,7 @@ async function priceItemsFromServer(
   } else {
     prodsQ = prodsQ.eq('company_id', companyId)
   }
-  const { data: prods } = await prodsQ
+  const { data: prods, error: prodsError } = await prodsQ
   const prodMap = new Map<string, any>((prods || []).map((p: any) => [p.id, p]))
 
   const priced: ServerPricedItem[] = []
@@ -106,7 +106,8 @@ async function priceItemsFromServer(
 
     const prod = prodMap.get(it.productId)
     if (!prod) {
-      return { items: [], subtotal: 0, manualOverrides: [], error: `Producto "${it.name}" no encontrado en esta empresa.` }
+      console.error('[priceItemsFromServer] producto no encontrado', { companyId, buscados: ids.length, encontrados: (prods || []).length, errorDB: prodsError?.message || null, productId: it.productId })
+      return { items: [], subtotal: 0, manualOverrides: [], error: `Producto "${it.name}" no encontrado en esta empresa. [diag: empresa=${companyId} buscados=${ids.length} encontrados=${(prods || []).length} errorDB=${prodsError?.message || 'ninguno'}]` }
     }
     if (prod.active === false) {
       return { items: [], subtotal: 0, manualOverrides: [], error: `Producto "${it.name}" no está activo para la venta.` }
