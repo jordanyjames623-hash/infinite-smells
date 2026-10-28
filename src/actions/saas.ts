@@ -334,6 +334,32 @@ export async function registerNewTenantAction(input: RegisterTenantInput) {
 
     let userId = input.userId
 
+    // SEC-039 (fix prueba 2026-10-28): signUp de Supabase NO da error con
+    // un correo ya registrado (anti-enumeración): devuelve el usuario
+    // existente y la página pasa su userId, con lo que esta acción creaba
+    // OTRA empresa y sobreescribía el perfil del dueño original
+    // (active:false, nombre y empresa por defecto cambiados). Detectar el
+    // duplicado aquí, en servidor, ANTES de crear nada: perfil con ese
+    // correo, empresa con ese correo, o userId que ya tiene accesos.
+    // Respuesta genérica, sin confirmar que la cuenta existe.
+    const [{ data: existingProfile }, { data: existingCompany }, { data: existingAccess }] = await Promise.all([
+      admin.from('profiles').select('id').eq('email', email).maybeSingle(),
+      admin.from('companies').select('id').eq('email', email).maybeSingle(),
+      userId
+        ? admin.from('user_company_access').select('id').eq('user_id', userId).limit(1)
+        : Promise.resolve({ data: [] as unknown[] }),
+    ])
+    if (
+      existingProfile ||
+      existingCompany ||
+      (Array.isArray(existingAccess) && existingAccess.length > 0)
+    ) {
+      return {
+        success: false,
+        error: 'No pudimos completar el registro. Si ya tienes una cuenta, inicia sesión con tus credenciales.',
+      }
+    }
+
     if (!userId) {
       const { data: authData, error: authErr } = await admin.auth.admin.createUser({
         email,

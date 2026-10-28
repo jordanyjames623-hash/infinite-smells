@@ -67,11 +67,21 @@ async function priceItemsFromServer(
   }
 
   const ids = items.map((it) => it.productId).filter(Boolean) as string[]
-  const { data: prods } = await admin
+  // Regla de empresa heredada (igual que la cuadrícula del POS): los
+  // productos legacy con company_id NULL pertenecen a la empresa principal
+  // y solo ella los ve. Cualquier otra empresa exige coincidencia exacta,
+  // para no filtrar productos de la principal a otros tenants.
+  const PRINCIPAL_COMPANY_ID = 'c0000000-0000-0000-0000-000000000001'
+  let prodsQ = admin
     .from('products')
     .select('id, price, wholesale_price, wholesale_price_2, active')
-    .eq('company_id', companyId)
     .in('id', ids.length > 0 ? ids : ['00000000-0000-0000-0000-000000000000'])
+  if (companyId === PRINCIPAL_COMPANY_ID) {
+    prodsQ = prodsQ.or(`company_id.eq.${companyId},company_id.is.null`)
+  } else {
+    prodsQ = prodsQ.eq('company_id', companyId)
+  }
+  const { data: prods } = await prodsQ
   const prodMap = new Map<string, any>((prods || []).map((p: any) => [p.id, p]))
 
   const priced: ServerPricedItem[] = []
