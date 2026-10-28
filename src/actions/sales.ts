@@ -430,11 +430,16 @@ export async function updateSaleRecord(params: UpdateSaleInput) {
 
     const { data: order, error: fetchErr } = await admin
       .from('orders')
-      .select('id, notes, total, subtotal, order_number, status, store_id, stock_committed, order_items(product_id, quantity, product_name)')
+      .select('id, company_id, notes, total, subtotal, order_number, status, store_id, stock_committed, order_items(product_id, quantity, product_name)')
       .eq('id', params.id)
       .maybeSingle()
 
     if (fetchErr || !order) return { success: false, error: 'Venta / Orden no encontrada' }
+
+    // SEC-012: la empresa del registro manda (ver updateOrderStatusAction).
+    const saleCompanyId = (order as any).company_id as string | null
+    const tenantAuth = await verifyServerTenantAccess(saleCompanyId)
+    if (!tenantAuth.authorized || (!saleCompanyId && !tenantAuth.isSuperAdmin)) return { success: false, error: 'No autorizado' }
 
     const updatePayload: Record<string, any> = {}
     if (params.customerName !== undefined) updatePayload.customer_name = params.customerName.trim()
@@ -597,11 +602,16 @@ export async function deleteSaleRecord(id: string) {
 
     const { data: order, error: fetchErr } = await admin
       .from('orders')
-      .select('id, order_number, status, store_id, stock_committed, order_items(product_id, quantity, product_name)')
+      .select('id, company_id, order_number, status, store_id, stock_committed, order_items(product_id, quantity, product_name)')
       .eq('id', id)
       .maybeSingle()
 
     if (fetchErr || !order) return { success: false, error: 'Venta no encontrada' }
+
+    // SEC-012: la empresa del registro manda.
+    const saleCompanyIdDel = (order as any).company_id as string | null
+    const tenantAuthDel = await verifyServerTenantAccess(saleCompanyIdDel)
+    if (!tenantAuthDel.authorized || (!saleCompanyIdDel && !tenantAuthDel.isSuperAdmin)) return { success: false, error: 'No autorizado' }
 
     if (order.status === 'cancelled') {
       return { success: true }

@@ -1,38 +1,34 @@
 'use server'
 
 import { createSupabaseServer } from '@/lib/supabase/server'
+import { getAdminClient } from '@/lib/supabase/admin'
 import { redirect } from 'next/navigation'
-import { headers } from 'next/headers'
 import { reportSecurityEvent } from '@/lib/nextex-report'
+import { checkRateLimit, clearRateLimit, getClientIp } from '@/lib/rateLimit'
+import { registrarAuditoria } from '@/actions/audit'
 
-// Lista de IPs de QA exentas de rate limit (IPv4 e IPv6, y localhost)
-const QA_WHITELIST = new Set([
-  '104.29.200.165',
-  '2a04:4e41:0:50fe::dc:d0fe',
-  '127.0.0.1',
-  '::1',
-])
+// SEC-002: la exención QA SOLO vive si la variable de entorno lo activa
+// (por defecto, desactivada en producción) y SOLO contra la IP real del
+// edge (último elemento de x-forwarded-for), nunca contra la cadena
+// entrante ni por prefijos. La lista sale de QA_IP_ALLOWLIST o, si no
+// está definida, de las dos IPs históricas del equipo de QA.
+const QA_BYPASS_ENABLED = process.env.QA_IP_BYPASS === 'true'
+const QA_ALLOWLIST: ReadonlySet<string> = new Set(
+  (process.env.QA_IP_ALLOWLIST || '104.29.200.165,2a04:4e41:0:50fe::dc:d0fe')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+)
 
-function isWhitelistedIp(rawIp: string): boolean {
-  if (!rawIp) return false
-  const ips = rawIp.split(',').map((s) => s.trim())
-  return ips.some(
-    (i) =>
-      QA_WHITELIST.has(i) ||
-      i.startsWith('104.29.200.') ||
-      i.startsWith('2a04:4e41:')
-  )
+function isQaBypassIp(edgeIp: string): boolean {
+  return QA_BYPASS_ENABLED && QA_ALLOWLIST.has(edgeIp)
 }
 
-// Mapa en memoria para rate limiting por IP: IP -> marcas de tiempo (ms)
-const loginAttempts = new Map<string, number[]>()
-
-// Limpieza inmediata de IPs de QA
-loginAttempts.delete('104.29.200.165')
-loginAttempts.delete('2a04:4e41:0:50fe::dc:d0fe')
-
 /**
- * Valida rate limit en el login: máximo 10 intentos por minuto por IP (excepto QA)
+ * Valida rate limit en el login: máximo 10 intentos por minuto por IP del
+ * edge (SEC-001: contador en la tabla `rate_limits`, compartido entre
+ * instancias serverless, no un Map en memoria). Las IPs QA exentas solo
+ * aplican con QA_IP_BYPASS=true y contra la IP real del edge.
  */
 export async function checkLoginRateLimitAction(): Promise<{
   success: boolean
@@ -41,28 +37,16 @@ export async function checkLoginRateLimitAction(): Promise<{
   retryAfter?: number
 }> {
   try {
-    const hdrs = headers()
-    const rawForwarded = hdrs.get('x-forwarded-for') || ''
-    const realIp = hdrs.get('x-real-ip') || ''
-    const ip = rawForwarded.split(',')[0].trim() || realIp || '127.0.0.1'
+    const ip = getClientIp()
 
-    // Bypass inmediato para el servidor de QA (IPv4 e IPv6)
-    if (isWhitelistedIp(ip) || isWhitelistedIp(rawForwarded) || isWhitelistedIp(realIp)) {
-      loginAttempts.delete(ip)
-      loginAttempts.delete('104.29.200.165')
-      loginAttempts.delete('2a04:4e41:0:50fe::dc:d0fe')
+    if (isQaBypassIp(ip)) {
       return { success: true }
     }
 
-    const now = Date.now()
-    const windowMs = 60 * 1000 // 1 minuto
-    const maxAttempts = 10
+    const res = await checkRateLimit('login', ip, 10, 60 * 1000)
 
-    const timestamps = (loginAttempts.get(ip) || []).filter((t) => now - t < windowMs)
-
-    if (timestamps.length >= maxAttempts) {
-      const oldest = timestamps[0]
-      const retryAfter = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000))
+    if (!res.allowed) {
+      const retryAfter = res.retryAfterSeconds
       const retryMinutes = Math.ceil(retryAfter / 60)
       const errorMsg = `Demasiados intentos, espera ${retryMinutes > 1 ? `${retryMinutes} minutos` : `${retryAfter} segundos`}.`
 
@@ -77,8 +61,6 @@ export async function checkLoginRateLimitAction(): Promise<{
       }
     }
 
-    timestamps.push(now)
-    loginAttempts.set(ip, timestamps)
     return { success: true }
   } catch {
     return { success: true }
@@ -90,13 +72,10 @@ export async function checkLoginRateLimitAction(): Promise<{
  */
 export async function reportLoginEventAction(
   kind: 'failed_login' | 'rate_limited',
-  identifier?: string
+  identifier?: string,
 ): Promise<void> {
   try {
-    const hdrs = headers()
-    const rawForwarded = hdrs.get('x-forwarded-for') || ''
-    const realIp = hdrs.get('x-real-ip') || ''
-    const ip = rawForwarded.split(',')[0].trim() || realIp || '127.0.0.1'
+    const ip = getClientIp()
 
     await reportSecurityEvent(kind, ip, {
       target: 'admin_login',
@@ -108,17 +87,46 @@ export async function reportLoginEventAction(
 }
 
 /**
- * Server Action para liberar de inmediato IPs bloqueadas en memoria
+ * SEC-003: liberar IPs bloqueadas SOLO con sesión de super-admin.
+ * Limpia el contador en memoria y en la tabla `rate_limits`, y deja el
+ * desbloqueo registrado en auditoría. Sin sesión o sin rol: no hace nada.
  */
 export async function unlockIpAction(targetIp?: string): Promise<{ success: boolean; cleared: string }> {
-  if (targetIp) {
-    loginAttempts.delete(targetIp.trim())
-  } else {
-    loginAttempts.clear()
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+    if (!user) {
+      return { success: false, cleared: 'No autorizado' }
+    }
+    const admin = getAdminClient()
+    const { data: profile } = await admin
+      .from('profiles')
+      .select('active, is_super_admin')
+      .eq('id', user.id)
+      .maybeSingle()
+    if (!(profile?.active && profile?.is_super_admin)) {
+      return { success: false, cleared: 'No autorizado' }
+    }
+
+    const cleanIp = targetIp?.trim()
+    await clearRateLimit('login', cleanIp || undefined)
+
+    try {
+      await registrarAuditoria({
+        companyId: null,
+        modulo: 'seguridad',
+        accion: 'UPDATE',
+        registro_id: cleanIp || 'todas',
+        detalle: { accion: 'desbloqueo_ip', ip: cleanIp || 'todas', por: user.id },
+      })
+    } catch {}
+
+    return { success: true, cleared: cleanIp || 'Todas las IPs' }
+  } catch {
+    return { success: false, cleared: 'No autorizado' }
   }
-  loginAttempts.delete('104.29.200.165')
-  loginAttempts.delete('2a04:4e41:0:50fe::dc:d0fe')
-  return { success: true, cleared: targetIp || 'Todas las IPs' }
 }
 
 /**

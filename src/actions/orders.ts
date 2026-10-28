@@ -5,6 +5,7 @@ import { createSupabaseServer } from '@/lib/supabase/server'
 import { registerCommission } from '@/actions/checkout'
 import { registrarAuditoria } from '@/actions/audit'
 import type { OrderStatus } from '@/lib/types'
+import { verifyServerTenantAccess } from '@/lib/serverAuth'
 
 export interface UpdateOrderStatusParams {
   orderId: string
@@ -38,6 +39,14 @@ export async function updateOrderStatusAction({
 
     if (orderErr || !order) {
       return { success: false, error: 'Pedido no encontrado' }
+    }
+
+    // SEC-012: la empresa del registro manda. Solo personal con acceso a
+    // esa empresa (o super-admin) puede mutarla; de otra empresa: no.
+    const orderCompanyId = (order as any).company_id as string | null
+    const tenantAuth = await verifyServerTenantAccess(orderCompanyId)
+    if (!tenantAuth.authorized || (!orderCompanyId && !tenantAuth.isSuperAdmin)) {
+      return { success: false, error: 'No autorizado' }
     }
 
     const previousStatus = order.status as OrderStatus

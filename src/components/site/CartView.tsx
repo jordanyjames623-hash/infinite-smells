@@ -456,23 +456,9 @@ export function CartView({
 
     setSending(true)
 
-    // Subida opcional del comprobante bancario a Supabase Storage (Bucket 'receipts') vía Server Action
+    // El comprobante se sube DESPUÉS de crear el pedido (SEC-013), atado a
+    // su token de checkout. Antes se subía sin pedido ni token.
     let uploadedReceiptUrl: string | null = null
-    if (paymentMethod === 'transfer' && receiptFile) {
-      try {
-        const fileToUpload = await compressImage(receiptFile, { maxWidth: 1200, maxHeight: 1600, quality: 0.8 })
-        const formData = new FormData()
-        formData.append('file', fileToUpload)
-        const upRes = await uploadOrderReceiptAction(formData)
-        if (upRes.success && upRes.publicUrl) {
-          uploadedReceiptUrl = upRes.publicUrl
-        } else if (upRes.error) {
-          console.warn('Aviso: no se pudo guardar comprobante en storage:', upRes.error)
-        }
-      } catch (uploadError) {
-        console.warn('Error subiendo comprobante:', uploadError)
-      }
-    }
 
     let paymentMethodLabel = delivery === 'delivery' ? 'Efectivo contra entrega' : 'Efectivo al retirar en tienda'
     if (paymentMethod === 'transfer') {
@@ -490,7 +476,7 @@ export function CartView({
       ? `[Zona: ${shippingZone === 'other_city' ? 'Otra ciudad / Provincias' : 'Delivery'} (${money(currentShippingFee)})]`
       : '[Entrega: Retiro en tienda]'
     const paymentNote = paymentMethod === 'transfer'
-      ? `[Pago: ${paymentMethodLabel}${paymentReference.trim() ? ` · Ref: ${paymentReference.trim()}` : ''}${uploadedReceiptUrl ? ` · Comprobante: ${uploadedReceiptUrl}` : ''}]`
+      ? `[Pago: ${paymentMethodLabel}${paymentReference.trim() ? ` · Ref: ${paymentReference.trim()}` : ''}]`
       : `[Pago: ${paymentMethodLabel}]`
 
     const fullNotes = [wholesaleNote, notes.trim(), shippingNote, collabNote, paymentNote].filter(Boolean).join(' · ')
@@ -513,12 +499,39 @@ export function CartView({
       return
     }
 
+    // SEC-013: pedido ya creado con su token: ahora sí se sube el
+    // comprobante atado a ese pedido pendiente.
+    if (paymentMethod === 'transfer' && receiptFile) {
+      try {
+        const fileToUpload = await compressImage(receiptFile, { maxWidth: 1200, maxHeight: 1600, quality: 0.8 })
+        const formData = new FormData()
+        formData.append('file', fileToUpload)
+        formData.append('orderNumber', String(res.order_number))
+        formData.append('checkoutToken', res.checkout_token || '')
+        const upRes = await uploadOrderReceiptAction(formData)
+        if (upRes.success && upRes.publicUrl) {
+          uploadedReceiptUrl = upRes.publicUrl
+        } else if (upRes.error) {
+          console.warn('Aviso: no se pudo guardar comprobante en storage:', upRes.error)
+        }
+      } catch (uploadError) {
+        console.warn('Error subiendo comprobante:', uploadError)
+      }
+    }
+
+    // Notas finales: igual que antes, pero el comprobante se añade ahora
+    // que ya existe (antes se incluía antes de crear el pedido).
+    const paymentNoteFinal = paymentMethod === 'transfer'
+      ? `[Pago: ${paymentMethodLabel}${paymentReference.trim() ? ` · Ref: ${paymentReference.trim()}` : ''}${uploadedReceiptUrl ? ` · Comprobante: ${uploadedReceiptUrl}` : ''}]`
+      : `[Pago: ${paymentMethodLabel}]`
+    const finalNotes = [wholesaleNote, notes.trim(), shippingNote, collabNote, paymentNoteFinal].filter(Boolean).join(' · ')
+
     // Actualización de orden con método de pago, referencia, comprobante, envío y colaborador
     const updatePayload: Record<string, any> = {
       payment_method: paymentMethodLabel,
       payment_reference: paymentReference.trim() || null,
       receipt_url: uploadedReceiptUrl,
-      notes: fullNotes,
+      notes: finalNotes,
       shipping: currentShippingFee,
       delivery_method: deliveryLabel,
       total: finalTotal,
@@ -539,7 +552,7 @@ export function CartView({
       p_payment_method: paymentMethodLabel,
       p_payment_reference: paymentReference.trim() || null,
       p_receipt_url: uploadedReceiptUrl || null,
-      p_notes: fullNotes,
+      p_notes: finalNotes,
     })
 
     // 2. Respaldo en servidor seguro con validación de checkout_token
@@ -564,7 +577,7 @@ export function CartView({
       paymentMethod: paymentMethodLabel,
       paymentReference: paymentReference.trim() || undefined,
       hasReceipt: !!uploadedReceiptUrl,
-      notes: fullNotes,
+      notes: finalNotes,
     })
     const number = (res.whatsapp_number || whatsapp || '').trim()
     const link = number ? waLink(number, text) : ''
@@ -591,7 +604,7 @@ export function CartView({
           : null,
         shipping: currentShippingFee,
         total: finalTotal,
-        notes: fullNotes,
+        notes: finalNotes,
       }),
     }).catch(() => {})
 
