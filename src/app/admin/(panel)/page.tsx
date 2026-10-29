@@ -17,8 +17,6 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   Camera,
-  CheckCircle2,
-  ChevronDown,
   ClipboardList,
   CreditCard,
   Globe,
@@ -28,7 +26,6 @@ import {
   PlusCircle,
   ScanBarcode,
   ShoppingCart,
-  Smartphone,
   Sparkles,
   TrendingDown,
   TrendingUp,
@@ -306,11 +303,21 @@ export default function DashboardHome() {
 
   const activeOrders = tData?.ordersToday ?? []
 
+  // Movimientos: activos primero, cancelados atenuados al final (sin tocar los datos)
+  const displayOrders = [...activeOrders].sort(
+    (a, b) => (a.status === 'cancelled' ? 1 : 0) - (b.status === 'cancelled' ? 1 : 0)
+  )
+
   const currentStoreName = stores.find((s) => s.id === storeId)?.name
+
+  // Saludo del inicio (sin repetir la marca: la barra superior ya la muestra)
+  const hourNow = new Date().getHours()
+  const greeting = hourNow < 12 ? 'Buenos días' : hourNow < 19 ? 'Buenas tardes' : 'Buenas noches'
+  const todayLabel = new Intl.DateTimeFormat('es-DO', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 animate-fade-in pb-12">
-      {/* 1. HEADER PRINCIPAL: AVATAR + NEGOCIO + ROL + AYUDA */}
+      {/* 1. HEADER PRINCIPAL: AVATAR + SALUDO + ROL + AYUDA */}
       <div className="flex items-center justify-between pt-1">
         <div className="flex items-center gap-3">
           <div className="relative grid h-12 w-12 place-items-center rounded-full border-2 border-white/20 bg-white/[0.06] text-sand-100 shadow-md backdrop-blur-xl">
@@ -318,13 +325,12 @@ export default function DashboardHome() {
             <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-emerald-400 ring-2 ring-[#07130b]" />
           </div>
           <div>
-            <div className="flex items-center gap-1.5">
-              <h1 className="font-display text-xl font-bold tracking-wide text-sand-50 sm:text-2xl">
-                {company?.name || 'Infinite Smells'}
-              </h1>
-              <ChevronDown size={16} className="text-sand-200/50" />
-            </div>
+            <h1 className="font-display text-xl font-bold tracking-wide text-sand-50 sm:text-2xl">
+              {greeting}
+            </h1>
             <p className="text-xs font-semibold text-sand-200/60 flex items-center gap-2">
+              <span className="capitalize">{todayLabel}</span>
+              <span className="text-white/20">·</span>
               <span className="capitalize">{roleLabel}</span>
               {currentStoreName && (
                 <>
@@ -359,7 +365,7 @@ export default function DashboardHome() {
       <SubscriptionPromoCard company={company} userEmail={profile?.email} />
 
       {/* 2. TARJETA PRINCIPAL: "TU NEGOCIO HOY" */}
-      <div className="relative isolate overflow-hidden rounded-[32px] border border-white/15 bg-gradient-to-b from-white/[0.09] via-white/[0.04] to-black/40 p-6 sm:p-8 backdrop-blur-2xl shadow-lift">
+      <div className="relative isolate overflow-hidden rounded-[32px] border border-white/15 bg-gradient-to-b from-white/[0.09] via-white/[0.04] to-black/40 p-5 sm:p-8 backdrop-blur-2xl shadow-lift">
         <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-emerald-500/10 blur-[80px]" />
         <div aria-hidden className="pointer-events-none absolute -left-16 -bottom-16 h-56 w-56 rounded-full bg-army-600/15 blur-[80px]" />
 
@@ -382,7 +388,7 @@ export default function DashboardHome() {
           </div>
 
           {/* Gran cifra principal: Ventas hoy */}
-          <div className="mt-4">
+          <div className="mt-3 sm:mt-4">
             <p className="font-display text-4xl font-extrabold tracking-tight text-sand-50 sm:text-5xl tabular-nums">
               {todayData.loading ? '…' : money(salesToday)}
             </p>
@@ -393,7 +399,7 @@ export default function DashboardHome() {
 
           {/* Fila de sub-métricas protegida: Solo si tiene permiso financiero */}
           {(canViewProfit || can('expenses', 'view')) && (
-            <div className={`mt-6 grid gap-4 border-t border-white/10 pt-5 ${canViewProfit && can('expenses', 'view') ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            <div className={`mt-5 sm:mt-6 grid gap-4 border-t border-white/10 pt-4 sm:pt-5 ${canViewProfit && can('expenses', 'view') ? 'grid-cols-2' : 'grid-cols-1'}`}>
               {canViewProfit && (
                 <div>
                   <p className="font-display text-2xl font-bold tracking-tight text-emerald-400 sm:text-3xl tabular-nums">
@@ -420,9 +426,9 @@ export default function DashboardHome() {
           {/* Botón de Acción Principal: Registrar Venta */}
           <Link
             href="/admin/venta"
-            className="mt-6 flex w-full items-center justify-center gap-2.5 rounded-2xl bg-army-700 hover:bg-army-600 text-sand-50 font-bold py-3.5 px-4 shadow-lg border border-white/10 transition-all active:scale-[0.99] text-sm sm:text-base group"
+            className="mt-5 sm:mt-6 flex w-full items-center justify-center gap-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold py-3.5 px-4 shadow-lg border border-white/10 transition-all active:scale-[0.99] text-sm sm:text-base group"
           >
-            <ScanBarcode size={19} className="text-emerald-300 group-hover:scale-110 transition-transform" />
+            <ScanBarcode size={19} className="text-black group-hover:scale-110 transition-transform" />
             <span>Registrar venta</span>
           </Link>
         </div>
@@ -448,11 +454,8 @@ export default function DashboardHome() {
             target="_blank"
             className="quick-access-card group relative flex flex-col items-center justify-center rounded-3xl border border-black/10 bg-white p-4 text-center backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-black/20 hover:shadow-lg dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-white/20 dark:hover:bg-white/[0.07] dark:hover:shadow-lift active:scale-95 shadow-sm"
           >
-            <div className="relative mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-blue-500 via-blue-600 to-indigo-600 shadow-md shadow-blue-500/30 ring-1 ring-white/25 group-hover:scale-110 group-hover:shadow-blue-500/50 transition-all duration-300">
+            <div className="relative mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-600 shadow-md shadow-emerald-500/30 ring-1 ring-white/25 group-hover:scale-110 group-hover:shadow-emerald-500/50 transition-all duration-300">
               <Globe size={26} className="text-white drop-shadow stroke-[2.2]" />
-              <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-cyan-400 text-[10px] text-blue-950 font-black shadow-md ring-2 ring-[#07130b]">
-                ★
-              </span>
             </div>
             <span className="quick-access-title font-bold text-xs sm:text-sm text-stone-900 dark:text-sand-50 group-hover:text-emerald-400 transition-colors">
               Catálogo Virtual
@@ -486,7 +489,7 @@ export default function DashboardHome() {
               href="/admin/cotizaciones"
               className="quick-access-card group relative flex flex-col items-center justify-center rounded-3xl border border-black/10 bg-white p-4 text-center backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-black/20 hover:shadow-lg dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-white/20 dark:hover:bg-white/[0.07] dark:hover:shadow-lift active:scale-95 shadow-sm"
             >
-              <div className="relative mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-amber-400 via-amber-500 to-orange-500 shadow-md shadow-amber-500/30 ring-1 ring-white/25 group-hover:scale-110 group-hover:shadow-amber-500/50 transition-all duration-300">
+              <div className="relative mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-600 shadow-md shadow-emerald-500/30 ring-1 ring-white/25 group-hover:scale-110 group-hover:shadow-emerald-500/50 transition-all duration-300">
                 <ClipboardList size={26} className="text-white drop-shadow stroke-[2.2]" />
                 <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-white text-[10px] text-amber-800 font-black shadow-md ring-2 ring-[#07130b]">
                   ✓
@@ -507,7 +510,7 @@ export default function DashboardHome() {
               href="/admin/cartera"
               className="quick-access-card group relative flex flex-col items-center justify-center rounded-3xl border border-black/10 bg-white p-4 text-center backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-black/20 hover:shadow-lg dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-white/20 dark:hover:bg-white/[0.07] dark:hover:shadow-lift active:scale-95 shadow-sm"
             >
-              <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-purple-500 via-purple-600 to-pink-600 shadow-md shadow-purple-500/30 ring-1 ring-white/25 group-hover:scale-110 group-hover:shadow-purple-500/50 transition-all duration-300">
+              <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-600 shadow-md shadow-emerald-500/30 ring-1 ring-white/25 group-hover:scale-110 group-hover:shadow-emerald-500/50 transition-all duration-300">
                 <Wallet size={26} className="text-white drop-shadow stroke-[2.2]" />
               </div>
               <span className="quick-access-title font-bold text-xs sm:text-sm text-stone-900 dark:text-sand-50 group-hover:text-emerald-400 transition-colors">
@@ -525,7 +528,7 @@ export default function DashboardHome() {
               href="/admin/inventario"
               className="quick-access-card group relative flex flex-col items-center justify-center rounded-3xl border border-black/10 bg-white p-4 text-center backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-black/20 hover:shadow-lg dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-white/20 dark:hover:bg-white/[0.07] dark:hover:shadow-lift active:scale-95 shadow-sm"
             >
-              <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-indigo-500 via-indigo-600 to-sky-500 shadow-md shadow-indigo-500/30 ring-1 ring-white/25 group-hover:scale-110 group-hover:shadow-indigo-500/50 transition-all duration-300">
+              <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-600 shadow-md shadow-emerald-500/30 ring-1 ring-white/25 group-hover:scale-110 group-hover:shadow-emerald-500/50 transition-all duration-300">
                 <Package size={26} className="text-white drop-shadow stroke-[2.2]" />
               </div>
               <span className="quick-access-title font-bold text-xs sm:text-sm text-stone-900 dark:text-sand-50 group-hover:text-emerald-400 transition-colors">
@@ -543,7 +546,7 @@ export default function DashboardHome() {
               href="/admin/caja"
               className="quick-access-card group relative flex flex-col items-center justify-center rounded-3xl border border-black/10 bg-white p-4 text-center backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-black/20 hover:shadow-lg dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-white/20 dark:hover:bg-white/[0.07] dark:hover:shadow-lift active:scale-95 shadow-sm"
             >
-              <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-teal-500 via-teal-600 to-emerald-600 shadow-md shadow-teal-500/30 ring-1 ring-white/25 group-hover:scale-110 group-hover:shadow-teal-500/50 transition-all duration-300">
+              <div className="mb-2.5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-600 shadow-md shadow-emerald-500/30 ring-1 ring-white/25 group-hover:scale-110 group-hover:shadow-emerald-500/50 transition-all duration-300">
                 <Landmark size={26} className="text-white drop-shadow stroke-[2.2]" />
               </div>
               <span className="quick-access-title font-bold text-xs sm:text-sm text-stone-900 dark:text-sand-50 group-hover:text-emerald-400 transition-colors">
@@ -557,38 +560,24 @@ export default function DashboardHome() {
         </div>
       </div>
 
-      {/* 4. BANNER PROMO: PUNTO DE VENTA INTEGRADO */}
-      <div className="relative isolate overflow-hidden rounded-[32px] border border-emerald-500/30 bg-gradient-to-r from-emerald-950/70 via-army-900/60 to-black/60 p-6 sm:p-7 backdrop-blur-2xl shadow-lift">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-          <div className="space-y-2 max-w-md">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300 border border-emerald-500/30">
+      {/* 4. PUNTO DE VENTA (fila compacta) */}
+      <div className="relative isolate overflow-hidden rounded-[28px] border border-emerald-500/30 bg-gradient-to-r from-emerald-950/70 via-army-900/60 to-black/60 p-4 sm:p-5 backdrop-blur-2xl shadow-lift">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <span className="hidden shrink-0 items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300 border border-emerald-500/30 sm:inline-flex">
               <Sparkles size={11} /> Punto de Venta Integrado
             </span>
-            <h3 className="font-display text-xl sm:text-2xl font-bold text-sand-50">
+            <h3 className="truncate font-display text-base font-bold text-sand-50 sm:text-lg">
               ¡Agiliza tus ventas!
             </h3>
-            <p className="text-xs sm:text-sm text-sand-200/75 leading-relaxed">
-              Genera tickets de venta, despacha pedidos en mostrador y comparte comprobantes por WhatsApp en segundos.
-            </p>
-            <div className="pt-1">
-              <Link
-                href="/admin/venta"
-                className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-bold text-army-950 shadow transition hover:bg-sand-100 active:scale-95"
-              >
-                <span>Ir al Punto de Venta</span>
-                <span>→</span>
-              </Link>
-            </div>
           </div>
-
-          <div className="flex justify-center sm:justify-end">
-            <div className="relative flex h-28 w-28 items-center justify-center rounded-3xl bg-emerald-900/30 border border-emerald-500/40 p-4 shadow-lift">
-              <Smartphone size={56} className="text-emerald-300" />
-              <div className="absolute -bottom-1 -right-1 grid h-8 w-8 place-items-center rounded-full bg-emerald-500 text-black shadow-lg">
-                <CheckCircle2 size={18} className="text-army-950 stroke-[3] text-black" />
-              </div>
-            </div>
-          </div>
+          <Link
+            href="/admin/venta"
+            className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-bold text-army-950 shadow transition hover:bg-sand-100 active:scale-95"
+          >
+            <span>Ir al Punto de Venta</span>
+            <span>→</span>
+          </Link>
         </div>
       </div>
 
@@ -616,8 +605,8 @@ export default function DashboardHome() {
               </tr>
             </thead>
             <tbody>
-              {activeOrders.map((o) => (
-                <tr key={o.id} className="border-b border-white/5 last:border-0 hover:bg-white/[0.02] transition">
+              {displayOrders.map((o) => (
+                <tr key={o.id} className={`border-b border-white/5 last:border-0 hover:bg-white/[0.02] transition ${o.status === 'cancelled' ? 'opacity-50' : ''}`}>
                   <td className={td}>#{o.order_number}</td>
                   <td className={`${td} font-medium text-sand-50`}>{o.customer_name}</td>
                   <td className={td}>
