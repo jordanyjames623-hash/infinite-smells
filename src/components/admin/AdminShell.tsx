@@ -1099,7 +1099,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                   </span>
                   <div className="flex items-center gap-1">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
-                    <span className="text-[9px] uppercase tracking-wider text-sand-200/60 font-semibold truncate capitalize">
+                    <span className="text-[10px] uppercase tracking-wider text-sand-200/80 font-semibold truncate capitalize">
                       {profile.role}
                     </span>
                   </div>
@@ -1137,7 +1137,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
             {/* Selector de Sucursal y Acciones Rápidas (Desktop & Mobile) */}
             <div className="ml-auto flex items-center gap-2">
-              <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1.5 sm:px-3.5 sm:py-1.5 backdrop-blur-xl text-xs max-w-[170px] sm:max-w-none">
+              <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1.5 sm:px-3.5 sm:py-1.5 text-xs max-w-[170px] sm:max-w-none">
                 <StoreIcon size={13} className="text-emerald-400 shrink-0" />
                 <span className="hidden font-medium text-sand-200/40 sm:inline">Sucursal:</span>
                 <select
