@@ -104,7 +104,8 @@ body {
   header {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
-    background-color: rgba(14, 18, 14, 0.95) !important;
+    /* Header móvil 100% opaco: el 0.95 dejaba filtrar contenido bajo la barra fija y se veía borroso */
+    background-color: #07130b !important;
   }
   
   /* Eliminar sombras pesadas que causan lag en el scroll de iPhone */
