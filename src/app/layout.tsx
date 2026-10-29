@@ -2,13 +2,13 @@ import { RefreshHandler } from '@/components/common/RefreshHandler'
 import { PwaRegister } from '@/components/common/PwaRegister'
 import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'
-import { Cormorant_Garamond, Inter, Sora } from 'next/font/google'
+import { Inter, Sora } from 'next/font/google'
 import { headers } from 'next/headers'
 import './globals.css'
 
-const display = Cormorant_Garamond({
+const display = Sora({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
+  weight: ['500', '600', '700', '800'],
   variable: '--font-display',
   display: 'swap',
 })
@@ -46,7 +46,7 @@ export async function generateMetadata(): Promise<Metadata> {
     manifest: '/manifest.json',
     appleWebApp: {
       capable: true,
-      statusBarStyle: 'black-translucent',
+      statusBarStyle: 'black',
       title: tenantName,
     },
     icons: {
