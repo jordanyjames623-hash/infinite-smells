@@ -1256,6 +1256,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
           <LayoutGrid size={19} className={navOpen ? 'text-emerald-400' : 'text-sand-200/60'} />
           <span className="text-[10px] tracking-tight">Más</span>
         </button>
+      </nav>
+
       {/* Arco de opciones de venta (móvil) */}
       {salesArcOpen && (
         <>
