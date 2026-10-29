@@ -127,6 +127,13 @@ body {
   }
 }
 
+/* PWA instalada (standalone): la barra superior queda por debajo de la barra del sistema aunque safe-area falle */
+@media (display-mode: standalone) {
+  .admin-shell header {
+    padding-top: max(3.75rem, env(safe-area-inset-top)) !important;
+  }
+}
+
 
 
 
