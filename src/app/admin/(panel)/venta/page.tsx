@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -23,7 +23,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { MobileSalesWizard } from '@/components/admin/MobileSalesWizard'
 import { Badge, Field, Loading, Modal, PageTitle, td, th } from '@/components/admin/ui'
@@ -77,7 +77,7 @@ interface ExpenseSuccess {
   order_number?: number
 }
 
-export default function VentaPage() {
+function VentaPageContent() {
   const router = useRouter()
   const { supabase, companyId, storeId, myStores, company, activeTemplate, toast } = useAdmin()
   const [q, setQ] = useState('')
@@ -107,10 +107,21 @@ export default function VentaPage() {
   }
 
   // Selector principal del panel: 'sale' (Ventas) o 'expense' (Gastos)
-  const [mainTab, setMainTab] = useState<'sale' | 'expense'>('sale')
+  // El arco de ventas enlaza con ?tab=expense y ?mode=flash; se sincroniza al navegar
+  const searchParams = useSearchParams()
+  const [mainTab, setMainTab] = useState<'sale' | 'expense'>(() =>
+    searchParams.get('tab') === 'expense' ? 'expense' : 'sale'
+  )
 
   // Modalidad: 'pos' (inventario normal) o 'flash' (venta rápida sin inventario)
-  const [mode, setMode] = useState<'pos' | 'flash'>('pos')
+  const [mode, setMode] = useState<'pos' | 'flash'>(() =>
+    searchParams.get('mode') === 'flash' ? 'flash' : 'pos'
+  )
+
+  useEffect(() => {
+    setMainTab(searchParams.get('tab') === 'expense' ? 'expense' : 'sale')
+    setMode(searchParams.get('mode') === 'flash' ? 'flash' : 'pos')
+  }, [searchParams])
 
   // Estados para Venta Flash
   const [selectedFlashProduct, setSelectedFlashProduct] = useState<Item | null>(null)
@@ -2465,5 +2476,13 @@ export default function VentaPage() {
         />
       )}
     </div>
+  )
+}
+
+export default function VentaPage() {
+  return (
+    <Suspense fallback={null}>
+      <VentaPageContent />
+    </Suspense>
   )
 }

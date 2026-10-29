@@ -38,9 +38,11 @@ import {
   Truck,
   UserCog,
   Users,
+  TrendingDown,
   TrendingUp,
   Wallet,
   X,
+  Zap,
   MailCheck,
   LayoutGrid,
   Sparkles,
@@ -158,6 +160,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [tick, setTick] = useState(0)
   const [toastMsg, setToastMsg] = useState<{ msg: string; kind: 'ok' | 'err' } | null>(null)
   const [navOpen, setNavOpen] = useState(false)
+  const [salesArcOpen, setSalesArcOpen] = useState(false)
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
   const [adminTheme, setAdminTheme] = useState<'dark' | 'light'>('dark')
 
@@ -441,7 +444,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tick])
 
-  useEffect(() => setNavOpen(false), [pathname])
+  useEffect(() => { setNavOpen(false); setSalesArcOpen(false) }, [pathname])
 
   const isActive = useCallback(
     (href: string) => (href === '/admin' ? pathname === '/admin' : pathname.startsWith(href)),
@@ -927,7 +930,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
                   color: var(--admin-accent) !important;
                 }
                 .admin-shell nav a[title*="Crear Venta"],
-                .admin-shell nav a[title*="POS"] {
+                .admin-shell nav a[title*="POS"],
+                .admin-shell nav button[title*="Opciones de venta"] {
                   background: linear-gradient(135deg, var(--admin-primary), var(--admin-accent)) !important;
                   color: #ffffff !important;
                   box-shadow: 0 10px 25px -5px color-mix(in srgb, var(--admin-primary) 50%, transparent) !important;
@@ -1211,16 +1215,20 @@ export function AdminShell({ children }: { children: ReactNode }) {
           <span className="text-[10px] tracking-tight">Stock</span>
         </Link>
 
-        {/* Tab 3: BOTÓN CENTRAL FLOTANTE (CREAR VENTA / POS) */}
-        <Link
-          href="/admin/venta"
-          title="Crear Venta / POS"
+        {/* Tab 3: BOTÓN CENTRAL DE DESPLIEGUE (ARCO DE VENTAS) */}
+        <button
+          type="button"
+          title="Opciones de venta"
+          aria-label="Opciones de venta"
+          aria-expanded={salesArcOpen}
+          aria-haspopup="true"
+          onClick={() => setSalesArcOpen((v) => !v)}
           className={`-mt-5 grid h-12 w-12 place-items-center rounded-full bg-gradient-to-tr from-emerald-500 to-emerald-400 text-black shadow-lg shadow-emerald-500/30 active:scale-95 transition-all ${
             pathname.startsWith('/admin/venta') ? 'ring-2 ring-white/60' : ''
           }`}
         >
-          <ShoppingCart size={22} className="stroke-[2.2]" />
-        </Link>
+          {salesArcOpen ? <X size={22} className="stroke-[2.2]" /> : <ShoppingCart size={22} className="stroke-[2.2]" />}
+        </button>
 
         {/* Tab 4: Pedidos */}
         <Link
@@ -1238,7 +1246,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         {/* Tab 5: Más / Hub de Apps */}
         <button
           type="button"
-          onClick={() => setNavOpen((prev) => !prev)}
+          onClick={() => { setNavOpen((prev) => !prev); setSalesArcOpen(false) }}
           className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-center transition-all ${
             navOpen || (!['/admin', '/admin/inventario', '/admin/venta', '/admin/pedidos', '/admin/cotizaciones'].some((p) => pathname.startsWith(p)) && pathname !== '/admin')
               ? 'text-emerald-400 font-bold'
@@ -1248,7 +1256,37 @@ export function AdminShell({ children }: { children: ReactNode }) {
           <LayoutGrid size={19} className={navOpen ? 'text-emerald-400' : 'text-sand-200/60'} />
           <span className="text-[10px] tracking-tight">Más</span>
         </button>
-      </nav>
+      {/* Arco de opciones de venta (móvil) */}
+      {salesArcOpen && (
+        <>
+          <div
+            className="fixed inset-x-0 top-0 bottom-24 z-40 bg-black/60 lg:hidden"
+            onClick={() => setSalesArcOpen(false)}
+            aria-hidden="true"
+          />
+          <div className="fixed left-1/2 bottom-28 z-50 lg:hidden animate-fade-in" aria-label="Opciones de venta">
+            {[
+              { href: '/admin/venta?tab=expense', icon: TrendingDown, label: 'Gasto', x: -100, y: -50 },
+              { href: '/admin/venta?mode=flash', icon: Zap, label: 'Flash', x: -40, y: -105 },
+              { href: '/admin/venta', icon: ShoppingCart, label: 'Venta', x: 40, y: -105 },
+              { href: '/admin/cotizaciones', icon: FileText, label: 'Cotizaciones', x: 100, y: -50 },
+            ].map((opt) => (
+              <Link
+                key={opt.label}
+                href={opt.href}
+                onClick={() => setSalesArcOpen(false)}
+                className="absolute flex flex-col items-center gap-1"
+                style={{ transform: `translate(calc(-50% + ${opt.x}px), calc(-50% + ${opt.y}px))` }}
+              >
+                <span className="grid h-14 w-14 place-items-center rounded-full border border-emerald-500/40 bg-[#07130b] text-emerald-300 shadow-lift">
+                  <opt.icon size={24} className="stroke-[2.2]" />
+                </span>
+                <span className="whitespace-nowrap text-[10px] font-bold text-sand-50 drop-shadow">{opt.label}</span>
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
 
       {/* Cajón de Aplicaciones / App Hub Móvil (Bottom Sheet) */}
       {navOpen && (
