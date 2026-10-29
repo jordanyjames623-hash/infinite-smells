@@ -387,39 +387,37 @@ export default function DashboardHome() {
             </div>
           </div>
 
-          {/* Gran cifra principal: Ventas hoy */}
-          <div className="mt-3 sm:mt-4">
-            <p className="font-display text-4xl font-extrabold tracking-tight text-sand-50 sm:text-5xl tabular-nums">
-              {todayData.loading ? '…' : money(salesToday)}
-            </p>
-            <p className="mt-1 text-xs font-semibold uppercase tracking-wider text-sand-200/50">
-              Ventas hoy
-            </p>
+          {/* Fila 1: Ventas hoy al lado de Gastos hoy */}
+          <div className={`mt-3 sm:mt-4 grid gap-4 ${can('expenses', 'view') ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            <div>
+              <p className="font-display text-2xl font-bold tracking-tight text-sand-50 sm:text-3xl tabular-nums">
+                {todayData.loading ? '…' : money(salesToday)}
+              </p>
+              <p className="mt-1 text-xs font-semibold uppercase tracking-wider text-sand-200/50">
+                Ventas hoy
+              </p>
+            </div>
+            {can('expenses', 'view') && (
+              <div>
+                <p className="font-display text-2xl font-bold tracking-tight text-rose-400 sm:text-3xl tabular-nums">
+                  {todayData.loading ? '…' : money(expensesToday)}
+                </p>
+                <p className="mt-1 text-xs font-semibold text-sand-200/60">
+                  Gastos hoy
+                </p>
+              </div>
+            )}
           </div>
 
-          {/* Fila de sub-métricas protegida: Solo si tiene permiso financiero */}
-          {(canViewProfit || can('expenses', 'view')) && (
-            <div className={`mt-5 sm:mt-6 grid gap-4 border-t border-white/10 pt-4 sm:pt-5 ${canViewProfit && can('expenses', 'view') ? 'grid-cols-2' : 'grid-cols-1'}`}>
-              {canViewProfit && (
-                <div>
-                  <p className="font-display text-2xl font-bold tracking-tight text-emerald-400 sm:text-3xl tabular-nums">
-                    {todayData.loading ? '…' : money(balanceDisplay)}
-                  </p>
-                  <p className="mt-1 text-xs font-semibold text-sand-200/60">
-                    Balance Disponible
-                  </p>
-                </div>
-              )}
-              {can('expenses', 'view') && (
-                <div>
-                  <p className="font-display text-2xl font-bold tracking-tight text-rose-400 sm:text-3xl tabular-nums">
-                    {todayData.loading ? '…' : money(expensesToday)}
-                  </p>
-                  <p className="mt-1 text-xs font-semibold text-sand-200/60">
-                    Gastos hoy
-                  </p>
-                </div>
-              )}
+          {/* Fila 2: solo el Balance, el resultado de ventas y gastos */}
+          {canViewProfit && (
+            <div className="mt-5 sm:mt-6 border-t border-white/10 pt-4 sm:pt-5">
+              <p className="font-display text-3xl font-bold tracking-tight text-emerald-400 sm:text-4xl tabular-nums">
+                {todayData.loading ? '…' : money(balanceDisplay)}
+              </p>
+              <p className="mt-1 text-xs font-semibold text-sand-200/60">
+                Balance Disponible
+              </p>
             </div>
           )}
 
