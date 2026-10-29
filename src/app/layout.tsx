@@ -2,7 +2,7 @@ import { RefreshHandler } from '@/components/common/RefreshHandler'
 import { PwaRegister } from '@/components/common/PwaRegister'
 import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'
-import { Cormorant_Garamond, Inter } from 'next/font/google'
+import { Cormorant_Garamond, Inter, Sora } from 'next/font/google'
 import { headers } from 'next/headers'
 import './globals.css'
 
@@ -13,6 +13,12 @@ const display = Cormorant_Garamond({
   display: 'swap',
 })
 const sans = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap' })
+const sora = Sora({
+  subsets: ['latin'],
+  weight: ['500', '600', '700', '800'],
+  variable: '--font-sora',
+  display: 'swap',
+})
 
 export async function generateMetadata(): Promise<Metadata> {
   let tenantName = 'Infinite Smells'
@@ -60,7 +66,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="es" className={`${display.variable} ${sans.variable}`}>
+    <html lang="es" className={`${display.variable} ${sans.variable} ${sora.variable}`}>
       <body className="font-sans antialiased">
         <PwaRegister />
         <RefreshHandler />

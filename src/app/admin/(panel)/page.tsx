@@ -325,7 +325,7 @@ export default function DashboardHome() {
             <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-emerald-400 ring-2 ring-[#07130b]" />
           </div>
           <div>
-            <h1 className="font-display text-xl font-bold tracking-wide text-sand-50 sm:text-2xl">
+            <h1 className="font-sora text-xl font-bold tracking-wide text-sand-50 sm:text-2xl">
               {greeting}
             </h1>
             <p className="text-xs font-semibold text-sand-200/60 flex items-center gap-2">
@@ -371,7 +371,7 @@ export default function DashboardHome() {
 
         <div className="relative z-10">
           <div className="flex items-center justify-between">
-            <span className="font-display text-base font-semibold tracking-wide text-sand-100 sm:text-lg">
+            <span className="font-sora text-base font-semibold tracking-wide text-sand-100 sm:text-lg">
               {isOwner || isManager ? 'Tu negocio hoy' : 'Mis ventas de hoy'}
             </span>
             <div
@@ -390,7 +390,7 @@ export default function DashboardHome() {
           {/* Fila 1: Ventas hoy al lado de Gastos hoy */}
           <div className={`mt-3 sm:mt-4 grid gap-4 ${can('expenses', 'view') ? 'grid-cols-2' : 'grid-cols-1'}`}>
             <div>
-              <p className="font-display text-2xl font-bold tracking-tight text-sand-50 sm:text-3xl tabular-nums">
+              <p className="font-sora text-2xl font-bold tracking-tight text-sand-50 sm:text-3xl tabular-nums">
                 {todayData.loading ? '…' : money(salesToday)}
               </p>
               <p className="mt-1 text-xs font-semibold uppercase tracking-wider text-sand-200/50">
@@ -399,7 +399,7 @@ export default function DashboardHome() {
             </div>
             {can('expenses', 'view') && (
               <div>
-                <p className="font-display text-2xl font-bold tracking-tight text-rose-400 sm:text-3xl tabular-nums">
+                <p className="font-sora text-2xl font-bold tracking-tight text-rose-400 sm:text-3xl tabular-nums">
                   {todayData.loading ? '…' : money(expensesToday)}
                 </p>
                 <p className="mt-1 text-xs font-semibold text-sand-200/60">
@@ -412,7 +412,7 @@ export default function DashboardHome() {
           {/* Fila 2: solo el Balance, el resultado de ventas y gastos */}
           {canViewProfit && (
             <div className="mt-5 sm:mt-6 border-t border-white/10 pt-4 sm:pt-5">
-              <p className="font-display text-3xl font-bold tracking-tight text-emerald-400 sm:text-4xl tabular-nums">
+              <p className="font-sora text-3xl font-bold tracking-tight text-emerald-400 sm:text-4xl tabular-nums">
                 {todayData.loading ? '…' : money(balanceDisplay)}
               </p>
               <p className="mt-1 text-xs font-semibold text-sand-200/60">
@@ -435,7 +435,7 @@ export default function DashboardHome() {
       {/* 3. SECCIÓN: "DESCUBRE TODO LO QUE PUEDES HACER" (Filtrada por permisos del rol) */}
       <div className="space-y-3.5">
         <div className="flex items-center justify-between">
-          <h2 className="font-display text-lg font-bold tracking-wide text-stone-900 dark:text-sand-50 sm:text-xl">
+          <h2 className="font-sora text-lg font-bold tracking-wide text-stone-900 dark:text-sand-50 sm:text-xl">
             Accesos Rápidos
           </h2>
           {can('reports', 'view') && (
@@ -565,7 +565,7 @@ export default function DashboardHome() {
             <span className="hidden shrink-0 items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300 border border-emerald-500/30 sm:inline-flex">
               <Sparkles size={11} /> Punto de Venta Integrado
             </span>
-            <h3 className="truncate font-display text-base font-bold text-sand-50 sm:text-lg">
+            <h3 className="truncate font-sora text-base font-bold text-sand-50 sm:text-lg">
               ¡Agiliza tus ventas!
             </h3>
           </div>
@@ -582,7 +582,7 @@ export default function DashboardHome() {
       {/* 5. MOVIMIENTOS RECIENTES */}
       <div className="space-y-3 pt-2">
         <div className="flex items-center justify-between">
-          <h3 className="font-display text-lg font-bold tracking-wide text-sand-50 sm:text-xl">
+          <h3 className="font-sora text-lg font-bold tracking-wide text-sand-50 sm:text-xl">
             Movimientos recientes de hoy
           </h3>
           <Link href="/admin/pedidos" className="text-xs font-semibold text-emerald-400 hover:underline">
@@ -654,7 +654,7 @@ export default function DashboardHome() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm animate-fade-in">
           <div className="w-full max-w-md rounded-3xl border border-white/10 bg-[#07130b] p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <h3 className="font-display text-lg font-bold text-sand-50">Centro de Operaciones</h3>
+              <h3 className="font-sora text-lg font-bold text-sand-50">Centro de Operaciones</h3>
               <button
                 type="button"
                 onClick={() => setShowHelp(false)}
