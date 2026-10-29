@@ -1270,7 +1270,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             {[
               { href: '/admin/venta?tab=expense', icon: TrendingDown, label: 'Gasto', x: -100, y: -50 },
               { href: '/admin/venta?mode=flash', icon: Zap, label: 'Flash', x: -40, y: -105 },
-              { href: '/admin/venta', icon: ShoppingCart, label: 'Venta', x: 40, y: -105 },
+              { href: '/admin/venta?wizard=productos', icon: ShoppingCart, label: 'Venta', x: 40, y: -105 },
               { href: '/admin/cotizaciones', icon: FileText, label: 'Cotizaciones', x: 100, y: -50 },
             ].map((opt) => (
               <Link

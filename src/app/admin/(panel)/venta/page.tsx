@@ -1113,6 +1113,7 @@ function VentaPageContent() {
             setMainTab('expense')
           }}
           toast={toast}
+          initialStep={searchParams.get('wizard') === 'productos' ? 1 : 0}
         />
       )}
 
