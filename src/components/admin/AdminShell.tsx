@@ -625,10 +625,35 @@ export function AdminShell({ children }: { children: ReactNode }) {
     setShellOtpErr('')
     setShellOtpBusy(true)
     try {
-      let verifyRes = await supabase.auth.verifyOtp({
+      const verifyRes = await supabase.auth.verifyOtp({
         email: unconfirmedEmail,
-    token: <redacted>s.length === 0) return null
+        token: shellOtpCode,
+        type: 'email',
+      })
+      if (verifyRes.error) {
+        setShellOtpErr(verifyRes.error.message)
+        return
+      }
+      setUnconfirmedEmail(null)
+      setShellOtpCode('')
+      setTick((t) => t + 1)
+    } catch {
+      setShellOtpErr('No se pudo verificar el código. Inténtalo de nuevo.')
+    } finally {
+      setShellOtpBusy(false)
+    }
+  }
 
+  const navList = (
+    <nav className="space-y-4">
+      {NAV_GROUPS.map((group) => {
+        const visibleItems = group.items.filter((item) => {
+          if (item.superAdminOnly && !isSuperAdmin) return false
+          if (item.min && RANK[profile?.role ?? 'employee'] < RANK[item.min]) return false
+          if (item.module && !can(item.module, 'view')) return false
+          return true
+        })
+        if (visibleItems.length === 0) return null
         const isCollapsed = Boolean(collapsedGroups[group.title])
 
         return (
