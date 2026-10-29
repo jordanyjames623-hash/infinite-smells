@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   manifest: '/manifest-admin.json',
   appleWebApp: {
     capable: true,
-    statusBarStyle: 'black-translucent',
+    statusBarStyle: 'black',
     title: 'Infinite Smells Admin',
   },
 }
