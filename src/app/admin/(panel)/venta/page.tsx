@@ -1573,7 +1573,7 @@ function VentaPageContent() {
                 type="button"
                 className="btn-primary w-full !py-3.5"
                 disabled={busy || cartLines.length === 0 || !!err}
-                onClick={charge}
+                onClick={() => void charge()}
               >
                 {busy ? 'Registrando…' : 'Cobrar y registrar venta'}
               </button>
