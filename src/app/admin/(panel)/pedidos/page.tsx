@@ -192,6 +192,24 @@ export default function PedidosPage() {
         setTargetLoadingStatus(null)
         return toast(res.error || errMsg(rpcErr), 'err')
       }
+      // La acción del servidor no corrió (fallback directo): si se canceló un pedido
+      // que tenía stock descontado, devolverlo aquí (la RPC directa no lo devuelve).
+      if (next === 'cancelled' && o.status !== 'pending' && o.status !== 'cancelled') {
+        for (const item of o.order_items || []) {
+          if (!item.product_id) continue
+          try {
+            await supabase.rpc('adjust_inventory', {
+              p_product: item.product_id,
+              p_store: o.store_id,
+              p_delta: Math.abs(Number(item.quantity) || 1),
+              p_reason: 'return',
+              p_note: `Cancelación/Devolución Pedido #${o.order_number}`,
+            })
+          } catch (err) {
+            console.warn('Aviso restaurando inventario en cliente:', err)
+          }
+        }
+      }
     }
 
     setBusy(false)
