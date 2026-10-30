@@ -135,7 +135,7 @@ export default function ClientesPage() {
     const isCredit = Boolean(c.credit_enabled || c.notes?.includes('[CREDITO:HABILITADO]'))
     const creditLimit = c.credit_limit ? String(c.credit_limit) : ''
     const discountVal =
-      c.discount_percent !== undefined && c.discount_percent !== null
+      c.discount_percent !== undefined && c.discount_percent !== null && Number(c.discount_percent) > 0
         ? String(c.discount_percent)
         : (c.customer_codes?.find((k) => k.active && Number(k.discount_percent) > 0)?.discount_percent !== undefined
             ? String(c.customer_codes.find((k) => k.active && Number(k.discount_percent) > 0)?.discount_percent)
