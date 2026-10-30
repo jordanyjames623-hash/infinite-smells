@@ -427,7 +427,10 @@ function VentaPageContent() {
     if (found && found.id !== customerId) {
       setCustomerId(found.id)
     }
-  }, [code, customers.data, customerId])
+    // Solo al escribir el código: si la lista de clientes recarga, no se
+    // vuelve a imponer el cliente del código por encima de una selección manual.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code])
 
   // Vista previa del total POS: la calcula el servidor
   useEffect(() => {

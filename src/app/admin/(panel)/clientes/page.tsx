@@ -272,6 +272,10 @@ export default function ClientesPage() {
           delete payload.discount_percent
           delete payload.customer_type
           delete payload.wholesale_tier
+          // La base de datos no tiene las columnas nuevas: se guarda sin
+          // esos campos, pero se avisa en vez de callar (antes el descuento
+          // se perdía y el aviso decía "Cliente guardado").
+          toast('Aviso: faltan columnas nuevas en la base de datos; el descuento, el tipo y el crédito no se guardaron.', 'err')
           if (id) await run(supabase.from('customers').update(payload).eq('id', id))
           else id = (await one<{ id: string }>(supabase.from('customers').insert(payload).select('id').single())).id
         } else {
