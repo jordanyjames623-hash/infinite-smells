@@ -169,7 +169,7 @@ export default function InventarioPage() {
   async function save() {
     if (!dlg) return
     let delta = Math.round(Number(qty))
-    if (!delta) return toast('Escribe una cantidad', 'err')
+    if (qty.trim() === '' || Number.isNaN(delta)) return toast('Escribe una cantidad', 'err')
     if (dlg.mode === 'restock') delta = Math.abs(delta)
     setBusy(true)
     try {
@@ -627,9 +627,17 @@ export default function InventarioPage() {
           <div className="space-y-4">
             <Field
               label={dlg.mode === 'restock' ? 'Unidades que entran' : 'Cambio (usa negativo para restar)'}
-              hint={`Existencia actual: ${stock.get(dlg.product.id) ?? 0}`}
+              hint={`Existencia actual: ${stock.get(dlg.product.id) ?? 0}${qty.trim() !== '' && !Number.isNaN(Number(qty)) ? ` → quedaría en ${(stock.get(dlg.product.id) ?? 0) + (dlg.mode === 'restock' ? Math.abs(Math.round(Number(qty))) : Math.round(Number(qty)))}` : ''}`}
             >
-              <input className="field" type="number" step="1" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} autoFocus />
+              <div className="flex gap-2">
+                <input className="field flex-1" type="number" step="1" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} autoFocus />
+                {dlg.mode === 'adjustment' && (
+                  <div className="flex gap-1">
+                    <button type="button" className="btn-ghost btn-sm" title="Restar" onClick={() => setQty((v) => String(-Math.abs(Math.round(Number(v) || 0))))}>−</button>
+                    <button type="button" className="btn-ghost btn-sm" title="Sumar" onClick={() => setQty((v) => String(Math.abs(Math.round(Number(v) || 0))))}>+</button>
+                  </div>
+                )}
+              </div>
             </Field>
             <Field label="Nota (opcional)">
               <input className="field" value={note} onChange={(e) => setNote(e.target.value)} />
