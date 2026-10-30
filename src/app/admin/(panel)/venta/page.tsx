@@ -162,6 +162,10 @@ function VentaPageContent() {
   // botones Anular/Eliminar sin efecto aparente)
   const [saleToCancel, setSaleToCancel] = useState<string | null>(null)
   const [expenseToDelete, setExpenseToDelete] = useState<string | null>(null)
+  // Piso de venta (costo + 30%): si el servidor rechaza por debajo del
+  // mínimo, se pide la contraseña del admin para autorizar y reintentar.
+  const [floorBreach, setFloorBreach] = useState<{ lines: { name: string; floor: number; finalUnitPrice: number }[]; canBypass: boolean } | null>(null)
+  const [floorPassword, setFloorPassword] = useState('')
 
   // Campos para editar gasto
   const [editExpConcept, setEditExpConcept] = useState('')
@@ -509,7 +513,9 @@ function VentaPageContent() {
 
   const calculatedTotal = Math.max(0, calculatedSubtotal - calculatedDiscount)
 
-  async function charge() {
+  async function charge(floorBypassPassword?: string | null) {
+    // onClick pasa el evento como primer argumento: solo se acepta string.
+    const bypass = typeof floorBypassPassword === 'string' ? floorBypassPassword : null
     if (!storeId) return toast('Selecciona un punto de venta', 'err')
     if (cartLines.length === 0) return
     if (pay === 'credito') {
@@ -556,9 +562,16 @@ function VentaPageContent() {
       discountAmount: appliedDiscount,
       notes: fullNotes || null,
       isCredit: pay === 'credito',
+      floorBypassPassword: bypass ?? null,
     })
 
     setBusy(false)
+    const breach = (res as any).floorBreach as { lines: { name: string; floor: number; finalUnitPrice: number }[]; canBypass: boolean } | undefined
+    if (breach) {
+      setFloorBreach(breach)
+      setFloorPassword('')
+      return
+    }
     if (!res.success || !res.order) return toast(res.error || 'Error al procesar la venta', 'err')
     toast(`Venta #${res.order.order_number} registrada · ${money(res.order.total)}`)
 
@@ -2167,6 +2180,50 @@ function VentaPageContent() {
           <p className="text-sm text-sand-200">
             ¿Seguro que deseas eliminar este gasto operativo? Esta acción no se puede deshacer.
           </p>
+        </Modal>
+      )}
+
+      {/* MODAL: AUTORIZAR VENTA POR DEBAJO DEL MÍNIMO (costo + 30%) */}
+      {floorBreach && (
+        <Modal
+          title="Venta por debajo del mínimo"
+          onClose={() => !busy && setFloorBreach(null)}
+          footer={
+            <>
+              <button type="button" className="btn-ghost btn-sm" onClick={() => setFloorBreach(null)} disabled={busy}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn-primary btn-sm font-bold shadow-lift cursor-pointer"
+                disabled={busy || !floorBreach.canBypass || !floorPassword}
+                onClick={() => { const pw = floorPassword; setFloorBreach(null); setFloorPassword(''); void charge(pw) }}
+              >
+                {busy ? 'Verificando…' : 'Autorizar y registrar'}
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <p className="text-sm text-sand-200">
+              El precio quedaría por debajo del mínimo (costo + 30%). Solo un administrador puede autorizarlo con su contraseña.
+            </p>
+            <ul className="space-y-1 text-sm">
+              {floorBreach.lines.map((l) => (
+                <li key={l.name} className="flex justify-between gap-2">
+                  <span>{l.name}</span>
+                  <span className="whitespace-nowrap">mín. {money(l.floor)} · quedaría en {money(l.finalUnitPrice)}</span>
+                </li>
+              ))}
+            </ul>
+            {floorBreach.canBypass ? (
+              <Field label="Contraseña de administrador">
+                <input className="field" type="password" value={floorPassword} onChange={(e) => setFloorPassword(e.target.value)} autoFocus autoComplete="current-password" />
+              </Field>
+            ) : (
+              <p className="text-sm text-amber-300">Tu cuenta no puede autorizar esto. Pide a un administrador que lo autorice.</p>
+            )}
+          </div>
         </Modal>
       )}
 
