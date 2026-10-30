@@ -64,6 +64,7 @@ interface Props {
   onOpenQuotation: () => void
   onOpenExpense: () => void
   toast: (msg: string, kind?: 'ok' | 'err') => void
+  initialStep?: 0 | 1 | 2 | 3
 }
 
 export function MobileSalesWizard({
@@ -76,13 +77,19 @@ export function MobileSalesWizard({
   onOpenQuotation,
   onOpenExpense,
   toast,
+  initialStep,
 }: Props) {
   // Pasos:
   // 0: Selector de modalidad (Venta productos, Flash, Cotización o Gastos)
   // 1: Selección de productos con steppers [+] y [-]
   // 2: Confirmación de precios y cantidades (precios editables)
   // 3: Cierre de venta (tipo de pago, cliente, crédito, descuento y submit)
-  const [step, setStep] = useState<0 | 1 | 2 | 3>(0)
+  const [step, setStep] = useState<0 | 1 | 2 | 3>(initialStep ?? 0)
+
+  // Si el enlace trae un paso inicial (arco de ventas), sincronizar al navegar
+  useEffect(() => {
+    setStep(initialStep ?? 0)
+  }, [initialStep])
 
   // Estado de cantidades seleccionadas { [productId]: number }
   const [cartMap, setCartMap] = useState<Record<string, number>>({})
