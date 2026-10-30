@@ -1058,7 +1058,7 @@ export default function CotizacionesPage() {
             <button
               type="button"
               disabled={busy || cartList.length === 0}
-              onClick={handleGenerateQuote}
+              onClick={() => void handleGenerateQuote()}
               className="w-full flex items-center justify-center gap-2 rounded-2xl bg-amber-500 hover:bg-amber-400 text-black font-bold py-3.5 px-4 shadow-lg transition active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none text-sm"
             >
               <FileText size={17} />
