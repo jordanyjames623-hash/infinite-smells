@@ -22,6 +22,90 @@ const DISCOUNT_CEILINGS_BY_ROLE: Record<string, number> = {
   admin: 50,
 }
 
+// PISO DE VENTA (pedido JC 2026-10-30): el precio final por producto nunca
+// baja de costo x 1.30. Solo aplica a rebajas discrecionales (descuento del
+// pedido y precio manual por debajo del precio de nivel); el precio de lista
+// (PVP o mayorista) no se toca. Por debajo del piso, solo un admin puede
+// autorizar con su propia contraseña de login (bypass de un solo uso).
+const PRICE_FLOOR_MARGIN = 0.3
+
+interface FloorBreachLine {
+  name: string
+  floor: number
+  finalUnitPrice: number
+}
+
+interface FloorBreach {
+  lines: FloorBreachLine[]
+  canBypass: boolean
+}
+
+function floorForProduct(cost: number, pvp: number): number | null {
+  // Costo registrado en product_costs; si no hay, 65% del PVP (mismo
+  // fallback que usan los reportes de ganancias).
+  const base = cost > 0 ? cost : Math.round(pvp * 0.65)
+  if (base <= 0) return null
+  return Math.ceil(base * (1 + PRICE_FLOOR_MARGIN))
+}
+
+async function getFloorMap(admin: any, productIds: string[], prodMap: Map<string, any>): Promise<Map<string, number>> {
+  const floors = new Map<string, number>()
+  if (productIds.length === 0) return floors
+  const { data: costRows } = await admin.from('product_costs').select('product_id, unit_cost').in('product_id', productIds)
+  const costMap = new Map<string, number>(((costRows || []) as any[]).map((c: any) => [c.product_id, Number(c.unit_cost || 0)]))
+  for (const id of productIds) {
+    const floor = floorForProduct(costMap.get(id) || 0, Number(prodMap.get(id)?.price || 0))
+    if (floor !== null) floors.set(id, floor)
+  }
+  return floors
+}
+
+function floorBreachForLines(
+  pricedItems: ServerPricedItem[],
+  discount: number,
+  subtotal: number,
+  floors: Map<string, number>,
+): FloorBreachLine[] {
+  const breaches: FloorBreachLine[] = []
+  for (const it of pricedItems) {
+    if (!it.productId) continue
+    const floor = floors.get(it.productId)
+    if (!floor) continue
+    const lineSubtotal = it.unitPrice * it.quantity
+    const allocated = subtotal > 0 ? (discount * lineSubtotal) / subtotal : 0
+    // Sin rebaja en esta línea no hay nada que controlar: el precio de
+    // lista (PVP o mayorista) no se toca, solo las rebajas.
+    if (allocated <= 0) continue
+    const finalUnit = (lineSubtotal - allocated) / it.quantity
+    if (finalUnit < floor) breaches.push({ name: it.name, floor, finalUnitPrice: Math.round(finalUnit) })
+  }
+  return breaches
+}
+
+function floorBreachMessage(lines: FloorBreachLine[]): string {
+  const detail = lines.map((l) => `${l.name} (mín. RD$${l.floor.toLocaleString('es-DO')})`).join(', ')
+  return `El precio quedaría por debajo del mínimo (costo + 30%): ${detail}. Solo un administrador puede autorizarlo con su contraseña.`
+}
+
+// Verifica la contraseña contra Supabase Auth sin crear sesión: es solo
+// una llamada de token que se descarta (no se guarda nada).
+async function verifyFloorBypassPassword(email: string | null, password: string): Promise<boolean> {
+  if (!email || !password) return false
+  try {
+    const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim()
+    const key = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim()
+    if (!url || !key) return false
+    const res = await fetch(`${url}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ email, password }),
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
 interface ServerPricedItem {
   productId: string | null
   name: string
@@ -52,7 +136,8 @@ async function priceItemsFromServer(
   items: { productId?: string | null; name: string; sku?: string | null; quantity: number; unitPrice?: number; price?: number }[],
   callerRole: string,
   manualPriceReason: string | null,
-): Promise<{ items: ServerPricedItem[]; subtotal: number; manualOverrides: ServerPricedItem[]; error?: string }> {
+  allowBelowFloor: boolean = false,
+): Promise<{ items: ServerPricedItem[]; subtotal: number; manualOverrides: ServerPricedItem[]; floors: Map<string, number>; error?: string; floorBreach?: FloorBreach }> {
   // Nivel mayorista del cliente (si lo hay). La columna wholesale_tier vive
   // en customers; si la consulta falla, se vende a PVP (fail-closed).
   let tier: 1 | 2 | null = null
@@ -85,6 +170,8 @@ async function priceItemsFromServer(
   }
   const { data: prods, error: prodsError } = await prodsQ
   const prodMap = new Map<string, any>((prods || []).map((p: any) => [p.id, p]))
+  // Piso de venta (costo x 1.30) por producto, para validar rebajas.
+  const floors = await getFloorMap(admin, ids, prodMap)
 
   const { data: wsRow1 } = await admin.from('settings').select('value').eq('key', 'product_wholesale_prices').maybeSingle()
   const { data: wsRow2 } = await admin.from('settings').select('value').eq('key', 'product_wholesale_prices_2').maybeSingle()
@@ -114,16 +201,16 @@ async function priceItemsFromServer(
         subtotal += requested * qty
         continue
       }
-      return { items: [], subtotal: 0, manualOverrides: [], error: `La línea "${it.name}" no tiene producto: solo un admin puede venderla indicando el motivo.` }
+      return { items: [], subtotal: 0, manualOverrides: [], floors, error: `La línea "${it.name}" no tiene producto: solo un admin puede venderla indicando el motivo.` }
     }
 
     const prod = prodMap.get(it.productId)
     if (!prod) {
       console.error('[priceItemsFromServer] producto no encontrado', { companyId, buscados: ids.length, encontrados: (prods || []).length, errorDB: prodsError?.message || null, productId: it.productId })
-      return { items: [], subtotal: 0, manualOverrides: [], error: `Producto "${it.name}" no encontrado en esta empresa. [diag: empresa=${companyId} buscados=${ids.length} encontrados=${(prods || []).length} errorDB=${prodsError?.message || 'ninguno'}]` }
+      return { items: [], subtotal: 0, manualOverrides: [], floors, error: `Producto "${it.name}" no encontrado en esta empresa. [diag: empresa=${companyId} buscados=${ids.length} encontrados=${(prods || []).length} errorDB=${prodsError?.message || 'ninguno'}]` }
     }
     if (prod.active === false) {
-      return { items: [], subtotal: 0, manualOverrides: [], error: `Producto "${it.name}" no está activo para la venta.` }
+      return { items: [], subtotal: 0, manualOverrides: [], floors, error: `Producto "${it.name}" no está activo para la venta.` }
     }
 
     // Precio válido: el de su nivel si el cliente tiene nivel mayorista;
@@ -139,20 +226,26 @@ async function priceItemsFromServer(
     const expected = allowedPrices[0] ?? pvp
     if (!allowedPrices.includes(requested)) {
       if (callerRole === 'admin' && manualPriceReason?.trim()) {
+        // Piso de venta: un precio manual por debajo de costo x 1.30 exige
+        // autorización con contraseña (salvo bypass ya verificado).
+        const floor = floors.get(it.productId)
+        if (floor !== undefined && requested < floor && !allowBelowFloor) {
+          return { items: [], subtotal: 0, manualOverrides: [], floors, floorBreach: { lines: [{ name: it.name, floor, finalUnitPrice: requested }], canBypass: callerRole === 'admin' } }
+        }
         const line: ServerPricedItem = { productId: it.productId, name: it.name, sku: it.sku || null, quantity: qty, unitPrice: requested, manualOverride: true }
         priced.push(line)
         manualOverrides.push(line)
         subtotal += requested * qty
         continue
       }
-      return { items: [], subtotal: 0, manualOverrides: [], error: `El precio de "${it.name}" cambió: en servidor es RD$${expected.toLocaleString('es-DO')} (recibido RD$${requested.toLocaleString('es-DO')}). Actualiza el POS e intenta de nuevo.` }
+      return { items: [], subtotal: 0, manualOverrides: [], floors, error: `El precio de "${it.name}" cambió: en servidor es RD$${expected.toLocaleString('es-DO')} (recibido RD$${requested.toLocaleString('es-DO')}). Actualiza el POS e intenta de nuevo.` }
     }
 
     priced.push({ productId: it.productId, name: it.name, sku: it.sku || null, quantity: qty, unitPrice: requested, manualOverride: false })
     subtotal += requested * qty
   }
 
-  return { items: priced, subtotal, manualOverrides }
+  return { items: priced, subtotal, manualOverrides, floors }
 }
 
 function discountCeilingForRole(role: string): number {
@@ -1012,6 +1105,9 @@ export interface QuotationInput {
   notes?: string | null
   // SEC-024: motivo obligatorio para aceptar un precio distinto al de servidor (solo admin).
   manualPriceReason?: string | null
+  // Piso de venta: contraseña de login del admin para autorizar por debajo
+  // del mínimo (costo + 30%). Solo se usa cuando el precio lo exige.
+  floorBypassPassword?: string | null
 }
 
 export async function createQuotationOrder(params: QuotationInput) {
@@ -1051,6 +1147,21 @@ export async function createQuotationOrder(params: QuotationInput) {
     }
     const companyId = auth.effectiveCompanyId
 
+    // Piso de venta (costo + 30%): si se trae contraseña de autorización,
+    // se verifica (solo admin, contra su propio login) antes de preciar.
+    const canBypassFloor = profile.role === 'admin'
+    let allowBelowFloor = false
+    if (params.floorBypassPassword) {
+      if (!canBypassFloor) {
+        return { success: false, error: 'Solo un administrador puede autorizar ventas por debajo del mínimo (costo + 30%).' }
+      }
+      const okPassword = await verifyFloorBypassPassword(user.email || null, params.floorBypassPassword)
+      if (!okPassword) {
+        return { success: false, error: 'Contraseña incorrecta: no se autorizó la venta por debajo del mínimo.' }
+      }
+      allowBelowFloor = true
+    }
+
     // SEC-024: precios recalculados en servidor (el cliente ya no impone el precio).
     const pricedQuote = await priceItemsFromServer(
       admin,
@@ -1059,7 +1170,11 @@ export async function createQuotationOrder(params: QuotationInput) {
       params.items,
       profile.role,
       params.manualPriceReason || null,
+      allowBelowFloor,
     )
+    if (pricedQuote.floorBreach) {
+      return { success: false, error: floorBreachMessage(pricedQuote.floorBreach.lines), floorBreach: pricedQuote.floorBreach }
+    }
     if (pricedQuote.error) {
       return { success: false, error: pricedQuote.error }
     }
@@ -1068,6 +1183,13 @@ export async function createQuotationOrder(params: QuotationInput) {
     const ceilingQuote = Math.floor((subtotal * discountCeilingForRole(profile.role)) / 100)
     if (discount > ceilingQuote) {
       return { success: false, error: `El descuento RD$${discount.toLocaleString('es-DO')} supera tu techo (${discountCeilingForRole(profile.role)}%: RD$${ceilingQuote.toLocaleString('es-DO')}).` }
+    }
+    // Piso de venta: el descuento no puede dejar ninguna línea por debajo
+    // de costo x 1.30 (salvo bypass autorizado).
+    const discountBreaches = floorBreachForLines(pricedQuote.items, discount, subtotal, pricedQuote.floors)
+    if (discountBreaches.length > 0 && !allowBelowFloor) {
+      const breach: FloorBreach = { lines: discountBreaches, canBypass: canBypassFloor }
+      return { success: false, error: floorBreachMessage(discountBreaches), floorBreach: breach }
     }
     const total = Math.max(0, subtotal - discount)
 
@@ -1131,7 +1253,7 @@ export async function createQuotationOrder(params: QuotationInput) {
         modulo: 'cotizaciones',
         accion: 'CREATE',
         registro_id: String(order.order_number),
-        detalle: { id: order.id, order_number: order.order_number, cliente: order.customer_name, total: order.total, descuento: discount, preciosManuales: pricedQuote.manualOverrides.map((m) => ({ producto: m.name, precio: m.unitPrice })), motivoPrecioManual: params.manualPriceReason || null },
+        detalle: { id: order.id, order_number: order.order_number, cliente: order.customer_name, total: order.total, descuento: discount, preciosManuales: pricedQuote.manualOverrides.map((m) => ({ producto: m.name, precio: m.unitPrice })), motivoPrecioManual: params.manualPriceReason || null, pisoAutorizado: allowBelowFloor || undefined },
       })
     } catch (auditErr: any) {
       console.error('[AUDITORIA] Error registrando creación de cotización:', auditErr?.message)
@@ -1887,6 +2009,9 @@ export interface CustomPosSaleInput {
   advanceAmount?: number
   // SEC-024: motivo obligatorio para aceptar un precio distinto al de servidor (solo admin).
   manualPriceReason?: string | null
+  // Piso de venta: contraseña de login del admin para autorizar por debajo
+  // del mínimo (costo + 30%). Solo se usa cuando el precio lo exige.
+  floorBypassPassword?: string | null
 }
 
 export async function createCustomPosOrder(params: CustomPosSaleInput) {
@@ -1926,6 +2051,21 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
     const companyId = auth.effectiveCompanyId
 
     // SEC-024: precios recalculados en servidor (el cliente ya no impone el precio).
+    // Piso de venta (costo + 30%): si se trae contraseña de autorización,
+    // se verifica (solo admin, contra su propio login) antes de preciar.
+    const canBypassFloor = profile.role === 'admin'
+    let allowBelowFloor = false
+    if (params.floorBypassPassword) {
+      if (!canBypassFloor) {
+        return { success: false, error: 'Solo un administrador puede autorizar ventas por debajo del mínimo (costo + 30%).' }
+      }
+      const okPassword = await verifyFloorBypassPassword(user.email || null, params.floorBypassPassword)
+      if (!okPassword) {
+        return { success: false, error: 'Contraseña incorrecta: no se autorizó la venta por debajo del mínimo.' }
+      }
+      allowBelowFloor = true
+    }
+
     const pricedPos = await priceItemsFromServer(
       admin,
       companyId,
@@ -1933,7 +2073,11 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
       params.items,
       profile.role,
       params.manualPriceReason || null,
+      allowBelowFloor,
     )
+    if (pricedPos.floorBreach) {
+      return { success: false, error: floorBreachMessage(pricedPos.floorBreach.lines), floorBreach: pricedPos.floorBreach }
+    }
     if (pricedPos.error) {
       return { success: false, error: pricedPos.error }
     }
@@ -1942,6 +2086,13 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
     const ceilingPos = Math.floor((subtotal * discountCeilingForRole(profile.role)) / 100)
     if (discount > ceilingPos) {
       return { success: false, error: `El descuento RD$${discount.toLocaleString('es-DO')} supera tu techo (${discountCeilingForRole(profile.role)}%: RD$${ceilingPos.toLocaleString('es-DO')}).` }
+    }
+    // Piso de venta: el descuento no puede dejar ninguna línea por debajo
+    // de costo x 1.30 (salvo bypass autorizado).
+    const discountBreaches = floorBreachForLines(pricedPos.items, discount, subtotal, pricedPos.floors)
+    if (discountBreaches.length > 0 && !allowBelowFloor) {
+      const breach: FloorBreach = { lines: discountBreaches, canBypass: canBypassFloor }
+      return { success: false, error: floorBreachMessage(discountBreaches), floorBreach: breach }
     }
     const total = Math.max(0, subtotal - discount)
 
@@ -2170,7 +2321,7 @@ export async function createCustomPosOrder(params: CustomPosSaleInput) {
           modulo: 'ventas',
           accion: 'CREATE',
           registro_id: String(order.order_number),
-          detalle: { id: order.id, order_number: order.order_number, cliente: order.customer_name, total: order.total, descuento: discount, rol: profile.role, preciosManuales: pricedPos.manualOverrides.map((m) => ({ producto: m.name, precio: m.unitPrice })), motivoPrecioManual: params.manualPriceReason || null },
+          detalle: { id: order.id, order_number: order.order_number, cliente: order.customer_name, total: order.total, descuento: discount, rol: profile.role, preciosManuales: pricedPos.manualOverrides.map((m) => ({ producto: m.name, precio: m.unitPrice })), motivoPrecioManual: params.manualPriceReason || null, pisoAutorizado: allowBelowFloor || undefined },
         })
       } catch (auditErr: any) {
         console.error('[AUDITORIA] Error registrando venta POS:', auditErr?.message)
