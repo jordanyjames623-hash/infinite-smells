@@ -144,13 +144,23 @@ async function priceItemsFromServer(
   if (customerId) {
     const { data: cust } = await admin
       .from('customers')
-      .select('id, wholesale_tier')
+      .select('id, wholesale_tier, customer_type, notes')
       .eq('id', customerId)
       .eq('company_id', companyId)
       .maybeSingle()
-    const rawTier = String((cust as any)?.wholesale_tier ?? '').toLowerCase()
-    if (rawTier.includes('2')) tier = 2
-    else if (rawTier.includes('1') || rawTier.includes('mayor')) tier = 1
+    // El nivel solo aplica si el cliente ES mayorista: un wholesale_tier
+    // con valor por defecto (p. ej. 1) en un cliente final no es un nivel.
+    // Sin esta puerta, cualquier valor 1 convierte al cliente en Nivel 1.
+    const isWholesale = Boolean(
+      (cust as any)?.customer_type === 'wholesale' ||
+      (cust as any)?.notes?.includes('[TIPO:MAYORISTA]') ||
+      (cust as any)?.notes?.includes('[MAYORISTA]'),
+    )
+    if (isWholesale) {
+      const rawTier = String((cust as any)?.wholesale_tier ?? '').toLowerCase()
+      if (rawTier.includes('2')) tier = 2
+      else if (rawTier.includes('1') || rawTier.includes('mayor')) tier = 1
+    }
   }
 
   const ids = items.map((it) => it.productId).filter(Boolean) as string[]
