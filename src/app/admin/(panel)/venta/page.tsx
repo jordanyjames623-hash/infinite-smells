@@ -157,6 +157,12 @@ function VentaPageContent() {
   const [editingSale, setEditingSale] = useState<HistoryRecord | null>(null)
   const [savingEdit, setSavingEdit] = useState(false)
 
+  // Confirmaciones con modal propio (sin confirm() nativo: el diálogo nativo no responde
+  // de forma fiable en automatización ni en algunos navegadores móviles y dejaba los
+  // botones Anular/Eliminar sin efecto aparente)
+  const [saleToCancel, setSaleToCancel] = useState<string | null>(null)
+  const [expenseToDelete, setExpenseToDelete] = useState<string | null>(null)
+
   // Campos para editar gasto
   const [editExpConcept, setEditExpConcept] = useState('')
   const [editExpCategory, setEditExpCategory] = useState('')
@@ -935,15 +941,15 @@ function VentaPageContent() {
     }
   }
 
-  // Eliminar gasto
+  // Eliminar gasto (la confirmación la pide el modal propio, no confirm() nativo)
   async function handleDeleteExpense(id: string) {
-    if (!confirm('¿Seguro que deseas eliminar este gasto operativo?')) return
     setSavingEdit(true)
     try {
       const res = await deleteExpenseRecord(id)
       if (!res.success) return toast(res.error || 'Error al eliminar', 'err')
       toast('Gasto eliminado')
       setEditingExpense(null)
+      setExpenseToDelete(null)
       loadHistory()
     } catch (e: any) {
       toast(errMsg(e), 'err')
@@ -987,9 +993,8 @@ function VentaPageContent() {
     }
   }
 
-  // Anular venta
+  // Anular venta (la confirmación la pide el modal propio, no confirm() nativo)
   async function handleCancelSale(id: string) {
-    if (!confirm('¿Seguro que deseas anular esta venta? Su estado cambiará a cancelado.')) return
     setSavingEdit(true)
     try {
       const res = await deleteSaleRecord(id)
@@ -1014,6 +1019,7 @@ function VentaPageContent() {
 
       toast('Venta anulada')
       setEditingSale(null)
+      setSaleToCancel(null)
       items.reload()
       loadHistory()
     } catch (e: any) {
@@ -2099,6 +2105,70 @@ function VentaPageContent() {
         </div>
       </section>
 
+      {/* MODAL: CONFIRMAR ANULACIÓN DE VENTA (sin confirm() nativo) */}
+      {saleToCancel && (
+        <Modal
+          title="Confirmar anulación"
+          onClose={() => !savingEdit && setSaleToCancel(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => setSaleToCancel(null)}
+                disabled={savingEdit}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn-danger btn-sm font-bold shadow-lift cursor-pointer"
+                disabled={savingEdit}
+                onClick={() => handleCancelSale(saleToCancel)}
+              >
+                {savingEdit ? 'Anulando…' : 'Anular Venta'}
+              </button>
+            </>
+          }
+        >
+          <p className="text-sm text-sand-200">
+            ¿Seguro que deseas anular esta venta? Su estado cambiará a cancelado y el stock volverá al inventario. Esta acción no se puede deshacer.
+          </p>
+        </Modal>
+      )}
+
+      {/* MODAL: CONFIRMAR ELIMINACIÓN DE GASTO (sin confirm() nativo) */}
+      {expenseToDelete && (
+        <Modal
+          title="Confirmar eliminación"
+          onClose={() => !savingEdit && setExpenseToDelete(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => setExpenseToDelete(null)}
+                disabled={savingEdit}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn-danger btn-sm font-bold shadow-lift cursor-pointer"
+                disabled={savingEdit}
+                onClick={() => handleDeleteExpense(expenseToDelete)}
+              >
+                {savingEdit ? 'Eliminando…' : 'Eliminar'}
+              </button>
+            </>
+          }
+        >
+          <p className="text-sm text-sand-200">
+            ¿Seguro que deseas eliminar este gasto operativo? Esta acción no se puede deshacer.
+          </p>
+        </Modal>
+      )}
+
       {/* ================= MODAL: EDITAR GASTO ================= */}
       {editingExpense && (
         <Modal
@@ -2109,7 +2179,7 @@ function VentaPageContent() {
               <button
                 type="button"
                 disabled={savingEdit}
-                onClick={() => handleDeleteExpense(editingExpense.id)}
+                onClick={() => setExpenseToDelete(editingExpense.id)}
                 className="btn-danger btn-sm flex items-center gap-1.5"
               >
                 <Trash2 size={13} />
@@ -2227,7 +2297,7 @@ function VentaPageContent() {
                 <button
                   type="button"
                   disabled={savingEdit || editingSale.status === 'cancelled'}
-                  onClick={() => handleCancelSale(editingSale.id)}
+                  onClick={() => setSaleToCancel(editingSale.id)}
                   className="btn-danger btn-sm"
                 >
                   {editingSale.status === 'cancelled' ? 'Ya Cancelada' : 'Anular Venta'}

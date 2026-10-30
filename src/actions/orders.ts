@@ -111,6 +111,44 @@ export async function updateOrderStatusAction({
       }
     }
 
+    // 3.5. Cancelar por la vía RPC exitosa NO devuelve stock por sí sola (la devolución
+    // solo existía en el fallback). Si el pedido tenía stock descontado y pasa a cancelado,
+    // devolverlo aquí y marcar stock_committed=false. Se relee la fila para no devolver
+    // dos veces si la RPC ya lo hizo.
+    if (
+      rpcSuccess &&
+      nextStatus === 'cancelled' &&
+      previousStatus !== 'pending' &&
+      previousStatus !== 'cancelled'
+    ) {
+      const { data: fresh } = await admin
+        .from('orders')
+        .select('stock_committed')
+        .eq('id', order.id)
+        .maybeSingle()
+      if (fresh && (fresh as any).stock_committed !== false) {
+        for (const item of order.order_items || []) {
+          if (item.product_id) {
+            try {
+              await admin.rpc('adjust_inventory', {
+                p_product: item.product_id,
+                p_store: order.store_id,
+                p_delta: Math.abs(Number(item.quantity) || 1),
+                p_reason: 'return',
+                p_note: `Cancelación/Devolución Pedido #${order.order_number}`,
+              })
+            } catch (e) {
+              console.warn('Devolución de inventario en cancelación falló:', e)
+            }
+          }
+        }
+        await admin
+          .from('orders')
+          .update({ stock_committed: false })
+          .eq('id', order.id)
+      }
+    }
+
     // 4. Si la RPC falló o no aplicó (por ejemplo, transiciones libres entre los 5 estados),
     // aplicar fallback directo y seguro en base de datos garantizando integridad de inventario y estado
     if (!rpcSuccess) {
@@ -144,7 +182,7 @@ export async function updateOrderStatusAction({
           })
           .eq('id', order.id)
       } else if (
-        order.stock_committed &&
+        order.stock_committed !== false &&
         (nextStatus === 'cancelled' || nextStatus === 'pending')
       ) {
         // Devolver inventario si se cancela o regresa a pendiente
