@@ -1,8 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { Plus, Search, Wand2, Copy, MessageCircle, Crown } from 'lucide-react'
-import { generateWholesaleCodeAction } from '@/actions/wholesale'
+import { Plus, Search, Wand2, Copy, MessageCircle, Crown, Clock } from 'lucide-react'
+import { generateWholesaleCodeAction, generateProspectCodeAction, revokeProspectCodeAction } from '@/actions/wholesale'
 import { ensureNextexId } from '@/actions/nextex'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, LiquidCard, Loading, Modal, PageTitle, statusTone, th, td } from '@/components/admin/ui'
@@ -33,6 +33,8 @@ interface Editing {
   credit_enabled: boolean
   credit_limit: string
   codes: CodeRow[]
+  tempCode: { id: string; code: string; expires_at: string } | null
+  tempDays: 1 | 3 | 7 | 30
 }
 
 interface CustomerWithCodes extends Customer {
@@ -114,14 +116,21 @@ export default function ClientesPage() {
         credit_enabled: false,
         credit_limit: '',
         codes: [],
+        tempCode: null,
+        tempDays: 7,
       })
     }
+    // El código temporal (MAY- CON fecha de vencimiento) no convierte al
+    // cliente en mayorista: solo el código permanente (sin vencimiento) lo hace.
+    const tempCodeRow = (c.customer_codes ?? []).find(
+      (k) => k.code.startsWith('MAY-') && k.active && k.expires_at,
+    )
     const isWholesale = Boolean(
       c.notes?.includes('[TIPO:MAYORISTA]') ||
       c.notes?.includes('[MAYORISTA]') ||
-      (c.customer_codes ?? []).some((k) => k.code.startsWith('MAY-'))
+      (c.customer_codes ?? []).some((k) => k.code.startsWith('MAY-') && !k.expires_at)
     )
-    const wholesaleCode = (c.customer_codes ?? []).find((k) => k.code.startsWith('MAY-'))?.code || ''
+    const wholesaleCode = (c.customer_codes ?? []).find((k) => k.code.startsWith('MAY-') && !k.expires_at)?.code || ''
 
     let tier: 1 | 2 = 1
     if (c.wholesale_tier === 2 || (c as any).wholesale_tier === '2') {
@@ -160,6 +169,8 @@ export default function ClientesPage() {
       discount_percent: discountVal,
       credit_enabled: isCredit,
       credit_limit: creditLimit,
+      tempCode: tempCodeRow ? { id: tempCodeRow.id, code: tempCodeRow.code, expires_at: tempCodeRow.expires_at } : null,
+      tempDays: 7,
       codes: (c.customer_codes ?? [])
         .filter((k) => !k.code.startsWith('MAY-'))
         .map((k) => ({
@@ -185,6 +196,42 @@ export default function ClientesPage() {
       }
     } catch (e: any) {
       toast(e?.message || 'Error al generar código', 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleGenerateTempCode() {
+    if (!edit?.id) return
+    setBusy(true)
+    try {
+      const res = await generateProspectCodeAction(edit.id, edit.wholesale_tier, edit.tempDays)
+      if (res.success && res.code && res.expiresAt) {
+        setEdit((e) => (e ? { ...e, tempCode: { id: res.codeId || '', code: res.code!, expires_at: res.expiresAt! } } : e))
+        toast(`Código temporal ${res.code} generado`)
+      } else {
+        toast(res.error || 'Error al generar código temporal', 'err')
+      }
+    } catch (e: any) {
+      toast(e?.message || 'Error al generar código temporal', 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleRevokeTempCode() {
+    if (!edit?.id || !edit.tempCode?.id) return
+    setBusy(true)
+    try {
+      const res = await revokeProspectCodeAction(edit.tempCode.id, edit.id)
+      if (res.success) {
+        setEdit((e) => (e ? { ...e, tempCode: null } : e))
+        toast('Código temporal revocado')
+      } else {
+        toast(res.error || 'Error al revocar código temporal', 'err')
+      }
+    } catch (e: any) {
+      toast(e?.message || 'Error al revocar código temporal', 'err')
     } finally {
       setBusy(false)
     }
@@ -248,7 +295,9 @@ export default function ClientesPage() {
         notes: cleanNotes || null,
         active: edit.active,
         customer_type: edit.customer_type,
-        wholesale_tier: edit.customer_type === 'wholesale' ? edit.wholesale_tier : null,
+        // Si hay un código temporal activo, se conserva su nivel aunque el
+        // cliente siga siendo final (si no, un guardado lo bajaría a Nivel 1).
+        wholesale_tier: edit.customer_type === 'wholesale' ? edit.wholesale_tier : (edit.tempCode ? edit.wholesale_tier : null),
         discount_percent: discountNum,
         credit_enabled: edit.credit_enabled,
         credit_limit: edit.credit_limit.trim() ? Number(edit.credit_limit) : null,
@@ -291,7 +340,8 @@ export default function ClientesPage() {
           if (gen.code) wCode = gen.code
         }
         if (wCode) {
-          await supabase.from('customer_codes').delete().eq('customer_id', id).ilike('code', 'MAY-%')
+          // Solo se borran los códigos permanentes; los temporales se conservan.
+          await supabase.from('customer_codes').delete().eq('customer_id', id).ilike('code', 'MAY-%').is('expires_at', null)
           const codePayload: any = {
             company_id: companyId,
             customer_id: id,
@@ -308,7 +358,8 @@ export default function ClientesPage() {
           }
         }
       } else {
-        await supabase.from('customer_codes').delete().eq('customer_id', id).ilike('code', 'MAY-%')
+        // Solo se borran los códigos permanentes; los temporales se conservan.
+        await supabase.from('customer_codes').delete().eq('customer_id', id).ilike('code', 'MAY-%').is('expires_at', null)
       }
 
       for (const c of edit.codes) {
@@ -459,12 +510,16 @@ export default function ClientesPage() {
                       <td className={td}>
                         <div className="flex items-center gap-2">
                           <p className="font-semibold text-sand-50">{c.name}</p>
-                          {(c.notes?.includes('[TIPO:MAYORISTA]') || (c.customer_codes ?? []).some((k) => k.code.startsWith('MAY-'))) ? (
+                          {(c.notes?.includes('[TIPO:MAYORISTA]') || (c.customer_codes ?? []).some((k) => k.code.startsWith('MAY-') && !k.expires_at)) ? (
                             <span className="rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 px-2 py-0.5 text-[10px] font-bold flex items-center gap-1 shrink-0">
                               <Crown size={10} />{' '}
                               {c.wholesale_tier === 2 || (c as any).wholesale_tier === '2' || c.notes?.includes('[NIVEL_MAYORISTA:2]') || (c.customer_codes ?? []).some((k) => k.code.startsWith('MAY-') && ((k as any).wholesale_tier === 2 || (k as any).wholesale_tier === '2'))
                                 ? 'Mayorista (Nivel 2)'
                                 : 'Al Mayor (Nivel 1)'}
+                            </span>
+                          ) : (c.customer_codes ?? []).some((k) => k.code.startsWith('MAY-') && k.active && k.expires_at) ? (
+                            <span className="rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 text-[10px] font-bold flex items-center gap-1 shrink-0">
+                              <Clock size={10} /> Temporal
                             </span>
                           ) : (
                             <span className="rounded-full bg-white/5 text-sand-200/50 border border-white/10 px-2 py-0.5 text-[10px] shrink-0">
@@ -742,6 +797,146 @@ export default function ClientesPage() {
                       </button>
                     </div>
                   </div>
+                </div>
+              )}
+
+              {/* CÓDIGO TEMPORAL PARA PROSPECTO */}
+              {edit.customer_type !== 'wholesale' && (
+                <div className="mt-4 pt-3.5 border-t border-amber-200 dark:border-amber-500/25 rounded-2xl bg-amber-50/90 dark:bg-amber-950/20 p-4 space-y-3.5 border dark:border-0 shadow-sm dark:shadow-none">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
+                        <Clock size={14} className="text-amber-700 dark:text-amber-400" /> Código temporal para prospecto
+                      </span>
+                      <p className="text-[11px] text-amber-800/85 dark:text-amber-200/70 mt-0.5 font-medium">
+                        Comparte el catálogo al por mayor con alguien que aún no es cliente. El código vence solo en la fecha elegida.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={busy || !edit.id}
+                      onClick={handleGenerateTempCode}
+                      className="rounded-xl border border-amber-700 dark:border-amber-500/40 bg-amber-600 hover:bg-amber-700 text-white font-bold px-3.5 py-1.5 text-xs shadow-sm transition flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 disabled:opacity-50"
+                    >
+                      <Wand2 size={13} className="text-amber-100 shrink-0" />
+                      <span className="text-white font-bold">{edit.tempCode ? 'Generar uno nuevo' : 'Generar código temporal'}</span>
+                    </button>
+                  </div>
+
+                  {!edit.id ? (
+                    <div className="rounded-xl border border-dashed border-amber-300 dark:border-amber-500/30 bg-white/70 dark:bg-transparent p-3 text-center text-xs text-amber-900 dark:text-amber-200/70 font-medium">
+                      Guarda el cliente primero para generar su código temporal.
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-amber-950 dark:text-amber-300">Vigencia</span>
+                        {([1, 3, 7, 30] as const).map((d) => (
+                          <button
+                            key={d}
+                            type="button"
+                            onClick={() => setEdit({ ...edit, tempDays: d })}
+                            className={`rounded-full border px-3 py-1 text-xs font-bold transition cursor-pointer ${
+                              edit.tempDays === d
+                                ? 'border-amber-700 bg-amber-600 text-white shadow-sm'
+                                : 'border-amber-200 dark:border-white/10 bg-white dark:bg-white/5 text-amber-950 dark:text-sand-100 hover:bg-amber-100/50'
+                            }`}
+                          >
+                            {d === 1 ? '24 horas' : `${d} días`}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEdit({ ...edit, wholesale_tier: 1 })}
+                          className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                            edit.wholesale_tier === 1
+                              ? 'border-amber-700 bg-amber-600 text-white shadow-sm font-bold'
+                              : 'border-amber-200 dark:border-white/10 bg-white dark:bg-white/5 text-amber-950 dark:text-sand-100 hover:bg-amber-100/50'
+                          }`}
+                        >
+                          <span className="text-xs font-extrabold">Nivel 1: Al Mayor</span>
+                          <p className="text-[10px] mt-0.5 opacity-80 leading-snug">El prospecto ve el <strong>Precio Al Mayor</strong> estándar.</p>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEdit({ ...edit, wholesale_tier: 2 })}
+                          className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                            edit.wholesale_tier === 2
+                              ? 'border-amber-700 bg-amber-600 text-white shadow-sm font-bold'
+                              : 'border-amber-200 dark:border-white/10 bg-white dark:bg-white/5 text-amber-950 dark:text-sand-100 hover:bg-amber-100/50'
+                          }`}
+                        >
+                          <span className="text-xs font-extrabold">Nivel 2: Mayorista</span>
+                          <p className="text-[10px] mt-0.5 opacity-80 leading-snug">El prospecto ve el segundo <strong>Precio Mayorista</strong>.</p>
+                        </button>
+                      </div>
+
+                      {edit.tempCode ? (
+                        <div className="space-y-2.5 pt-1 border-t border-amber-200 dark:border-amber-500/15">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="rounded-xl border border-amber-300 dark:border-amber-500/40 bg-white dark:bg-black/50 px-3.5 py-1.5 font-mono font-extrabold text-sm text-amber-950 dark:text-amber-300 tracking-wider shadow-sm">
+                              {edit.tempCode.code}
+                            </div>
+                            <span className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                              {new Date(edit.tempCode.expires_at).getTime() < Date.now()
+                                ? `Venció el ${fmtDate(edit.tempCode.expires_at)}`
+                                : `Vence: ${fmtDate(edit.tempCode.expires_at)}`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copyWholesaleLink(edit.tempCode?.code || '')}
+                              className="rounded-xl border border-amber-200 bg-white hover:bg-amber-100/70 text-amber-900 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10 dark:text-sand-100 px-3 py-1.5 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+                            >
+                              <Copy size={13} /> Copiar link de catálogo
+                            </button>
+                            {edit.phone && edit.tempCode && (() => {
+                              const origin = typeof window !== 'undefined' ? window.location.origin : 'https://infinitesmells.com'
+                              const companySlug = company?.slug && company.slug !== 'infinite-smells' ? company.slug : ''
+                              const catalogPath = companySlug ? `/catalogo/${companySlug}` : '/catalogo'
+                              const businessName = company?.name || 'Infinite Smells'
+                              const link = `${origin}${catalogPath}?mayorista=${edit.tempCode?.code || ''}`
+                              return (
+                                <a
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  href={`https://wa.me/${edit.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hola ${edit.name}, te comparto el catálogo al por mayor de ${businessName} con tu código temporal ${edit.tempCode?.code || ''} (válido hasta ${fmtDate(edit.tempCode?.expires_at || '')}): ${link}`)}`}
+                                  className="rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-1.5 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm"
+                                >
+                                  <MessageCircle size={13} /> Enviar por WhatsApp
+                                </a>
+                              )
+                            })()}
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={handleRevokeTempCode}
+                              className="rounded-xl border border-red-200 bg-white hover:bg-red-50 text-red-700 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10 dark:text-red-300 px-3 py-1.5 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
+                            >
+                              Revocar
+                            </button>
+                          </div>
+                          {(() => {
+                            const origin = typeof window !== 'undefined' ? window.location.origin : 'https://infinitesmells.com'
+                            const companySlug = company?.slug && company.slug !== 'infinite-smells' ? company.slug : ''
+                            const catalogPath = companySlug ? `/catalogo/${companySlug}` : '/catalogo'
+                            return (
+                              <p className="text-[11px] font-mono text-amber-900/80 dark:text-amber-300/80 truncate font-semibold">
+                                Link directo: {origin}{catalogPath}?mayorista={edit.tempCode?.code || ''}
+                              </p>
+                            )
+                          })()}
+                        </div>
+                      ) : (
+                        <div className="rounded-xl border border-dashed border-amber-300 dark:border-amber-500/30 bg-white/70 dark:bg-transparent p-3 text-center text-xs text-amber-900 dark:text-amber-200/70 font-medium">
+                          Sin código temporal activo. Elige la vigencia y el nivel y genera uno.
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               )}
             </div>

@@ -334,7 +334,15 @@ function VentaPageContent() {
       c.notes?.includes('[TIPO:MAYORISTA]') ||
       c.notes?.includes('[MAYORISTA]') ||
       Boolean(c.wholesale_code) ||
-      (c.customer_codes ?? []).some((k: any) => k.active && String(k.code).startsWith('MAY-'))
+      (c.customer_codes ?? []).some((k: any) => {
+        if (!k.active || !String(k.code).startsWith('MAY-')) return false
+        // Un código temporal vencido ya no es mayorista en el POS
+        if (k.expires_at) {
+          const expTime = new Date(k.expires_at.includes('T') ? k.expires_at : `${k.expires_at}T23:59:59`).getTime()
+          if (!isNaN(expTime) && expTime < Date.now()) return false
+        }
+        return true
+      })
     )
 
     if (isWholesale) {

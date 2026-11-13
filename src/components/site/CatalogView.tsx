@@ -188,6 +188,11 @@ export function CatalogView({
                   <span className="rounded-full bg-purple-100 text-purple-900 border border-purple-300 px-2.5 py-0.5 text-[11px] font-extrabold shadow-xs">
                     {wholesaleCustomer.tier === 2 ? 'Nivel 2: Mayorista' : 'Nivel 1: Al Mayor'}
                   </span>
+                  {wholesaleCustomer.expiresAt && (
+                    <span className="rounded-full bg-amber-100 text-amber-900 border border-amber-300 px-2.5 py-0.5 text-[11px] font-extrabold shadow-xs">
+                      Válido hasta {new Date(wholesaleCustomer.expiresAt).toLocaleDateString('es-DO', { day: 'numeric', month: 'short', year: 'numeric' })}
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-purple-950 mt-1 font-medium">
                   Precios al por mayor para:{' '}
