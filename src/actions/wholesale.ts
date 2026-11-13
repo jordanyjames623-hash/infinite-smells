@@ -225,6 +225,111 @@ export async function generateWholesaleCodeAction(): Promise<{ success: boolean;
 }
 
 /**
+ * Genera un código MAY- temporal para un prospecto (cliente final que solo
+ * quiere ver los precios al por mayor). El código VENCE en la fecha elegida
+ * (no se borra): verifyWholesaleCodeAction ya lo rechaza cuando expira.
+ * Un solo código temporal activo por cliente: generar uno nuevo revoca el anterior.
+ */
+export async function generateProspectCodeAction(
+  customerId: string,
+  tier: 1 | 2,
+  days: number,
+): Promise<{ success: boolean; code?: string; codeId?: string; expiresAt?: string; error?: string }> {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+    if (!user) return { success: false, error: 'No autorizado' }
+
+    const admin = getAdminClient()
+    const { data: customer } = await admin
+      .from('customers')
+      .select('id, company_id, active')
+      .eq('id', customerId)
+      .maybeSingle()
+    if (!customer) return { success: false, error: 'Cliente no encontrado' }
+
+    const cleanTier: 1 | 2 = tier === 2 ? 2 : 1
+    const cleanDays = [1, 3, 7, 30].includes(Number(days)) ? Number(days) : 7
+    const expiresAt = new Date(Date.now() + cleanDays * 24 * 60 * 60 * 1000).toISOString()
+
+    // Revocar cualquier código temporal activo anterior de este cliente
+    await admin
+      .from('customer_codes')
+      .update({ active: false })
+      .eq('customer_id', customerId)
+      .eq('active', true)
+      .ilike('code', 'MAY-%')
+      .not('expires_at', 'is', null)
+
+    const gen = await generateWholesaleCodeAction()
+    if (!gen.success || !gen.code) {
+      return { success: false, error: gen.error || 'Error al generar código' }
+    }
+
+    const codePayload: any = {
+      company_id: (customer as any).company_id ?? null,
+      customer_id: customerId,
+      code: gen.code,
+      wholesale_tier: cleanTier,
+      discount_percent: 0,
+      discount_fixed: 0,
+      active: true,
+      expires_at: expiresAt,
+    }
+    let inserted: any = null
+    let insertErr: any = null
+    const first = await admin.from('customer_codes').insert(codePayload).select('id').single()
+    inserted = first.data
+    insertErr = first.error
+    if (insertErr && insertErr.message?.includes('wholesale_tier')) {
+      delete codePayload.wholesale_tier
+      const retry = await admin.from('customer_codes').insert(codePayload).select('id').single()
+      inserted = retry.data
+      insertErr = retry.error
+    }
+    if (insertErr) return { success: false, error: insertErr.message }
+
+    // El nivel vive en la ficha del cliente: verifyWholesaleCodeAction lo lee
+    // para aplicar el nivel del código temporal.
+    await admin.from('customers').update({ wholesale_tier: cleanTier }).eq('id', customerId)
+
+    return { success: true, code: gen.code, codeId: inserted?.id, expiresAt }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Error al generar código temporal' }
+  }
+}
+
+/**
+ * Revoca un código temporal (lo desactiva; no se borra, queda el registro).
+ */
+export async function revokeProspectCodeAction(
+  codeId: string,
+  customerId: string,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const userClient = createSupabaseServer()
+    const {
+      data: { user },
+    } = await userClient.auth.getUser()
+    if (!user) return { success: false, error: 'No autorizado' }
+
+    const admin = getAdminClient()
+    const { error } = await admin
+      .from('customer_codes')
+      .update({ active: false })
+      .eq('id', codeId)
+      .eq('customer_id', customerId)
+    if (error) return { success: false, error: error.message }
+    await admin.from('customers').update({ wholesale_tier: null }).eq('id', customerId)
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Error al revocar código temporal' }
+  }
+}
+
+/**
  * Verifica cualquier código de cliente/mayorista introducido en el carrito (/carrito) o catálogo
  * bajo un límite estricto de 6 intentos por minuto por IP/sesión.
  * Si se supera, bloquea temporalmente con un mensaje claro («Demasiados intentos, espera un minuto»).
@@ -408,7 +513,7 @@ export async function verifyWholesaleCodeAction(inputCode: string) {
     let codeRow: any = null
     const { data: directCodeRow, error: codeErr } = await admin
       .from('customer_codes')
-      .select('id, code, customer_id, active, expires_at, customers(id, name, phone, notes, active)')
+      .select('id, code, customer_id, active, expires_at, customers(id, name, phone, notes, active, wholesale_tier)')
       .ilike('code', clean)
       .eq('active', true)
       .maybeSingle()
@@ -495,6 +600,7 @@ export async function verifyWholesaleCodeAction(inputCode: string) {
         code: codeRow.code,
         phone: customer.phone,
         tier,
+        expiresAt: (codeRow as any).expires_at ?? null,
       },
       settings,
     }

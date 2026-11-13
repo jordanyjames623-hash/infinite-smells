@@ -17,6 +17,7 @@ export interface WholesaleCustomerSession {
   code: string
   phone?: string | null
   tier?: 1 | 2
+  expiresAt?: string | null
 }
 
 export interface WholesaleSettingsState {
