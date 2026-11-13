@@ -169,7 +169,7 @@ export default function ClientesPage() {
       discount_percent: discountVal,
       credit_enabled: isCredit,
       credit_limit: creditLimit,
-      tempCode: tempCodeRow ? { id: tempCodeRow.id, code: tempCodeRow.code, expires_at: tempCodeRow.expires_at } : null,
+      tempCode: tempCodeRow ? { id: tempCodeRow.id, code: tempCodeRow.code, expires_at: tempCodeRow.expires_at! } : null,
       tempDays: 7,
       codes: (c.customer_codes ?? [])
         .filter((k) => !k.code.startsWith('MAY-'))
