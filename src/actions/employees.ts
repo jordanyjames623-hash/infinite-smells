@@ -3,7 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { checkCompanyPlanLimit } from './saas'
-import { verifyServerTenantAccess, isPlatformSuperAdmin } from '@/lib/serverAuth'
+import { verifyServerTenantAccess, isPlatformSuperAdmin, requireTenantRole } from '@/lib/serverAuth'
 import { registrarAuditoria } from '@/actions/audit'
 
 export interface CreateEmployeeInput {
@@ -107,8 +107,11 @@ export async function ensureCompanyCode(companyId: string): Promise<string> {
  */
 export async function generateUniqueEmployeeCodeAction(companyId: string) {
   try {
+    // C-02: solo admin/manager del tenant verificado; nunca confiar en el companyId del cliente.
+    const auth = await requireTenantRole(['admin', 'manager'], companyId)
+    const safeCompanyId = auth.companyId
     const admin = getAdminClient()
-    const companyCode = await ensureCompanyCode(companyId)
+    const companyCode = await ensureCompanyCode(safeCompanyId)
 
     // Buscar en profiles por employee_code
     const { data: existingProfiles } = await admin
@@ -160,6 +163,8 @@ export async function generateUniqueEmployeeCodeAction(companyId: string) {
  */
 export async function checkEmployeeCodeAvailabilityAction(code: string) {
   try {
+    // C-02: solo admin/manager; sin sesión la verificación no revela existencia de códigos.
+    await requireTenantRole(['admin', 'manager'])
     const admin = getAdminClient()
     const clean = code.trim().toUpperCase()
     if (!clean) return { available: false, error: 'Código vacío' }
@@ -185,23 +190,26 @@ export async function checkEmployeeCodeAvailabilityAction(code: string) {
  */
 export async function fetchEmployeesAction(companyId: string) {
   try {
+    // C-02: solo admin/manager del tenant verificado; todas las consultas usan safeCompanyId.
+    const auth = await requireTenantRole(['admin', 'manager'], companyId)
+    const safeCompanyId = auth.companyId
     const admin = getAdminClient()
-    const companyCode = await ensureCompanyCode(companyId)
+    const companyCode = await ensureCompanyCode(safeCompanyId)
 
     // 1. Obtener los accesos de user_company_access
     const { data: accessRows } = await admin
       .from('user_company_access')
       .select('user_id, role_id, is_owner, active')
-      .eq('company_id', companyId)
+      .eq('company_id', safeCompanyId)
 
     const userIds = (accessRows || []).map((a) => a.user_id)
 
     // 2. Obtener perfiles de profiles
     let profilesQuery = admin.from('profiles').select('*').order('created_at')
     if (userIds.length > 0) {
-      profilesQuery = profilesQuery.or(`id.in.(${userIds.join(',')}),default_company_id.eq.${companyId}`)
+      profilesQuery = profilesQuery.or(`id.in.(${userIds.join(',')}),default_company_id.eq.${safeCompanyId}`)
     } else {
-      profilesQuery = profilesQuery.eq('default_company_id', companyId)
+      profilesQuery = profilesQuery.eq('default_company_id', safeCompanyId)
     }
 
     const { data: rawProfiles } = await profilesQuery
@@ -215,7 +223,7 @@ export async function fetchEmployeesAction(companyId: string) {
     for (const u of authList?.users || []) {
       const uComp = u.user_metadata?.company_id
       const uCode = u.user_metadata?.employee_code
-      if (uComp === companyId || (uCode && uCode.toString().startsWith(`${companyCode}-`))) {
+      if (uComp === safeCompanyId || (uCode && uCode.toString().startsWith(`${companyCode}-`))) {
         if (!profileMap.has(u.id)) {
           const fallbackProfile: any = {
             id: u.id,
@@ -224,7 +232,7 @@ export async function fetchEmployeesAction(companyId: string) {
             employee_code: uCode || '',
             role: 'employee',
             active: true,
-            default_company_id: companyId,
+            default_company_id: safeCompanyId,
             created_at: u.created_at,
           }
           profileMap.set(u.id, fallbackProfile)
@@ -238,11 +246,11 @@ export async function fetchEmployeesAction(companyId: string) {
               employee_code: uCode || null,
               role: 'employee',
               active: true,
-              default_company_id: companyId,
+              default_company_id: safeCompanyId,
             })
             await admin.from('user_company_access').upsert({
               user_id: u.id,
-              company_id: companyId,
+              company_id: safeCompanyId,
               is_owner: false,
               is_super_admin: false,
               active: true,
@@ -256,14 +264,14 @@ export async function fetchEmployeesAction(companyId: string) {
     const { data: roles } = await admin
       .from('roles')
       .select('id, name, description, is_system')
-      .or(`company_id.eq.${companyId},is_system.eq.true`)
+      .or(`company_id.eq.${safeCompanyId},is_system.eq.true`)
       .order('created_at')
 
     // 5. Obtener sucursales de la empresa
     const { data: stores } = await admin
       .from('stores')
       .select('id, name, is_online, active')
-      .eq('company_id', companyId)
+      .eq('company_id', safeCompanyId)
       .order('name')
 
     // 6. Obtener enlaces de store_users
@@ -537,7 +545,28 @@ export async function createEmployeeAction(input: CreateEmployeeInput) {
  */
 export async function updateEmployeeAction(input: UpdateEmployeeInput) {
   try {
+    // C-02: solo admin del tenant verificado; el objetivo debe pertenecer a la misma
+    // empresa y no ser super-admin de plataforma (salvo que el llamante también lo sea).
+    const auth = await requireTenantRole(['admin'], input.companyId)
+    const safeCompanyId = auth.companyId
     const admin = getAdminClient()
+    const { data: targetAccess } = await admin
+      .from('user_company_access')
+      .select('id, is_super_admin')
+      .eq('user_id', input.userId)
+      .eq('company_id', safeCompanyId)
+      .maybeSingle()
+    const { data: targetProf } = await admin
+      .from('profiles')
+      .select('email, is_super_admin')
+      .eq('id', input.userId)
+      .maybeSingle()
+    if (!targetAccess) {
+      return { success: false, error: 'El usuario no pertenece a tu empresa.' }
+    }
+    if (isPlatformSuperAdmin(targetProf?.email, targetProf) && !auth.isSuperAdmin) {
+      return { success: false, error: 'No autorizado para modificar cuentas de plataforma.' }
+    }
 
     const updateProfile: any = {
       full_name: input.fullName.trim(),
@@ -575,7 +604,7 @@ export async function updateEmployeeAction(input: UpdateEmployeeInput) {
         active: input.active !== undefined ? input.active : true,
       })
       .eq('user_id', input.userId)
-      .eq('company_id', input.companyId)
+      .eq('company_id', safeCompanyId)
 
     // 3. Reasignar sucursales
     await admin.from('store_users').delete().eq('user_id', input.userId)
@@ -603,7 +632,7 @@ export async function updateEmployeeAction(input: UpdateEmployeeInput) {
 
     try {
       await registrarAuditoria({
-        companyId: input.companyId,
+        companyId: safeCompanyId,
         modulo: 'empleados',
         accion: 'UPDATE',
         registro_id: input.userId,
@@ -623,7 +652,28 @@ export async function updateEmployeeAction(input: UpdateEmployeeInput) {
  */
 export async function toggleEmployeeStatusAction(userId: string, companyId: string, active: boolean) {
   try {
+    // C-02: solo admin del tenant verificado; el objetivo debe pertenecer a la misma
+    // empresa y no ser super-admin de plataforma (salvo que el llamante también lo sea).
+    const auth = await requireTenantRole(['admin'], companyId)
+    const safeCompanyId = auth.companyId
     const admin = getAdminClient()
+    const { data: targetAccess } = await admin
+      .from('user_company_access')
+      .select('id, is_super_admin')
+      .eq('user_id', userId)
+      .eq('company_id', safeCompanyId)
+      .maybeSingle()
+    const { data: targetProf } = await admin
+      .from('profiles')
+      .select('email, is_super_admin')
+      .eq('id', userId)
+      .maybeSingle()
+    if (!targetAccess) {
+      return { success: false, error: 'El usuario no pertenece a tu empresa.' }
+    }
+    if (isPlatformSuperAdmin(targetProf?.email, targetProf) && !auth.isSuperAdmin) {
+      return { success: false, error: 'No autorizado para modificar cuentas de plataforma.' }
+    }
 
     // SEC-006: al revocar, si el default apuntaba a esta empresa se limpia
     // (si no, el default seguiría dando acceso pese a la fila inactiva).
@@ -633,18 +683,18 @@ export async function toggleEmployeeStatusAction(userId: string, companyId: stri
       .eq('id', userId)
       .maybeSingle()
     const profileUpdate: Record<string, any> = { active }
-    if (!active && prof?.default_company_id === companyId) {
+    if (!active && prof?.default_company_id === safeCompanyId) {
       profileUpdate.default_company_id = null
     }
 
     await Promise.all([
       admin.from('profiles').update(profileUpdate).eq('id', userId),
-      admin.from('user_company_access').update({ active }).eq('user_id', userId).eq('company_id', companyId),
+      admin.from('user_company_access').update({ active }).eq('user_id', userId).eq('company_id', safeCompanyId),
     ])
 
     try {
       await registrarAuditoria({
-        companyId,
+        companyId: safeCompanyId,
         modulo: 'empleados',
         accion: 'UPDATE',
         registro_id: userId,

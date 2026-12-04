@@ -3,6 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { createClient } from '@supabase/supabase-js'
+import { requireTenantRole } from '@/lib/serverAuth'
 
 import type { BankAccount } from '@/lib/types'
 
@@ -296,7 +297,7 @@ export interface SaveUserDangerPinInput {
 
 /**
  * Permite a cada usuario personalizar su propia contraseña para la Zona de Peligro ("Borrar Todo").
- * Para activarla o cambiarla, se verifica primero su contraseña actual (de login, clave maestra o PIN anterior).
+ * Para activarla o cambiarla, se verifica primero su contraseña actual (de login o PIN anterior).
  */
 export async function saveUserDangerPinAction(params: SaveUserDangerPinInput) {
   try {
@@ -316,24 +317,22 @@ export async function saveUserDangerPinAction(params: SaveUserDangerPinInput) {
 
     const authPass = params.authorizationPass.trim()
     if (!authPass) {
-      return { success: false, error: 'Debes ingresar tu contraseña actual o clave maestra para autorizar este cambio' }
+      return { success: false, error: 'Debes ingresar tu contraseña actual para autorizar este cambio' }
     }
 
     const admin = getAdminClient()
 
-    // 1. Verificar si la clave ingresada es la clave maestra o el PIN personalizado anterior
-    let isAuthorized = authPass === 'James161423'
+    // 1. Verificar si la clave ingresada es el PIN personalizado anterior
+    let isAuthorized = false
 
-    if (!isAuthorized) {
-      const { data: currentPinData } = await admin
-        .from('settings')
-        .select('value')
-        .eq('key', `danger_pin_${user.id}`)
-        .maybeSingle()
+    const { data: currentPinData } = await admin
+      .from('settings')
+      .select('value')
+      .eq('key', `danger_pin_${user.id}`)
+      .maybeSingle()
 
-      if (currentPinData && currentPinData.value && String(currentPinData.value).trim() === authPass) {
-        isAuthorized = true
-      }
+    if (currentPinData && currentPinData.value && String(currentPinData.value).trim() === authPass) {
+      isAuthorized = true
     }
 
     // 2. Si no coincide con el PIN anterior, verificar contra su contraseña de inicio de sesión en Supabase Auth
@@ -383,149 +382,61 @@ export async function saveUserDangerPinAction(params: SaveUserDangerPinInput) {
 }
 
 /**
- * Borrado seguro y total de historial de ventas, pedidos, movimientos de caja
- * e inventario sin afectar catálogo de productos, existencias ni clientes.
- * Valida la clave personalizada de cada usuario, su contraseña de inicio de sesión o la clave maestra.
+ * Borrado acotado por empresa del historial de ventas, pedidos, movimientos de caja
+ * e inventario, sin afectar catálogo de productos, existencias ni clientes.
+ * Solo rol admin de la empresa (o super admin de plataforma), verificado con su
+ * propia contraseña de inicio de sesión. Sin clave maestra y sin RPC.
  */
-export async function resetSalesAndHistoryAction(adminKey: string) {
+export async function resetSalesAndHistoryAction(adminPassword: string, requestedCompanyId?: string) {
   try {
-    if (!adminKey || !adminKey.trim()) {
-      return { success: false, error: 'Debes ingresar tu contraseña de autorización. Acción denegada.' }
+    if (!adminPassword?.trim()) {
+      return { success: false, error: 'Debes ingresar tu contraseña de administrador.' }
     }
-
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user || !user.email) {
-      return { success: false, error: 'No autorizado: Debes iniciar sesión como administrador' }
+    // C-01: solo admin del tenant verificado (o super-admin); la empresa la
+    // resuelve la sesión, nunca el cliente.
+    const auth = await requireTenantRole(['admin'], requestedCompanyId)
+    const targetCompanyId = auth.companyId
+    if (!auth.user?.email) {
+      return { success: false, error: 'No autorizado' }
     }
-
+    const anon = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      { auth: { persistSession: false } },
+    )
+    const { error: verifyErr } = await anon.auth.signInWithPassword({
+      email: auth.user.email!,
+      password: adminPassword.trim(),
+    })
+    if (verifyErr) {
+      return { success: false, error: 'Contraseña de administrador incorrecta.' }
+    }
     const admin = getAdminClient()
-    const enteredKey = adminKey.trim()
-
-    // 1. Verificación de autorización por orden de prioridad:
-    let isAuthorized = false
-
-    // A. ¿Coincide con el PIN / Contraseña personalizada que este usuario configuró?
-    const { data: customPinRow } = await admin
-      .from('settings')
-      .select('value')
-      .eq('key', `danger_pin_${user.id}`)
-      .maybeSingle()
-
-    if (customPinRow && customPinRow.value && String(customPinRow.value).trim() === enteredKey) {
-      isAuthorized = true
+    const [{ data: shifts }, { data: orders }, { data: stores }] = await Promise.all([
+      admin.from('cash_shifts').select('id').eq('company_id', targetCompanyId),
+      admin.from('orders').select('id').eq('company_id', targetCompanyId),
+      admin.from('stores').select('id').eq('company_id', targetCompanyId),
+    ])
+    const shiftIds = (shifts || []).map((s) => s.id)
+    const orderIds = (orders || []).map((o) => o.id)
+    const storeIds = (stores || []).map((s) => s.id)
+    if (shiftIds.length > 0) await admin.from('cash_movements').delete().in('shift_id', shiftIds)
+    await admin.from('cash_shifts').delete().eq('company_id', targetCompanyId)
+    if (orderIds.length > 0) {
+      await admin.from('order_payments').delete().in('order_id', orderIds)
+      await admin.from('order_status_history').delete().in('order_id', orderIds)
+      await admin.from('order_items').delete().in('order_id', orderIds)
+      await admin.from('collaborator_sales').delete().in('order_id', orderIds)
     }
-
-    // B. ¿Coincide con la clave maestra del sistema?
-    if (!isAuthorized && enteredKey === 'James161423') {
-      isAuthorized = true
-    }
-
-    // C. Si no ha configurado clave o ingresó su contraseña de inicio de sesión:
-    if (!isAuthorized) {
-      const anon = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
-        auth: { persistSession: false },
-      })
-
-      const { data: authData, error: authErr } = await anon.auth.signInWithPassword({
-        email: user.email,
-        password: enteredKey,
-      })
-
-      if (!authErr && authData.user) {
-        isAuthorized = true
-      }
-    }
-
-    if (!isAuthorized) {
-      return {
-        success: false,
-        error: 'Contraseña de autorización incorrecta. Puedes usar tu clave personalizada o tu contraseña de inicio de sesión.',
-      }
-    }
-
-    // 2. Ejecutar RPC de base de datos si existe (sin retornar prematuramente para garantizar limpieza total)
-    try {
-      await admin.rpc('reset_sales_and_history', {
-        admin_key: 'James161423',
-      })
-    } catch (rpcEx) {
-      console.warn('Aviso llamando RPC reset_sales_and_history:', rpcEx)
-    }
-
-    // 3. Limpieza de turnos y movimientos de caja (Garantizada primero para liberar dependencias de caja)
-    try {
-      await admin.from('cash_movements').delete().not('id', 'is', null)
-    } catch {}
-    try {
-      await admin.from('cash_movements').delete().gte('amount', 0)
-    } catch {}
-    try {
-      await userClient.from('cash_movements').delete().not('id', 'is', null)
-    } catch {}
-
-    try {
-      await admin.from('cash_shifts').delete().not('id', 'is', null)
-    } catch {}
-    try {
-      await userClient.from('cash_shifts').delete().not('id', 'is', null)
-    } catch {}
-
-    // 4. Pagos de órdenes, recibos e historial de estados
-    try {
-      await admin.from('order_payments').delete().not('id', 'is', null)
-    } catch {}
-    try {
-      await admin.from('receipts').delete().not('id', 'is', null)
-    } catch {}
-    try {
-      await admin.from('order_status_history').delete().not('id', 'is', null)
-    } catch {}
-
-    // 5. Renglones de pedidos (order_items)
-    try {
-      await admin.from('order_items').delete().not('id', 'is', null)
-    } catch {}
-
-    // 6. Pedidos principales (orders)
-    try {
-      await admin.from('orders').delete().not('id', 'is', null)
-    } catch {}
-    try {
-      await userClient.from('orders').delete().not('id', 'is', null)
-    } catch {}
-
-    // 7. Ventas y liquidaciones de colaboradores
-    try {
-      await admin.from('collaborator_payouts').delete().not('id', 'is', null)
-    } catch {}
-    try {
-      await admin.from('collaborator_sales').delete().not('id', 'is', null)
-    } catch {}
-
-    // 8. Movimientos de inventario del historial (existencias actuales en inventory se preservan)
-    try {
-      await admin.from('inventory_movements').delete().not('id', 'is', null)
-    } catch {}
-
-    // 9. Gastos operativos registrados de prueba
-    try {
-      await admin.from('expenses').delete().not('id', 'is', null)
-    } catch {}
-    try {
-      await userClient.from('expenses').delete().not('id', 'is', null)
-    } catch {}
-
-    return {
-      success: true,
-      message: 'Historial de ventas, pedidos, movimientos de caja y gastos eliminado permanentemente.',
-    }
+    await admin.from('orders').delete().eq('company_id', targetCompanyId)
+    if (storeIds.length > 0) await admin.from('inventory_movements').delete().in('store_id', storeIds)
+    await admin.from('expenses').delete().eq('company_id', targetCompanyId)
+    // Nota C-01: 'receipts' es un bucket de Storage, no una tabla con company_id/order_id,
+    // y 'collaborator_payouts' no tiene columna company_id ni order_id en el repo;
+    // ambas quedan fuera de este borrado acotado.
+    return { success: true, message: 'Historial operativo de tu empresa reiniciado correctamente.' }
   } catch (err: any) {
-    console.error('Error en resetSalesAndHistoryAction:', err)
-    return { success: false, error: err?.message || 'Error al eliminar historial' }
+    return { success: false, error: err?.message || 'No autorizado' }
   }
 }
 
