@@ -27,6 +27,11 @@ export function isPlatformSuperAdmin(
   return clean !== '' && getSuperAdminEmails().includes(clean)
 }
 
+// Hotfix regresión Etapa 2 (P0 dic-2026): los registros legacy con
+// company_id NULL pertenecen a la empresa principal. Solo la empresa
+// principal admite el alcance NULL-consciente.
+export const PRINCIPAL_COMPANY_ID = 'c0000000-0000-0000-0000-000000000001'
+
 export interface ServerTenantAuthResult {
   authorized: boolean
   error?: string
@@ -107,7 +112,7 @@ export async function verifyServerTenantAccess(
 
     // 2. Si es Super Admin de plataforma, tiene acceso a cualquier empresa solicitada o a la master
     if (isSuperAdmin) {
-      const targetId = requestedCompanyId || profile.default_company_id || 'c0000000-0000-0000-0000-000000000001'
+      const targetId = requestedCompanyId || profile.default_company_id || PRINCIPAL_COMPANY_ID
       const result: ServerTenantAuthResult = {
         authorized: true,
         user,
@@ -214,4 +219,18 @@ export async function requireTenantRole(
     role: currentRole,
     isSuperAdmin: Boolean(auth.isSuperAdmin),
   }
+}
+
+/**
+ * Filtro PostgREST NULL-consciente para la empresa dada.
+ * Devuelve `company_id.eq.<id>,company_id.is.null` solo cuando la empresa
+ * es la principal (sus registros legacy tienen company_id NULL); en otro
+ * caso devuelve null y el llamador debe usar `.eq('company_id', id)`.
+ * SOLO para Server Actions — NUNCA importar serverAuth en cliente.
+ */
+export function companyScopeOr(companyId: string): string | null {
+  if (companyId === PRINCIPAL_COMPANY_ID) {
+    return `company_id.eq.${companyId},company_id.is.null`
+  }
+  return null
 }

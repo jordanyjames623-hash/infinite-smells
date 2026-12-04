@@ -21,6 +21,11 @@ export interface CreateProductInput {
   size_type?: 'liquid' | 'superior' | 'inferior' | null
   size_value?: string | null
   parent_id?: string | null
+  // Costo unitario (solo lo pasa la página cuando el usuario es manager y
+  // escribió un costo). Va por cliente admin: el upsert de navegador daba
+  // 42501 (sin política INSERT para product_costs) y dejaba el producto
+  // huérfano sin costo.
+  unit_cost?: number | null
 }
 
 export async function createProductAction(input: CreateProductInput) {
@@ -65,6 +70,18 @@ export async function createProductAction(input: CreateProductInput) {
 
     if (insErr) {
       return { success: false, error: insErr.message }
+    }
+
+    // Hotfix Etapa 2: el costo se guarda aquí, con el cliente admin, tras
+    // el insert de products (misma carga y misma clave de conflicto que el
+    // upsert de navegador que hacía la página).
+    if (input.unit_cost !== undefined && input.unit_cost !== null) {
+      const { error: costErr } = await admin
+        .from('product_costs')
+        .upsert({ product_id: prod.id, unit_cost: Number(input.unit_cost) }, { onConflict: 'product_id' })
+      if (costErr) {
+        return { success: false, error: costErr.message }
+      }
     }
 
     // Registrar auditoría formal en creación de producto

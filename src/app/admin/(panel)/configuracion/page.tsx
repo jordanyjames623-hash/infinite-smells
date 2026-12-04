@@ -45,8 +45,6 @@ import {
   saveSettingsAction,
   updateCompanySettingsAction,
   updateUserProfileSettingsAction,
-  getUserDangerPinStatusAction,
-  saveUserDangerPinAction,
   resetSalesAndHistoryAction,
 } from '@/actions/settings'
 import { uploadBrandingLogoAction } from '@/actions/storage'
@@ -143,10 +141,6 @@ export default function ConfiguracionPage() {
   const [savingWholesale, setSavingWholesale] = useState(false)
 
   // Estado 6: Seguridad & Zona de Peligro
-  const [hasCustomDangerPin, setHasCustomDangerPin] = useState(false)
-  const [newDangerPin, setNewDangerPin] = useState('')
-  const [authForDangerPin, setAuthForDangerPin] = useState('')
-  const [savingPin, setSavingPin] = useState(false)
 
   // Modal para Borrar Todo
   const [showResetModal, setShowResetModal] = useState(false)
@@ -155,13 +149,9 @@ export default function ConfiguracionPage() {
 
   // Carga de configuración de settings y estado del PIN
   const settingsData = useLoad(async () => {
-    const [settRes, pinRes] = await Promise.all([
-      rows<{ key: string; value: unknown }>(supabase.from('settings').select('key,value')),
-      getUserDangerPinStatusAction(),
-    ])
+    const settRes = await rows<{ key: string; value: unknown }>(supabase.from('settings').select('key,value'))
     return {
       settings: settRes,
-      pinStatus: pinRes,
     }
   }, [supabase])
 
@@ -232,9 +222,6 @@ export default function ConfiguracionPage() {
     setWholesaleMinAmount(String(map.get('wholesale_min_amount') ?? '0'))
     setWholesaleEnabled(map.get('wholesale_enabled') !== false)
 
-    if (settingsData.data.pinStatus) {
-      setHasCustomDangerPin(Boolean(settingsData.data.pinStatus.hasCustomPin))
-    }
   }, [settingsData.data, company])
 
   // Acción 1: Guardar Perfil de Usuario
@@ -477,38 +464,6 @@ export default function ConfiguracionPage() {
     }
   }
 
-  // Acción 6: Asignar / Personalizar Clave de Peligro del Usuario
-  async function handleSaveDangerPin(e: React.FormEvent) {
-    e.preventDefault()
-    if (!newDangerPin.trim() || newDangerPin.trim().length < 4) {
-      return toast('La clave de autorización debe tener al menos 4 caracteres', 'err')
-    }
-    if (!authForDangerPin.trim()) {
-      return toast('Ingresa tu contraseña actual de acceso o clave maestra para confirmar', 'err')
-    }
-
-    setSavingPin(true)
-    try {
-      const res = await saveUserDangerPinAction({
-        newPin: newDangerPin.trim(),
-        authorizationPass: authForDangerPin.trim(),
-      })
-
-      if (!res.success) {
-        return toast(res.error || 'No se pudo guardar la clave', 'err')
-      }
-
-      toast('¡Clave de autorización personalizada guardada con éxito para tu usuario!')
-      setHasCustomDangerPin(true)
-      setNewDangerPin('')
-      setAuthForDangerPin('')
-      settingsData.reload()
-    } catch (e: any) {
-      toast(e?.message || 'Error al guardar clave de autorización', 'err')
-    } finally {
-      setSavingPin(false)
-    }
-  }
 
   // Acción 7: Ejecutar Borrado Total en Zona de Peligro
   async function handleExecuteResetHistory() {
@@ -1434,75 +1389,6 @@ export default function ConfiguracionPage() {
           {/* ================= PESTAÑA 6: SEGURIDAD & ZONA DE PELIGRO ================= */}
           {activeTab === 'seguridad' && (
             <div className="max-w-2xl space-y-6 animate-fade-in">
-              {/* APARTADO: PERSONALIZAR CONTRASEÑA DE BORRAR TODO POR USUARIO */}
-              <LiquidCard>
-                <form onSubmit={handleSaveDangerPin} className="space-y-5">
-                  <div className="border-b border-white/10 pb-3 flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="font-display text-base font-bold text-sand-50 flex items-center gap-2">
-                        <Key size={16} className="text-amber-400" /> Clave Personal de Autorización para Zona de Peligro
-                      </h3>
-                      <p className="text-xs text-sand-200/60 mt-0.5">
-                        Cada usuario puede asignar su propia clave para confirmar acciones destructivas (como borrar todo).
-                      </p>
-                    </div>
-
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-mono font-bold border shrink-0 ${
-                        hasCustomDangerPin
-                          ? 'bg-emerald-500/20 border-emerald-500/30 text-emerald-300'
-                          : 'bg-amber-500/20 border-amber-500/30 text-amber-300'
-                      }`}
-                    >
-                      {hasCustomDangerPin ? 'CLAVE PERSONALIZADA ACTIVA' : 'PREDETERMINADA (LOGIN)'}
-                    </span>
-                  </div>
-
-                  <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 dark:border-white/10 dark:bg-black/25 p-4 text-xs text-amber-900 dark:text-sand-200/70 leading-relaxed space-y-1 shadow-sm dark:shadow-none">
-                    <p>
-                      <strong>¿Cómo funciona?</strong> Por defecto, tu clave de confirmación es tu{' '}
-                      <span className="text-amber-950 dark:text-sand-100 font-bold">contraseña de inicio de sesión</span>.
-                    </p>
-                    <p>
-                      Si deseas un PIN o clave secreta exclusiva para borrar datos, puedes personalizarla aquí abajo.
-                    </p>
-                  </div>
-
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Nueva Clave Personalizada para Borrar" hint="Mínimo 4 caracteres (ej. PIN o clave)">
-                      <input
-                        type="password"
-                        className="field font-mono"
-                        value={newDangerPin}
-                        onChange={(e) => setNewDangerPin(e.target.value)}
-                        placeholder="Ingresa tu nueva clave de peligro..."
-                        required
-                      />
-                    </Field>
-
-                    <Field label="Contraseña Actual de Acceso" hint="Para autorizar la asignación">
-                      <input
-                        type="password"
-                        className="field"
-                        value={authForDangerPin}
-                        onChange={(e) => setAuthForDangerPin(e.target.value)}
-                        placeholder="Tu contraseña de inicio de sesión..."
-                        required
-                      />
-                    </Field>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={savingPin}
-                    className="inline-flex items-center gap-2 rounded-2xl bg-amber-600 hover:bg-amber-500 text-white font-bold px-4 py-2.5 text-xs shadow-lift transition active:scale-95 cursor-pointer"
-                  >
-                    <Key size={14} />
-                    <span>{savingPin ? 'Guardando…' : 'Asignar / Cambiar Mi Clave de Peligro'}</span>
-                  </button>
-                </form>
-              </LiquidCard>
-
               {/* SECCIÓN RESPALDO & CENTRO DE DATOS */}
               <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-6 space-y-4 backdrop-blur-xl">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1587,9 +1473,7 @@ export default function ConfiguracionPage() {
                 Para autorizar el borrado total de ventas y movimientos de caja, ingresa tu clave:
               </p>
               <p className="text-[11px] text-rose-300/60">
-                {hasCustomDangerPin
-                  ? '• Tu clave personalizada para Zona de Peligro'
-                  : '• Tu contraseña de inicio de sesión de usuario'}
+                • Tu contraseña de inicio de sesión de usuario
               </p>
             </div>
 
@@ -1597,7 +1481,7 @@ export default function ConfiguracionPage() {
               <input
                 type="password"
                 className="field !border-white/15 !bg-black/50 !text-sand-50 placeholder:text-sand-200/30 focus:!border-rose-500 py-2.5 text-sm"
-                placeholder={hasCustomDangerPin ? 'Ingresa tu clave de peligro...' : 'Ingresa tu contraseña de login...'}
+                placeholder="Ingresa tu contraseña de login..."
                 autoFocus
                 value={resetAuthKey}
                 onChange={(e) => setResetAuthKey(e.target.value)}

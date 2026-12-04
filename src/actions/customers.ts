@@ -38,3 +38,59 @@ export async function deleteCustomerAction(customerId: string) {
     return { success: false, error: err?.message || 'Error al eliminar cliente' }
   }
 }
+
+export interface CreateCustomerInput {
+  companyId?: string | null
+  name: string
+  phone?: string | null
+  notes?: string | null
+  active?: boolean
+  customer_type?: 'final' | 'wholesale'
+  wholesale_tier?: 1 | 2 | null
+  discount_percent?: number | null
+  credit_enabled?: boolean
+  credit_limit?: number | null
+}
+
+// Hotfix regresión Etapa 2 (P0 dic-2026): el INSERT de cliente iba por
+// navegador (anon key, RLS aplica) y no hay política INSERT para customers
+// en el repo -> 42501 permission denied. Ahora va por Server Action con
+// cliente admin y empresa resuelta por la sesión. Los campos nuevos solo
+// se incluyen si el llamador los pasa, para que el reintento sin columnas
+// de la página no los vuelva a enviar.
+export async function createCustomerAction(params: CreateCustomerInput) {
+  try {
+    const auth = await requireTenantRole(['admin', 'manager'], params.companyId)
+    const admin = getAdminClient()
+    const effectiveCompanyId = auth.companyId
+
+    const cleanName = params.name.trim()
+    if (!cleanName) {
+      return { ok: false as const, error: 'El nombre del cliente es obligatorio' }
+    }
+
+    const customerPayload: Record<string, unknown> = {
+      company_id: effectiveCompanyId,
+      name: cleanName,
+      phone: params.phone?.trim() || null,
+      notes: params.notes || null,
+      active: params.active !== undefined ? params.active : true,
+    }
+    if (params.customer_type !== undefined) customerPayload.customer_type = params.customer_type
+    if (params.wholesale_tier !== undefined) customerPayload.wholesale_tier = params.wholesale_tier
+    if (params.discount_percent !== undefined) customerPayload.discount_percent = params.discount_percent
+    if (params.credit_enabled !== undefined) customerPayload.credit_enabled = params.credit_enabled
+    if (params.credit_limit !== undefined) customerPayload.credit_limit = params.credit_limit
+
+    const { data: customer, error } = await admin
+      .from('customers')
+      .insert(customerPayload)
+      .select('id')
+      .single()
+
+    if (error) return { ok: false as const, error: error.message }
+    return { ok: true as const, id: customer.id as string }
+  } catch (err: any) {
+    return { ok: false as const, error: err?.message || 'Error al crear cliente' }
+  }
+}

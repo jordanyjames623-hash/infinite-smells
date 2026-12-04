@@ -434,6 +434,9 @@ export default function ProductosPage() {
           size_type: payload.size_type,
           size_value: payload.size_value,
           parent_id: payload.parent_id,
+          // Hotfix Etapa 2: el costo viaja dentro de la acción (admin); el
+          // upsert de navegador daba 42501 y dejaba el producto sin costo.
+          unit_cost: isManager && edit.cost !== '' ? Number(edit.cost) : undefined,
         })
         if (!createRes.success) throw new Error(createRes.error || 'Error al crear producto')
         id = createRes.id
@@ -448,9 +451,6 @@ export default function ProductosPage() {
         if (!uploadRes.success) {
           throw new Error(uploadRes.error || 'Error al subir imagen de producto')
         }
-      }
-      if (isManager && edit.cost !== '' && id) {
-        await run(supabase.from('product_costs').upsert({ product_id: id, unit_cost: Number(edit.cost) }, { onConflict: 'product_id' }))
       }
       if (!edit.id && Number(edit.initialStock) > 0 && storeId && id) {
         await run(

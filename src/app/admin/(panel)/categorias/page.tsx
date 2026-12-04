@@ -7,7 +7,7 @@ import { Badge, Field, Loading, Modal, PageTitle, th, td } from '@/components/ad
 import { errMsg, rows, run, useLoad } from '@/components/admin/hooks'
 import { slugify } from '@/lib/format'
 import { registrarAuditoria } from '@/lib/audit'
-import { deleteCategoryAction } from '@/actions/categories'
+import { deleteCategoryAction, createCategoryAction } from '@/actions/categories'
 import type { Category } from '@/lib/types'
 
 interface Editing {
@@ -26,7 +26,11 @@ export default function CategoriasPage() {
 
   const data = useLoad(() => {
     let q = supabase.from('categories').select('*').order('sort_order')
-    if (companyId) q = q.eq('company_id', companyId)
+    if (companyId) {
+      // Hotfix Etapa 2: NULL legacy = empresa principal (espejo de venta/page.tsx).
+      if (companyId === 'c0000000-0000-0000-0000-000000000001') q = q.or(`company_id.eq.${companyId},company_id.is.null`)
+      else q = q.eq('company_id', companyId)
+    }
     return rows<Category>(q)
   }, [companyId])
 
@@ -44,8 +48,20 @@ export default function CategoriasPage() {
       if (catId) {
         await run(supabase.from('categories').update(payload).eq('id', catId))
       } else {
-        const { data: newCat } = await supabase.from('categories').insert(payload).select('id').single()
-        if (newCat) catId = newCat.id
+        // Hotfix Etapa 2: la creación va por Server Action (admin); el
+        // INSERT de navegador daba 42501 y el error nunca se leía (éxito falso).
+        const createRes = await createCategoryAction({
+          companyId,
+          name: payload.name,
+          slug: payload.slug,
+          sort_order: payload.sort_order,
+          active: payload.active,
+        })
+        if (!createRes.ok) {
+          toast(createRes.error || 'Error al crear categoría', 'err')
+          return
+        }
+        catId = createRes.id
       }
       if (edit.id) {
         await registrarAuditoria({
