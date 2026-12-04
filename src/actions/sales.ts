@@ -2,7 +2,7 @@
 
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
-import { verifyServerTenantAccess } from '@/lib/serverAuth'
+import { requireTenantRole, verifyServerTenantAccess } from '@/lib/serverAuth'
 import { registrarAuditoria } from '@/actions/audit'
 
 // ============================================================================
@@ -605,16 +605,23 @@ export interface UpdateExpenseInput {
 
 export async function updateExpenseRecord(params: UpdateExpenseInput) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) return { success: false, error: 'No autorizado: Inicia sesión' }
-
     const admin = getAdminClient()
-    const { data: profile } = await admin.from('profiles').select('role, active').eq('id', user.id).maybeSingle()
-    if (!profile || !profile.active) return { success: false, error: 'Acceso denegado' }
+
+    // C-06: la empresa del registro manda — se lee primero y el guardián
+    // verifica que el llamador pertenezca a ESA empresa. Roles: todos los
+    // del tenant (antes bastaba cualquier perfil activo; no se restringe el rol).
+    const { data: expense, error: expErr } = await admin
+      .from('expenses')
+      .select('company_id')
+      .eq('id', params.id)
+      .maybeSingle()
+    if (expErr || !expense) return { success: false, error: 'Gasto no encontrado' }
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], (expense as any).company_id)
+    // Un gasto legacy sin empresa solo lo toca el super-admin de plataforma
+    // (igual que updateSaleRecord con ventas sin company_id).
+    if (!(expense as any).company_id && !auth.isSuperAdmin) {
+      return { success: false, error: 'No autorizado' }
+    }
 
     const amount = Number(params.amount) || 0
     if (amount <= 0) return { success: false, error: 'El monto debe ser mayor a 0' }
@@ -642,16 +649,23 @@ export async function updateExpenseRecord(params: UpdateExpenseInput) {
 
 export async function deleteExpenseRecord(id: string) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) return { success: false, error: 'No autorizado: Inicia sesión' }
-
     const admin = getAdminClient()
-    const { data: profile } = await admin.from('profiles').select('role, active').eq('id', user.id).maybeSingle()
-    if (!profile || !profile.active) return { success: false, error: 'Acceso denegado' }
+
+    // C-06: la empresa del registro manda — se lee primero y el guardián
+    // verifica que el llamador pertenezca a ESA empresa. Roles: todos los
+    // del tenant (antes bastaba cualquier perfil activo; no se restringe el rol).
+    const { data: expense, error: expErr } = await admin
+      .from('expenses')
+      .select('company_id')
+      .eq('id', id)
+      .maybeSingle()
+    if (expErr || !expense) return { success: false, error: 'Gasto no encontrado' }
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], (expense as any).company_id)
+    // Un gasto legacy sin empresa solo lo toca el super-admin de plataforma
+    // (igual que updateSaleRecord con ventas sin company_id).
+    if (!(expense as any).company_id && !auth.isSuperAdmin) {
+      return { success: false, error: 'No autorizado' }
+    }
 
     const { error } = await admin.from('expenses').delete().eq('id', id)
     if (error) return { success: false, error: error.message }
@@ -1015,6 +1029,9 @@ export interface HistoryRecord {
 
 export async function fetchVentaModuleHistory(storeId?: string, companyId?: string) {
   try {
+    // C-05/C-06: solo usuarios autenticados del tenant; la empresa efectiva
+    // del guardián manda sobre el companyId que pasa el cliente.
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], companyId)
     const admin = getAdminClient()
 
     // 1. Cargar órdenes de venta de la tienda
@@ -1025,7 +1042,13 @@ export async function fetchVentaModuleHistory(storeId?: string, companyId?: stri
       .limit(100)
 
     if (storeId) qOrders = qOrders.eq('store_id', storeId)
-    if (companyId) qOrders = qOrders.eq('company_id', companyId)
+    // Regla heredada (igual que fetchFinancialOverviewAction): las filas legacy
+    // con company_id NULL pertenecen a la empresa principal.
+    if (auth.companyId === 'c0000000-0000-0000-0000-000000000001') {
+      qOrders = qOrders.or(`company_id.eq.${auth.companyId},company_id.is.null`)
+    } else {
+      qOrders = qOrders.eq('company_id', auth.companyId)
+    }
 
     // 2. Cargar gastos asentados
     let qExpenses = admin
@@ -1035,7 +1058,13 @@ export async function fetchVentaModuleHistory(storeId?: string, companyId?: stri
       .limit(100)
 
     if (storeId) qExpenses = qExpenses.eq('store_id', storeId)
-    if (companyId) qExpenses = qExpenses.eq('company_id', companyId)
+    // Regla heredada (igual que fetchFinancialOverviewAction): las filas legacy
+    // con company_id NULL pertenecen a la empresa principal.
+    if (auth.companyId === 'c0000000-0000-0000-0000-000000000001') {
+      qExpenses = qExpenses.or(`company_id.eq.${auth.companyId},company_id.is.null`)
+    } else {
+      qExpenses = qExpenses.eq('company_id', auth.companyId)
+    }
 
     const [ordersRes, expensesRes] = await Promise.all([qOrders, qExpenses])
 
@@ -1063,8 +1092,9 @@ export async function fetchVentaModuleHistory(storeId?: string, companyId?: stri
         detail: itemsStr || (isFlash ? 'Venta Flash sin inventario' : 'Venta POS Mostrador'),
         paymentMethod: o.payment_method || 'efectivo',
         amount: Number(o.total || 0),
-        costOrInvestment: investment,
-        profit: profit,
+        // C-05: los empleados ven el historial sin costos ni ganancias.
+        costOrInvestment: auth.role === 'employee' ? undefined : investment,
+        profit: auth.role === 'employee' ? undefined : profit,
         status: o.status,
         notes: o.notes,
         customerPhone: o.customer_phone,
@@ -1442,16 +1472,32 @@ export interface DecantsProductItem {
  */
 export async function fetchDecantsCatalogAction(params?: DecantsCatalogParams) {
   try {
+    // C-05/C-06: solo admin/manager del tenant; todo el catálogo se acota
+    // a la empresa efectiva del guardián.
+    const auth = await requireTenantRole(['admin', 'manager'], params?.companyId)
     const admin = getAdminClient()
 
-    // 1. Obtener productos activos
-    const { data: prods, error: prodsErr } = await admin
+    // 1. Obtener productos activos de la empresa
+    // Regla heredada (igual que priceItemsFromServer): los productos legacy
+    // con company_id NULL pertenecen a la empresa principal.
+    let qProds = admin
       .from('products')
       .select('id, sku, name, brand, price, active')
       .eq('active', true)
       .order('name')
+    if (auth.companyId === 'c0000000-0000-0000-0000-000000000001') {
+      qProds = qProds.or(`company_id.eq.${auth.companyId},company_id.is.null`)
+    } else {
+      qProds = qProds.eq('company_id', auth.companyId)
+    }
+    const { data: prods, error: prodsErr } = await qProds
 
     if (prodsErr) throw prodsErr
+
+    // Sucursales de la empresa: el stock solo se consolida dentro del tenant
+    // (inventory no tiene company_id; se ata por store_id).
+    const { data: companyStores } = await admin.from('stores').select('id').eq('company_id', auth.companyId)
+    const companyStoreIds = new Set((companyStores || []).map((s: any) => s.id))
 
     // 2. Obtener existencias reales de inventario (columna quantity)
     const { data: invRows, error: invErr } = await admin
@@ -1460,18 +1506,25 @@ export async function fetchDecantsCatalogAction(params?: DecantsCatalogParams) {
 
     if (invErr) console.warn('Aviso leyendo inventory para decants:', invErr.message)
 
-    // 3. Obtener costos unitarios
+    // 3. Obtener costos unitarios (solo de los productos ya acotados)
     const { data: costRows } = await admin
       .from('product_costs')
       .select('product_id, unit_cost')
 
-    const costMap = new Map((costRows || []).map((c: any) => [c.product_id, Number(c.unit_cost || 0)]))
+    const prodIds = new Set((prods || []).map((p: any) => p.id))
+    const costMap = new Map(
+      (costRows || [])
+        .filter((c: any) => prodIds.has(c.product_id))
+        .map((c: any) => [c.product_id, Number(c.unit_cost || 0)]),
+    )
 
     // Mapas de stock: específico de sucursal y global
     const storeStockMap = new Map<string, number>()
     const globalStockMap = new Map<string, number>()
 
     for (const row of invRows || []) {
+      // Solo stock de sucursales de esta empresa (C-06).
+      if (!companyStoreIds.has(row.store_id)) continue
       const q = Number(row.quantity || 0)
       const pid = row.product_id
 
@@ -1533,8 +1586,15 @@ export interface OpenMotherBottleParams {
  */
 export async function openMotherBottleAction(params: OpenMotherBottleParams) {
   try {
+    // C-05/C-06: solo admin/manager. OpenMotherBottleParams no trae companyId:
+    // el guardián resuelve la empresa del llamador y todo el descuento se
+    // acota a ella (inventory se ata por store_id, no tiene company_id).
+    const auth = await requireTenantRole(['admin', 'manager'])
     const userClient = createSupabaseServer()
     const admin = getAdminClient()
+
+    const { data: companyStores } = await admin.from('stores').select('id').eq('company_id', auth.companyId)
+    const companyStoreIds = (companyStores || []).map((s: any) => s.id)
 
     // 1. Resolver el ID real del producto por UUID o por coincidencia de nombre
     let validProdId = params.productId
@@ -1542,11 +1602,18 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
 
     if (params.productId) {
       try {
-        const { data: pById } = await admin
+        // Regla heredada (igual que priceItemsFromServer): los productos legacy
+        // con company_id NULL pertenecen a la empresa principal.
+        let pIdQ = admin
           .from('products')
           .select('id, name')
           .eq('id', params.productId)
-          .maybeSingle()
+        if (auth.companyId === 'c0000000-0000-0000-0000-000000000001') {
+          pIdQ = pIdQ.or(`company_id.eq.${auth.companyId},company_id.is.null`)
+        } else {
+          pIdQ = pIdQ.eq('company_id', auth.companyId)
+        }
+        const { data: pById } = await pIdQ.maybeSingle()
 
         if (pById) {
           validProdId = pById.id
@@ -1559,11 +1626,17 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
       try {
         const cleanName = (params.productName || '').trim()
         if (cleanName) {
-          const { data: pList } = await admin
+          let pNameQ = admin
             .from('products')
             .select('id, name')
             .ilike('name', `%${cleanName}%`)
             .limit(1)
+          if (auth.companyId === 'c0000000-0000-0000-0000-000000000001') {
+            pNameQ = pNameQ.or(`company_id.eq.${auth.companyId},company_id.is.null`)
+          } else {
+            pNameQ = pNameQ.eq('company_id', auth.companyId)
+          }
+          const { data: pList } = await pNameQ
 
           if (pList && pList.length > 0) {
             validProdId = pList[0].id
@@ -1583,6 +1656,7 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
         .select('id, store_id, quantity')
         .eq('product_id', validProdId)
         .eq('store_id', targetStoreId)
+        .in('store_id', companyStoreIds)
         .maybeSingle()
 
       if (sInv && Number(sInv.quantity || 0) > 0) {
@@ -1596,6 +1670,7 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
         .from('inventory')
         .select('id, store_id, quantity')
         .eq('product_id', validProdId)
+        .in('store_id', companyStoreIds)
         .gt('quantity', 0)
         .order('quantity', { ascending: false })
         .limit(1)
@@ -1612,6 +1687,7 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
         .from('inventory')
         .select('id, store_id, quantity')
         .eq('product_id', validProdId)
+        .in('store_id', companyStoreIds)
         .order('quantity', { ascending: false })
         .limit(1)
 
@@ -1621,9 +1697,9 @@ export async function openMotherBottleAction(params: OpenMotherBottleParams) {
       }
     }
 
-    // 5. Si aún no hay targetStoreId, tomar la primera sucursal activa
+    // 5. Si aún no hay targetStoreId, tomar la primera sucursal activa de la empresa
     if (!targetStoreId) {
-      const { data: firstStore } = await admin.from('stores').select('id').limit(1)
+      const { data: firstStore } = await admin.from('stores').select('id').eq('company_id', auth.companyId).limit(1)
       if (firstStore && firstStore.length > 0) {
         targetStoreId = firstStore[0].id
       }
@@ -1745,13 +1821,25 @@ export interface PriceHealthItem {
  */
 export async function fetchPriceHealthAction() {
   try {
+    // C-05/C-06: solo admin. La firma no trae companyId: el guardián resuelve
+    // la empresa del llamador y los productos se acotan a ella. Se mantiene
+    // el comportamiento actual, incluido el upsert de costos faltantes.
+    const auth = await requireTenantRole(['admin'])
     const admin = getAdminClient()
 
-    const { data: prods, error: prodsErr } = await admin
+    // Regla heredada (igual que priceItemsFromServer): los productos legacy
+    // con company_id NULL pertenecen a la empresa principal.
+    let qProds = admin
       .from('products')
       .select('id, sku, name, brand, price, active')
       .eq('active', true)
       .order('name')
+    if (auth.companyId === 'c0000000-0000-0000-0000-000000000001') {
+      qProds = qProds.or(`company_id.eq.${auth.companyId},company_id.is.null`)
+    } else {
+      qProds = qProds.eq('company_id', auth.companyId)
+    }
+    const { data: prods, error: prodsErr } = await qProds
 
     if (prodsErr) throw prodsErr
 
@@ -1759,7 +1847,13 @@ export async function fetchPriceHealthAction() {
       .from('product_costs')
       .select('product_id, unit_cost')
 
-    const costMap = new Map((costRows || []).map((c: any) => [c.product_id, Number(c.unit_cost || 0)]))
+    // Solo costos de los productos ya acotados (C-06).
+    const prodIds = new Set((prods || []).map((p: any) => p.id))
+    const costMap = new Map(
+      (costRows || [])
+        .filter((c: any) => prodIds.has(c.product_id))
+        .map((c: any) => [c.product_id, Number(c.unit_cost || 0)]),
+    )
 
     // Asentar costos faltantes para que queden firmes en product_costs
     const missingCosts: { product_id: string; unit_cost: number }[] = []
@@ -1800,14 +1894,22 @@ export async function updateProductPriceAndCostAction(params: {
   cost?: number
 }) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) return { success: false, error: 'No autorizado: Inicia sesión' }
-
     const admin = getAdminClient()
+
+    // C-06: la empresa del registro manda — se lee primero y el guardián
+    // exige que el llamador sea admin de ESA empresa.
+    const { data: prod, error: prodErr } = await admin
+      .from('products')
+      .select('company_id')
+      .eq('id', params.productId)
+      .maybeSingle()
+    if (prodErr || !prod) return { success: false, error: 'Producto no encontrado' }
+    const auth = await requireTenantRole(['admin'], (prod as any).company_id)
+    // Un producto legacy sin empresa solo lo toca el super-admin de plataforma
+    // (igual que updateSaleRecord con ventas sin company_id).
+    if (!(prod as any).company_id && !auth.isSuperAdmin) {
+      return { success: false, error: 'No autorizado' }
+    }
 
     if (params.price !== undefined) {
       const { error: prErr } = await admin
