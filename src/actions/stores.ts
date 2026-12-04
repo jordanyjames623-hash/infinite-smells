@@ -136,8 +136,23 @@ export async function deleteStoreAction(storeId: string, options?: DeleteStoreOp
 
     if ((ordersCount ?? 0) > 0) {
       if (options?.forceReassignToStoreId) {
-        // Reasignar órdenes, gastos y movimientos a la sucursal destino
+        // C-06: la sucursal destino debe existir y pertenecer a la misma
+        // empresa que la sucursal a eliminar; si no, la reasignación
+        // movería pedidos, gastos, movimientos, turnos y órdenes a otro
+        // tenant (o a una sucursal inexistente).
         const targetId = options.forceReassignToStoreId
+        const { data: targetStore } = await admin
+          .from('stores')
+          .select('id, company_id')
+          .eq('id', targetId)
+          .maybeSingle()
+        if (!targetStore || targetStore.company_id !== store.company_id) {
+          return {
+            success: false,
+            error: 'La sucursal destino no existe o pertenece a otra empresa.',
+          }
+        }
+        // Reasignar órdenes, gastos y movimientos a la sucursal destino
         await admin.from('orders').update({ store_id: targetId }).eq('store_id', storeId)
         await admin.from('expenses').update({ store_id: targetId }).eq('store_id', storeId)
         await admin.from('inventory_movements').update({ store_id: targetId }).eq('store_id', storeId)

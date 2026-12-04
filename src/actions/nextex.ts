@@ -2,7 +2,7 @@
 
 import crypto from 'crypto'
 import { getAdminClient } from '@/lib/supabase/admin'
-import { verifyServerTenantAccess } from '@/lib/serverAuth'
+import { requireTenantRole } from '@/lib/serverAuth'
 
 export interface EnsureNextexIdResult {
   success: boolean
@@ -30,29 +30,24 @@ export async function ensureNextexId(customerId: string): Promise<EnsureNextexId
       return { success: false, error: 'ID de cliente requerido' }
     }
 
-    // 1. Verificación de autorización de administrador
-    const auth = await verifyServerTenantAccess()
-    if (!auth.authorized) {
-      return { success: false, error: auth.error || 'No autorizado' }
-    }
-
-    const role = auth.role || auth.profile?.role
-    if (!auth.isSuperAdmin && role !== 'admin' && role !== 'manager') {
-      return { success: false, error: 'Acceso restringido a administradores' }
-    }
-
     const admin = getAdminClient()
 
-    // 2. Consultar datos actuales del cliente
+    // 2. Consultar datos actuales del cliente (incluida su empresa)
     const { data: customer, error: fetchErr } = await admin
       .from('customers')
-      .select('id, name, phone, nextex_id, nextex_api_key, nextex_key_prefix')
+      .select('id, name, phone, company_id, nextex_id, nextex_api_key, nextex_key_prefix')
       .eq('id', customerId)
       .maybeSingle()
 
     if (fetchErr || !customer) {
       return { success: false, error: 'Cliente no encontrado' }
     }
+
+    // C-06: la empresa del registro manda. Solo admin/manager del tenant
+    // del cliente (o super-admin) puede ver o regenerar su nextex_id y
+    // su api key. Lanza si no hay sesión, si el usuario no pertenece a
+    // esa empresa o si su rol no está permitido.
+    await requireTenantRole(['admin', 'manager'], customer.company_id)
 
     // Si ya tiene tanto nextex_id como nextex_api_key, retornar sin cambios
     if (customer.nextex_id && customer.nextex_api_key) {
