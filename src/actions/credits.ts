@@ -1,7 +1,7 @@
 'use server'
 
 import { getAdminClient } from '@/lib/supabase/admin'
-import { requireTenantRole } from '@/lib/serverAuth'
+import { requireTenantRole, companyScopeOr } from '@/lib/serverAuth'
 
 export interface ApplyAbonoInput {
   orderId: string
@@ -179,12 +179,16 @@ export async function registerCreditSaleOrderAction(params: RegisterCreditSaleIn
     const defaultDue = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
     const tot = Number(params.total) || 0
 
+    // Hotfix Etapa 2: NULL legacy = empresa principal (ver companyScopeOr).
+    const creditScope = companyScopeOr(auth.companyId)
     let query = admin.from('orders').update({
       pending_amount: tot,
       credit_status: 'pending',
       due_date: defaultDue,
       payment_method: 'credito',
-    }).eq('company_id', auth.companyId)
+    })
+    if (creditScope) query = query.or(creditScope)
+    else query = query.eq('company_id', auth.companyId)
 
     if (params.orderId) {
       query = query.eq('id', params.orderId)
@@ -222,13 +226,16 @@ export async function fetchCreditsAction(companyId?: string | null) {
     const admin = getAdminClient()
 
     // Buscar cualquier orden con método de pago crédito (tolerante a mayúsculas, acentos o variaciones)
-    const query = admin
+    // Hotfix Etapa 2: NULL legacy = empresa principal (ver companyScopeOr).
+    const fetchScope = companyScopeOr(auth.companyId)
+    let query = admin
       .from('orders')
       .select('id, order_number, created_at, customer_name, customer_phone, total, pending_amount, due_date, payment_method, credit_status, status, company_id, store_id')
       .or('payment_method.ilike.%credit%,credit_status.eq.pending,credit_status.eq.partial')
       .neq('status', 'cancelled')
-      .eq('company_id', auth.companyId)
       .order('created_at', { ascending: false })
+    if (fetchScope) query = query.or(fetchScope)
+    else query = query.eq('company_id', auth.companyId)
 
     const { data: rows, error } = await query
 
@@ -256,7 +263,7 @@ export async function fetchCreditsAction(companyId?: string | null) {
           new Date(new Date(o.created_at).getTime() + 30 * 24 * 60 * 60 * 1000).toISOString()
 
         // Auto-reconciliación en segundo plano en la base de datos
-        await admin
+        let reconQuery = admin
           .from('orders')
           .update({
             pending_amount: pending,
@@ -265,7 +272,9 @@ export async function fetchCreditsAction(companyId?: string | null) {
             payment_method: 'credito',
           })
           .eq('id', o.id)
-          .eq('company_id', auth.companyId)
+        if (fetchScope) reconQuery = reconQuery.or(fetchScope)
+        else reconQuery = reconQuery.eq('company_id', auth.companyId)
+        await reconQuery
 
         o.pending_amount = pending
         o.credit_status = 'pending'

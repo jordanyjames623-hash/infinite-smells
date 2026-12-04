@@ -616,7 +616,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
   async function signOut() {
     try {
       void registrarAuditoria({ modulo: 'seguridad', accion: 'logout admin', detalle: { email: profile?.email || email } })
-      void signOutServerAction()
+      // Hotfix dic-2026: esperar al cierre de sesión del servidor antes de
+      // seguir con el de navegador. Si la acción redirige, redirect() lanza
+      // y el catch la absorbe; el signOut de navegador + router.replace
+      // que siguen garantizan igualmente la salida a /admin/login.
+      await signOutServerAction()
       await supabase.auth.signOut()
     } catch {}
     router.replace('/admin/login')

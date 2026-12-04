@@ -504,6 +504,18 @@ export async function middleware(request: NextRequest) {
           redirectRes.cookies.delete(MW_AUTH_COOKIE)
           return applySecurityHeaders(redirectRes, true)
         }
+        // Hotfix dic-2026 (fail-closed): getUser() no devolvió usuario y el
+        // error NO es definitivo (p. ej. fallo de red transitorio). No se
+        // deja pasar sin sesión: se redirige a /admin/login en vez de caer
+        // en el camino fail-open. El camino de error definitivo de arriba
+        // y la lógica de caché no cambian.
+        const loginUrl = request.nextUrl.clone()
+        loginUrl.pathname = '/admin/login'
+        loginUrl.search = isProtectedSuperAdmin ? '?redirect=/super-admin' : ''
+        const redirectRes = NextResponse.redirect(loginUrl)
+        response.cookies.getAll().forEach((c) => redirectRes.cookies.set(c))
+        redirectRes.cookies.delete(MW_AUTH_COOKIE)
+        return applySecurityHeaders(redirectRes, true)
       } else {
         const { data: profile } = await supabase
           .from('profiles')

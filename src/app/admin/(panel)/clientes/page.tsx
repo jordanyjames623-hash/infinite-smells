@@ -4,10 +4,10 @@ import { useState } from 'react'
 import { Plus, Search, Wand2, Copy, MessageCircle, Crown, Clock } from 'lucide-react'
 import { generateWholesaleCodeAction, generateProspectCodeAction, revokeProspectCodeAction } from '@/actions/wholesale'
 import { ensureNextexId } from '@/actions/nextex'
-import { deleteCustomerAction } from '@/actions/customers'
+import { deleteCustomerAction, createCustomerAction } from '@/actions/customers'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, LiquidCard, Loading, Modal, PageTitle, statusTone, th, td } from '@/components/admin/ui'
-import { errMsg, one, rows, run, useLoad } from '@/components/admin/hooks'
+import { errMsg, rows, run, useLoad } from '@/components/admin/hooks'
 import { fmtDate, money } from '@/lib/format'
 import { STATUS_LABEL, type Customer, type CustomerCode, type OrderStatus } from '@/lib/types'
 import { registrarAuditoria } from '@/lib/audit'
@@ -70,7 +70,11 @@ export default function ClientesPage() {
 
   const data = useLoad(async () => {
     let q = supabase.from('customers').select('*, customer_codes(*)').order('name')
-    if (companyId) q = q.eq('company_id', companyId)
+    if (companyId) {
+      // Hotfix Etapa 2: NULL legacy = empresa principal (espejo de venta/page.tsx).
+      if (companyId === 'c0000000-0000-0000-0000-000000000001') q = q.or(`company_id.eq.${companyId},company_id.is.null`)
+      else q = q.eq('company_id', companyId)
+    }
     const customers = await rows<CustomerWithCodes>(q)
     const stats = await rows<Stats>(supabase.from('customer_stats').select('*'))
     return { customers, stats }
@@ -306,7 +310,24 @@ export default function ClientesPage() {
       let id = edit.id
       try {
         if (id) await run(supabase.from('customers').update(payload).eq('id', id))
-        else id = (await one<{ id: string }>(supabase.from('customers').insert(payload).select('id').single())).id
+        else {
+          // Hotfix Etapa 2: la creación va por Server Action (admin); el
+          // INSERT de navegador daba 42501 (sin política INSERT en RLS).
+          const createRes = await createCustomerAction({
+            companyId,
+            name: payload.name,
+            phone: payload.phone,
+            notes: payload.notes,
+            active: payload.active,
+            customer_type: payload.customer_type,
+            wholesale_tier: payload.wholesale_tier,
+            discount_percent: payload.discount_percent,
+            credit_enabled: payload.credit_enabled,
+            credit_limit: payload.credit_limit,
+          })
+          if (!createRes.ok) throw new Error(createRes.error || 'Error al crear cliente')
+          id = createRes.id
+        }
       } catch (err: any) {
         const msg = errMsg(err)
         if (
@@ -327,7 +348,17 @@ export default function ClientesPage() {
           // se perdía y el aviso decía "Cliente guardado").
           toast('Aviso: faltan columnas nuevas en la base de datos; el descuento, el tipo y el crédito no se guardaron.', 'err')
           if (id) await run(supabase.from('customers').update(payload).eq('id', id))
-          else id = (await one<{ id: string }>(supabase.from('customers').insert(payload).select('id').single())).id
+          else {
+            const retryRes = await createCustomerAction({
+              companyId,
+              name: payload.name,
+              phone: payload.phone,
+              notes: payload.notes,
+              active: payload.active,
+            })
+            if (!retryRes.ok) throw new Error(retryRes.error || 'Error al crear cliente')
+            id = retryRes.id
+          }
         } else {
           throw err
         }

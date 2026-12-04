@@ -35,3 +35,46 @@ export async function deleteCategoryAction(categoryId: string) {
     return { success: false, error: err?.message || 'Error al eliminar categoría' }
   }
 }
+
+export interface CreateCategoryInput {
+  companyId?: string | null
+  name: string
+  slug: string
+  sort_order?: number
+  active?: boolean
+}
+
+// Hotfix regresión Etapa 2 (P0 dic-2026): el INSERT de categoría iba por
+// navegador (anon key, RLS aplica) y no hay política INSERT para categories
+// en el repo -> 42501 permission denied. Ahora va por Server Action con
+// cliente admin y empresa resuelta por la sesión. Mismo patrón y roles que
+// createCustomerAction.
+export async function createCategoryAction(params: CreateCategoryInput) {
+  try {
+    const auth = await requireTenantRole(['admin', 'manager'], params.companyId)
+    const admin = getAdminClient()
+    const effectiveCompanyId = auth.companyId
+
+    const cleanName = params.name.trim()
+    if (!cleanName) {
+      return { ok: false as const, error: 'El nombre de la categoría es obligatorio' }
+    }
+
+    const { data: category, error } = await admin
+      .from('categories')
+      .insert({
+        company_id: effectiveCompanyId,
+        name: cleanName,
+        slug: params.slug.trim(),
+        sort_order: params.sort_order ?? 0,
+        active: params.active !== undefined ? params.active : true,
+      })
+      .select('id')
+      .single()
+
+    if (error) return { ok: false as const, error: error.message }
+    return { ok: true as const, id: category.id as string }
+  } catch (err: any) {
+    return { ok: false as const, error: err?.message || 'Error al crear categoría' }
+  }
+}

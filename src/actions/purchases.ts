@@ -3,7 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { createPayableAction } from '@/actions/payables'
-import { verifyServerTenantAccess, requireTenantRole } from '@/lib/serverAuth'
+import { verifyServerTenantAccess, requireTenantRole, companyScopeOr } from '@/lib/serverAuth'
 import { registrarAuditoria } from '@/actions/audit'
 
 export interface CreateSupplierInput {
@@ -621,17 +621,27 @@ export async function fetchPurchasesDataAction(params?: FetchPurchasesParams) {
     const userClient = createSupabaseServer()
 
     // 1. Cargar proveedores
-    const suppliersQuery = admin.from('suppliers').select('*').eq('company_id', auth.companyId).order('name')
+    // Hotfix Etapa 2: NULL legacy = empresa principal (ver companyScopeOr).
+    const companyScope = companyScopeOr(auth.companyId)
+    let suppliersQuery = admin.from('suppliers').select('*').order('name')
+    if (companyScope) suppliersQuery = suppliersQuery.or(companyScope)
+    else suppliersQuery = suppliersQuery.eq('company_id', auth.companyId)
 
     let { data: suppliers, error: supErr } = await suppliersQuery
     if (supErr) {
-      const userSup = await userClient.from('suppliers').select('*').eq('company_id', auth.companyId).order('name')
+      let userSupQuery = userClient.from('suppliers').select('*').order('name')
+      if (companyScope) userSupQuery = userSupQuery.or(companyScope)
+      else userSupQuery = userSupQuery.eq('company_id', auth.companyId)
+      const userSup = await userSupQuery
       suppliers = userSup.data || []
     }
 
     // 2. Cargar catálogo de productos, costos e inventario para el selector interactivo
+    let productsQuery = admin.from('products').select('id, name, sku, brand, price').eq('active', true).order('name')
+    if (companyScope) productsQuery = productsQuery.or(companyScope)
+    else productsQuery = productsQuery.eq('company_id', auth.companyId)
     const [prodsRes, costsRes, invRes] = await Promise.all([
-      admin.from('products').select('id, name, sku, brand, price').eq('active', true).eq('company_id', auth.companyId).order('name'),
+      productsQuery,
       admin.from('product_costs').select('product_id, unit_cost'),
       params?.storeId
         ? admin.from('inventory').select('product_id, quantity').eq('store_id', params.storeId)
@@ -658,20 +668,23 @@ export async function fetchPurchasesDataAction(params?: FetchPurchasesParams) {
     })
 
     // 3. Cargar órdenes de compra con items asociados
-    const ordersQuery = admin
+    let ordersQuery = admin
       .from('purchase_orders')
       .select('*, supplier:suppliers(*), items:purchase_order_items(*, product:products(id, name, sku, brand, price))')
-      .eq('company_id', auth.companyId)
       .order('created_at', { ascending: false })
+    if (companyScope) ordersQuery = ordersQuery.or(companyScope)
+    else ordersQuery = ordersQuery.eq('company_id', auth.companyId)
 
     let { data: rawOrders, error: ordErr } = await ordersQuery
 
     if (ordErr) {
-      const userOrd = await userClient
+      let userOrdQuery = userClient
         .from('purchase_orders')
         .select('*, supplier:suppliers(*)')
-        .eq('company_id', auth.companyId)
         .order('created_at', { ascending: false })
+      if (companyScope) userOrdQuery = userOrdQuery.or(companyScope)
+      else userOrdQuery = userOrdQuery.eq('company_id', auth.companyId)
+      const userOrd = await userOrdQuery
       rawOrders = userOrd.data || []
     }
 

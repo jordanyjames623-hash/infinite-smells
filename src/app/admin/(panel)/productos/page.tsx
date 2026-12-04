@@ -29,7 +29,7 @@ import { compressImage, compressImageWithStats } from '@/lib/image'
 import type { Category, Product } from '@/lib/types'
 import { formatProductSize } from '@/lib/types'
 import { saveProductWholesalePriceAction } from '@/actions/wholesale'
-import { createProductAction, deleteProductAction, linkProductVariantAction, unlinkProductVariantAction } from '@/actions/products'
+import { createProductAction, deleteProductAction, linkProductVariantAction, saveProductCostAction, unlinkProductVariantAction } from '@/actions/products'
 import { uploadProductImageAction } from '@/actions/storage'
 import { registrarAuditoria } from '@/lib/audit'
 
@@ -418,6 +418,12 @@ export default function ProductosPage() {
       let id = edit.id
       if (id) {
         await run(supabase.from('products').update(payload).eq('id', id))
+        // Hotfix: el costo en edición va por Server Action (admin); el
+        // upsert de navegador ya no corre aquí y sin esto se perdía en silencio.
+        if (isManager && edit.cost !== '') {
+          const costRes = await saveProductCostAction(id, Number(edit.cost))
+          if (!costRes.success) throw new Error(costRes.error || 'Error al guardar el costo')
+        }
       } else {
         const createRes = await createProductAction({
           companyId,
@@ -434,6 +440,9 @@ export default function ProductosPage() {
           size_type: payload.size_type,
           size_value: payload.size_value,
           parent_id: payload.parent_id,
+          // Hotfix Etapa 2: el costo viaja dentro de la acción (admin); el
+          // upsert de navegador daba 42501 y dejaba el producto sin costo.
+          unit_cost: isManager && edit.cost !== '' ? Number(edit.cost) : undefined,
         })
         if (!createRes.success) throw new Error(createRes.error || 'Error al crear producto')
         id = createRes.id
@@ -448,9 +457,6 @@ export default function ProductosPage() {
         if (!uploadRes.success) {
           throw new Error(uploadRes.error || 'Error al subir imagen de producto')
         }
-      }
-      if (isManager && edit.cost !== '' && id) {
-        await run(supabase.from('product_costs').upsert({ product_id: id, unit_cost: Number(edit.cost) }, { onConflict: 'product_id' }))
       }
       if (!edit.id && Number(edit.initialStock) > 0 && storeId && id) {
         await run(
