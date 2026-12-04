@@ -1,7 +1,7 @@
 'use server'
 
 import { getAdminClient } from '@/lib/supabase/admin'
-import { createSupabaseServer } from '@/lib/supabase/server'
+import { requireTenantRole } from '@/lib/serverAuth'
 
 export interface ApplyAbonoInput {
   orderId: string
@@ -14,18 +14,9 @@ export interface ApplyAbonoInput {
 
 export async function applyAbonoAction(params: ApplyAbonoInput) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado: Debes iniciar sesión como personal' }
-    }
-
     const admin = getAdminClient()
 
-    // 1. Obtener la orden actual
+    // 1. Obtener la orden actual (la empresa del registro manda, C-06)
     const { data: order, error: orderErr } = await admin
       .from('orders')
       .select('id, total, pending_amount, order_number, customer_name, store_id, company_id')
@@ -34,6 +25,11 @@ export async function applyAbonoAction(params: ApplyAbonoInput) {
 
     if (orderErr || !order) {
       return { success: false, error: 'Factura/Orden no encontrada' }
+    }
+
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], order.company_id)
+    if (!order.company_id && !auth.isSuperAdmin) {
+      return { success: false, error: 'No autorizado: orden sin empresa asignada' }
     }
 
     const monto = Number(params.amount)
@@ -78,7 +74,18 @@ export async function applyAbonoAction(params: ApplyAbonoInput) {
       const pm = (params.paymentMethod || 'efectivo').toLowerCase()
       const targetStore = params.storeId || order.store_id
 
+      // C-06: el abono solo alimenta un turno de la misma empresa de la orden
+      let storeBelongsToCompany = false
       if ((pm === 'efectivo' || pm.includes('efectivo')) && targetStore) {
+        const { data: storeRow } = await admin
+          .from('stores')
+          .select('company_id')
+          .eq('id', targetStore)
+          .maybeSingle()
+        storeBelongsToCompany = !!storeRow && (auth.isSuperAdmin || storeRow.company_id === auth.companyId)
+      }
+
+      if (storeBelongsToCompany) {
         const { data: shift } = await admin
           .from('cash_shifts')
           .select('id, expected_cash')
@@ -118,16 +125,23 @@ export async function applyAbonoAction(params: ApplyAbonoInput) {
 
 export async function updateDueDateAction(orderId: string, dueDate: string) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
+    const admin = getAdminClient()
 
-    if (!user) {
-      return { success: false, error: 'No autorizado' }
+    // C-06: la empresa del registro manda
+    const { data: order, error: orderErr } = await admin
+      .from('orders')
+      .select('company_id')
+      .eq('id', orderId)
+      .maybeSingle()
+
+    if (orderErr || !order) {
+      return { success: false, error: 'Orden no encontrada' }
     }
 
-    const admin = getAdminClient()
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], order.company_id)
+    if (!order.company_id && !auth.isSuperAdmin) {
+      return { success: false, error: 'No autorizado: orden sin empresa asignada' }
+    }
 
     const { error } = await admin
       .from('orders')
@@ -159,6 +173,8 @@ export interface RegisterCreditSaleInput {
  */
 export async function registerCreditSaleOrderAction(params: RegisterCreditSaleInput) {
   try {
+    // C-05: solo personal del tenant; la empresa la resuelve la sesión
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], params.companyId)
     const admin = getAdminClient()
     const defaultDue = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
     const tot = Number(params.total) || 0
@@ -168,7 +184,7 @@ export async function registerCreditSaleOrderAction(params: RegisterCreditSaleIn
       credit_status: 'pending',
       due_date: defaultDue,
       payment_method: 'credito',
-    })
+    }).eq('company_id', auth.companyId)
 
     if (params.orderId) {
       query = query.eq('id', params.orderId)
@@ -178,10 +194,13 @@ export async function registerCreditSaleOrderAction(params: RegisterCreditSaleIn
       return { success: false, error: 'Identificador de orden no provisto' }
     }
 
-    const { error } = await query
+    const { data: updated, error } = await query.select('id')
     if (error) {
       console.error('Error registrando venta a crédito:', error)
       return { success: false, error: error.message }
+    }
+    if (!updated || updated.length === 0) {
+      return { success: false, error: 'Orden no encontrada en tu empresa' }
     }
 
     return { success: true }
@@ -198,19 +217,18 @@ export async function registerCreditSaleOrderAction(params: RegisterCreditSaleIn
  */
 export async function fetchCreditsAction(companyId?: string | null) {
   try {
+    // C-05: solo personal del tenant; el filtro de empresa es forzoso
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], companyId)
     const admin = getAdminClient()
 
     // Buscar cualquier orden con método de pago crédito (tolerante a mayúsculas, acentos o variaciones)
-    let query = admin
+    const query = admin
       .from('orders')
       .select('id, order_number, created_at, customer_name, customer_phone, total, pending_amount, due_date, payment_method, credit_status, status, company_id, store_id')
       .or('payment_method.ilike.%credit%,credit_status.eq.pending,credit_status.eq.partial')
       .neq('status', 'cancelled')
+      .eq('company_id', auth.companyId)
       .order('created_at', { ascending: false })
-
-    if (companyId) {
-      query = query.or(`company_id.eq.${companyId},company_id.is.null`)
-    }
 
     const { data: rows, error } = await query
 
@@ -247,6 +265,7 @@ export async function fetchCreditsAction(companyId?: string | null) {
             payment_method: 'credito',
           })
           .eq('id', o.id)
+          .eq('company_id', auth.companyId)
 
         o.pending_amount = pending
         o.credit_status = 'pending'

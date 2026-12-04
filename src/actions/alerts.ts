@@ -62,10 +62,20 @@ export async function markAlertReadAction(alertId: string): Promise<{ success: b
     }
 
     const admin = getAdminClient()
-    const { error } = await admin
+
+    // C-06: acotado por empresa como markAllAlertsReadAction: un tenant
+    // solo puede marcar como leídas sus propias alertas (o las globales
+    // con company_id null); un super-admin no lleva filtro.
+    let query = admin
       .from('system_alerts')
       .update({ is_read: true })
       .eq('id', alertId)
+
+    if (auth.effectiveCompanyId && !auth.isSuperAdmin) {
+      query = query.or(`company_id.eq.${auth.effectiveCompanyId},company_id.is.null`)
+    }
+
+    const { error } = await query
 
     if (error) {
       return { success: false, error: error.message }

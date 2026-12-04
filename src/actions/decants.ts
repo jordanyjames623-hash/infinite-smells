@@ -2,6 +2,7 @@
 
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
+import { requireTenantRole } from '@/lib/serverAuth'
 import { slugify } from '@/lib/format'
 import { checkCompanyPlanLimit } from './saas'
 
@@ -38,6 +39,12 @@ export async function fetchMotherBottlesAction(): Promise<{
   error?: string
 }> {
   try {
+    // C-05: solo admin/manager del tenant; el costo del frasco es dato
+    // sensible y se oculta a cualquier rol fuera de admin/manager.
+    const auth = await requireTenantRole(['admin', 'manager'])
+    const showCost = auth.role === 'admin' || auth.role === 'manager'
+    const hideCost = (list: MotherBottle[]) =>
+      showCost ? list : list.map((b) => ({ ...b, bottleCost: 0 }))
     const admin = getAdminClient()
     const { data, error } = await admin
       .from('settings')
@@ -57,14 +64,14 @@ export async function fetchMotherBottlesAction(): Promise<{
       if (!userRes.data || !userRes.data.value) {
         return { success: true, bottles: [] }
       }
-      return { success: true, bottles: parseBottles(userRes.data.value) }
+      return { success: true, bottles: hideCost(parseBottles(userRes.data.value)) }
     }
 
     if (!data || !data.value) {
       return { success: true, bottles: [] }
     }
 
-    return { success: true, bottles: parseBottles(data.value) }
+    return { success: true, bottles: hideCost(parseBottles(data.value)) }
   } catch (err: any) {
     console.error('Error en fetchMotherBottlesAction:', err)
     return { success: false, bottles: [], error: err?.message || 'Error al cargar frascos de decants' }
@@ -505,6 +512,8 @@ export async function saveMotherBottleAction(params: SaveMotherBottleParams) {
 // 3. Ajustar mililitros restantes tras decantar o vender
 export async function updateBottleRemainingMlAction(bottleId: string, newRemainingMl: number) {
   try {
+    // C-05: solo admin/manager del tenant.
+    await requireTenantRole(['admin', 'manager'])
     const userClient = createSupabaseServer()
     const admin = getAdminClient()
     const { bottles } = await fetchMotherBottlesAction()
@@ -564,6 +573,8 @@ export async function updateBottleRemainingMlAction(bottleId: string, newRemaini
 // 4. Retirar frasco madre del módulo y limpiar toda la rama vinculada ("algo colgado")
 export async function deleteMotherBottleAction(bottleId: string) {
   try {
+    // C-05: solo admin/manager del tenant.
+    await requireTenantRole(['admin', 'manager'])
     const userClient = createSupabaseServer()
     const admin = getAdminClient()
     const { bottles } = await fetchMotherBottlesAction()

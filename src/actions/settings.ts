@@ -27,26 +27,13 @@ export interface SaveSettingsInput {
  */
 export async function saveSettingsAction(params: SaveSettingsInput) {
   try {
+    // C-06: solo admin del tenant verificado; la empresa la resuelve la
+    // sesión, nunca el companyId crudo del cliente.
+    const auth = await requireTenantRole(['admin'], params.companyId)
+    const targetCompanyId = auth.companyId
+
     const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado' }
-    }
-
     const admin = getAdminClient()
-
-    let targetCompanyId = params.companyId
-    if (!targetCompanyId) {
-      const { data: prof } = await admin
-        .from('profiles')
-        .select('default_company_id, is_super_admin')
-        .eq('id', user.id)
-        .maybeSingle()
-      targetCompanyId = prof?.default_company_id || 'c0000000-0000-0000-0000-000000000001'
-    }
 
     const deliveryFee = Math.max(0, Number(params.shippingFeeDelivery) || 0)
     const sfmFee = Math.max(0, Number(params.shippingFeeSfm) || 0)
@@ -148,20 +135,17 @@ export interface UpdateCompanyInput {
  */
 export async function updateCompanySettingsAction(params: UpdateCompanyInput) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado' }
-    }
-
-    const admin = getAdminClient()
-
     if (!params.companyId) {
       return { success: false, error: 'Identificador de empresa no válido' }
     }
+
+    // C-06: solo admin del tenant verificado; la empresa la resuelve la
+    // sesión, nunca el companyId crudo del cliente.
+    const auth = await requireTenantRole(['admin'], params.companyId)
+    const targetCompanyId = auth.companyId
+
+    const userClient = createSupabaseServer()
+    const admin = getAdminClient()
 
     const updatePayload = {
       name: params.name.trim() || 'Infinite Smells',
@@ -175,9 +159,9 @@ export async function updateCompanySettingsAction(params: UpdateCompanyInput) {
       updated_at: new Date().toISOString(),
     }
 
-    let { error } = await admin.from('companies').update(updatePayload).eq('id', params.companyId)
+    let { error } = await admin.from('companies').update(updatePayload).eq('id', targetCompanyId)
     if (error) {
-      const userRes = await userClient.from('companies').update(updatePayload).eq('id', params.companyId)
+      const userRes = await userClient.from('companies').update(updatePayload).eq('id', targetCompanyId)
       error = userRes.error
     }
 

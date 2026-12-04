@@ -2,6 +2,7 @@
 
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
+import { requireTenantRole } from '@/lib/serverAuth'
 import { getClientIp, checkRateLimit } from '@/lib/rateLimit'
 
 export interface WholesaleSettings {
@@ -12,6 +13,11 @@ export interface WholesaleSettings {
 
 /**
  * Obtiene las condiciones globales de venta al por mayor desde la tabla settings.
+ * SIN guard de sesión a propósito (Etapa 2, C-05): la llaman internamente las
+ * acciones PÚBLICAS verifyCustomerCodeWithRateLimitAction y
+ * verifyWholesaleCodeAction (carrito/catálogo, sin sesión, con rate limit por
+ * IP). Guardarla rompería la verificación de códigos MAY- en el carrito.
+ * Solo devuelve minUnits/minAmount/enabled (config pública, is_public: true).
  */
 export async function getWholesaleSettingsAction(): Promise<WholesaleSettings> {
   try {
@@ -79,6 +85,9 @@ export async function saveWholesaleSettingsAction(params: {
  */
 export async function getWholesalePricesAction(): Promise<Record<string, number>> {
   try {
+    // C-05: solo personal del tenant (ningún llamador público; solo la usa
+    // el panel y saveProductWholesalePriceAction internamente).
+    await requireTenantRole(['admin', 'manager', 'employee'])
     const admin = getAdminClient()
     const { data } = await admin
       .from('settings')
@@ -109,6 +118,9 @@ export async function getWholesalePricesAction(): Promise<Record<string, number>
  */
 export async function getWholesalePrices2Action(): Promise<Record<string, number>> {
   try {
+    // C-05: solo personal del tenant (ningún llamador público; solo la usa
+    // el panel y saveProductWholesalePriceAction internamente).
+    await requireTenantRole(['admin', 'manager', 'employee'])
     const admin = getAdminClient()
     const { data } = await admin
       .from('settings')
@@ -151,6 +163,16 @@ export async function saveProductWholesalePriceAction(
     if (!user) return { success: false, error: 'No autorizado' }
 
     const admin = getAdminClient()
+
+    // C-06: la empresa del producto manda; solo admin de esa empresa.
+    const { data: prod } = await admin
+      .from('products')
+      .select('company_id')
+      .eq('id', productId)
+      .maybeSingle()
+    if (!prod) return { success: false, error: 'Producto no encontrado' }
+    await requireTenantRole(['admin'], prod.company_id)
+
     const settingsKey = tier === 2 ? 'product_wholesale_prices_2' : 'product_wholesale_prices'
     const current = tier === 2 ? await getWholesalePrices2Action() : await getWholesalePricesAction()
 
@@ -192,6 +214,9 @@ export async function saveProductWholesalePriceAction(
  */
 export async function generateWholesaleCodeAction(): Promise<{ success: boolean; code?: string; error?: string }> {
   try {
+    // C-05: solo admin/manager del tenant. La generación del código con
+    // Math.random NO se toca aquí (M-04, P1, otra etapa).
+    await requireTenantRole(['admin', 'manager'])
     const admin = getAdminClient()
     let code = ''
     let exists = true
@@ -236,19 +261,16 @@ export async function generateProspectCodeAction(
   days: number,
 ): Promise<{ success: boolean; code?: string; codeId?: string; expiresAt?: string; error?: string }> {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-    if (!user) return { success: false, error: 'No autorizado' }
-
     const admin = getAdminClient()
+
+    // C-06: la empresa del cliente manda; solo admin/manager de esa empresa.
     const { data: customer } = await admin
       .from('customers')
       .select('id, company_id, active')
       .eq('id', customerId)
       .maybeSingle()
     if (!customer) return { success: false, error: 'Cliente no encontrado' }
+    await requireTenantRole(['admin', 'manager'], customer.company_id)
 
     const cleanTier: 1 | 2 = tier === 2 ? 2 : 1
     const cleanDays = [1, 3, 7, 30].includes(Number(days)) ? Number(days) : 7
@@ -309,13 +331,17 @@ export async function revokeProspectCodeAction(
   customerId: string,
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-    if (!user) return { success: false, error: 'No autorizado' }
-
     const admin = getAdminClient()
+
+    // C-06: la empresa del cliente manda; solo admin/manager de esa empresa.
+    const { data: customer } = await admin
+      .from('customers')
+      .select('company_id')
+      .eq('id', customerId)
+      .maybeSingle()
+    if (!customer) return { success: false, error: 'Cliente no encontrado' }
+    await requireTenantRole(['admin', 'manager'], customer.company_id)
+
     const { error } = await admin
       .from('customer_codes')
       .update({ active: false })

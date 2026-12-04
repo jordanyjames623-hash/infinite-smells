@@ -1,9 +1,8 @@
 'use server'
 
 import { getAdminClient } from '@/lib/supabase/admin'
-import { createSupabaseServer } from '@/lib/supabase/server'
 import { createExpenseRecord } from '@/actions/sales'
-import { verifyServerTenantAccess } from '@/lib/serverAuth'
+import { verifyServerTenantAccess, requireTenantRole } from '@/lib/serverAuth'
 
 export type PayableCategory = 'supplier' | 'loan' | 'credit_card' | 'service' | 'other'
 export type PayableStatus = 'pending' | 'partial' | 'paid' | 'cancelled'
@@ -375,13 +374,6 @@ export interface UpdatePayableInput {
 
 export async function updatePayableAction(params: UpdatePayableInput) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) return { success: false, error: 'No autorizado' }
-
     const admin = getAdminClient()
     const total = Number(params.totalAmount) || 0
     const pending = Number(params.pendingAmount) || 0
@@ -390,8 +382,39 @@ export async function updatePayableAction(params: UpdatePayableInput) {
     if (!params.creditorName.trim()) return { success: false, error: 'El acreedor es obligatorio' }
     if (!params.concept.trim()) return { success: false, error: 'El concepto es obligatorio' }
 
+    // C-06: la empresa del registro manda. El guard no restringe el rol
+    // (la función original solo exigía sesión): cualquier rol del tenant
+    // puede actualizar sus propias cuentas por pagar, pero nunca las de
+    // otra empresa. `undefined` = registro no encontrado en ninguna tabla.
+    let recordCompanyId: string | null | undefined
     try {
-      const { error } = await admin
+      const { data: payable } = await admin
+        .from('accounts_payable')
+        .select('company_id')
+        .eq('id', params.id)
+        .maybeSingle()
+      recordCompanyId = payable ? payable.company_id ?? null : undefined
+    } catch {
+      // Ignorar si no existe tabla
+    }
+    if (recordCompanyId === undefined) {
+      try {
+        const { data: expRow } = await admin
+          .from('expenses')
+          .select('company_id')
+          .eq('id', params.id)
+          .maybeSingle()
+        recordCompanyId = expRow ? expRow.company_id ?? null : undefined
+      } catch {
+        // Ignorar si no existe tabla
+      }
+    }
+    if (recordCompanyId !== undefined) {
+      await requireTenantRole(['admin', 'manager', 'employee'], recordCompanyId)
+    }
+
+    try {
+      let upd = admin
         .from('accounts_payable')
         .update({
           creditor_name: params.creditorName.trim(),
@@ -406,6 +429,11 @@ export async function updatePayableAction(params: UpdatePayableInput) {
           updated_at: new Date().toISOString(),
         })
         .eq('id', params.id)
+      if (recordCompanyId) {
+        upd = upd.eq('company_id', recordCompanyId)
+      }
+
+      const { error } = await upd
 
       if (!error) return { success: true }
     } catch {
@@ -420,25 +448,56 @@ export async function updatePayableAction(params: UpdatePayableInput) {
 
 export async function deletePayableAction(id: string) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) return { success: false, error: 'No autorizado' }
-
     const admin = getAdminClient()
+
+    // C-06: la empresa del registro manda (mismo criterio que en
+    // updatePayableAction). `undefined` = registro no encontrado en
+    // ninguna tabla; en ese caso los borrados son no-op, como antes.
+    let recordCompanyId: string | null | undefined
+    try {
+      const { data: payable } = await admin
+        .from('accounts_payable')
+        .select('company_id')
+        .eq('id', id)
+        .maybeSingle()
+      recordCompanyId = payable ? payable.company_id ?? null : undefined
+    } catch {
+      // Ignorar si no existe tabla
+    }
+    if (recordCompanyId === undefined) {
+      try {
+        const { data: expRow } = await admin
+          .from('expenses')
+          .select('company_id')
+          .eq('id', id)
+          .maybeSingle()
+        recordCompanyId = expRow ? expRow.company_id ?? null : undefined
+      } catch {
+        // Ignorar si no existe tabla
+      }
+    }
+    if (recordCompanyId !== undefined) {
+      await requireTenantRole(['admin', 'manager', 'employee'], recordCompanyId)
+    }
 
     try {
       await admin.from('payable_payments').delete().eq('payable_id', id)
-      const { error } = await admin.from('accounts_payable').delete().eq('id', id)
+      let del = admin.from('accounts_payable').delete().eq('id', id)
+      if (recordCompanyId) {
+        del = del.eq('company_id', recordCompanyId)
+      }
+      const { error } = await del
       if (!error) return { success: true }
     } catch {
       // Ignorar si no existe tabla
     }
 
     try {
-      await admin.from('expenses').delete().eq('id', id)
+      let delExp = admin.from('expenses').delete().eq('id', id)
+      if (recordCompanyId) {
+        delExp = delExp.eq('company_id', recordCompanyId)
+      }
+      await delExp
     } catch {}
 
     return { success: true }

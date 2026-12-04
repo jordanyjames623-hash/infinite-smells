@@ -2,6 +2,7 @@
 
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
+import { requireTenantRole } from '@/lib/serverAuth'
 import { registrarAuditoria } from '@/actions/audit'
 
 export interface OpenShiftInput {
@@ -24,41 +25,26 @@ export interface OpenShiftInput {
 
 export async function openCashShiftAction(params: OpenShiftInput) {
   try {
+    // C-05/C-06: solo personal del tenant; la empresa la resuelve la sesión
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], params.companyId)
+    const effectiveCompanyId = auth.companyId
+    const profile = auth.profile
+
     const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado: Debes iniciar sesión como personal' }
-    }
-
     const admin = getAdminClient()
-
-    const { data: profile } = await admin
-      .from('profiles')
-      .select('id, role, default_company_id, active, full_name')
-      .eq('id', user.id)
-      .maybeSingle()
-
-    if (!profile || !profile.active) {
-      return { success: false, error: 'Acceso denegado: Tu cuenta no tiene permisos activos' }
-    }
-
-    let effectiveCompanyId =
-      params.companyId ||
-      profile.default_company_id ||
-      'c0000000-0000-0000-0000-000000000001'
-
-    // Verificar si la empresa existe en DB
-    const { data: compExists } = await admin.from('companies').select('id').eq('id', effectiveCompanyId).maybeSingle()
-    if (!compExists) {
-      const { data: firstComp } = await admin.from('companies').select('id').limit(1).maybeSingle()
-      if (firstComp?.id) effectiveCompanyId = firstComp.id
-    }
 
     if (!params.storeId) {
       return { success: false, error: 'Selecciona una sucursal para abrir turno' }
+    }
+
+    // C-06: la sucursal debe pertenecer a la empresa del auth
+    const { data: storeRow } = await admin
+      .from('stores')
+      .select('company_id')
+      .eq('id', params.storeId)
+      .maybeSingle()
+    if (!storeRow || (!auth.isSuperAdmin && storeRow.company_id !== effectiveCompanyId)) {
+      return { success: false, error: 'Sucursal no encontrada en tu empresa' }
     }
 
     const init = Number(params.initialCash) || 0
@@ -95,7 +81,7 @@ export async function openCashShiftAction(params: OpenShiftInput) {
       return { success: true, shift: existing[0], message: 'El turno ya se encontraba abierto en esta sucursal' }
     }
 
-    const targetUserId = params.userId || user.id
+    const targetUserId = params.userId || auth.user.id
 
     const shiftPayload = {
       company_id: effectiveCompanyId,
@@ -160,11 +146,24 @@ export interface FetchCashShiftParams {
  */
 export async function fetchCashShiftDataAction(params: FetchCashShiftParams) {
   try {
+    // C-05: solo personal del tenant; la empresa la resuelve la sesión
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], params?.companyId)
+
     if (!params.storeId) {
       return { success: true, activeShift: null, movements: [], history: [], profiles: [] }
     }
 
     const admin = getAdminClient()
+
+    // C-06: la sucursal debe pertenecer a la empresa del auth
+    const { data: storeRow } = await admin
+      .from('stores')
+      .select('company_id')
+      .eq('id', params.storeId)
+      .maybeSingle()
+    if (!storeRow || (!auth.isSuperAdmin && storeRow.company_id !== auth.companyId)) {
+      return { success: false, error: 'Sucursal no encontrada en tu empresa', activeShift: null, movements: [], history: [], profiles: [] }
+    }
 
     // 1. Turno abierto en la sucursal
     let { data: shiftRows } = await admin
@@ -220,11 +219,22 @@ export async function fetchCashShiftDataAction(params: FetchCashShiftParams) {
     }
 
     // 4. Perfiles activos de la empresa para selección de cajero
-    const { data: profRows } = await admin
-      .from('profiles')
-      .select('id, full_name, email, role')
+    // C-05: solo usuarios con acceso activo a esta empresa (nunca profiles globales)
+    const { data: accessRows } = await admin
+      .from('user_company_access')
+      .select('user_id')
+      .eq('company_id', auth.companyId)
       .eq('active', true)
-      .order('full_name')
+    const companyUserIds = (accessRows || []).map((a: any) => a.user_id).filter(Boolean)
+    const { data: profRows } =
+      companyUserIds.length > 0
+        ? await admin
+            .from('profiles')
+            .select('id, full_name, email, role')
+            .eq('active', true)
+            .in('id', companyUserIds)
+            .order('full_name')
+        : { data: [] as any[] }
 
     return {
       success: true,
@@ -256,14 +266,6 @@ export interface AddMovementInput {
 export async function addCashMovementAction(params: AddMovementInput) {
   try {
     const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado' }
-    }
-
     const admin = getAdminClient()
 
     const amt = Number(params.amount) || 0
@@ -274,6 +276,20 @@ export async function addCashMovementAction(params: AddMovementInput) {
     const cleanReason = params.reason.trim()
     if (!cleanReason) {
       return { success: false, error: 'Debes especificar el motivo del movimiento' }
+    }
+
+    // C-06: la empresa del turno manda
+    const { data: shiftRow, error: shiftErr } = await admin
+      .from('cash_shifts')
+      .select('company_id')
+      .eq('id', params.shiftId)
+      .maybeSingle()
+    if (shiftErr || !shiftRow) {
+      return { success: false, error: 'Turno no encontrado' }
+    }
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], shiftRow.company_id)
+    if (!shiftRow.company_id && !auth.isSuperAdmin) {
+      return { success: false, error: 'No autorizado: turno sin empresa asignada' }
     }
 
     const movementPayload = {
@@ -336,15 +352,21 @@ export interface CloseShiftInput {
 export async function closeCashShiftAction(params: CloseShiftInput) {
   try {
     const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado' }
-    }
-
     const admin = getAdminClient()
+
+    // C-06: la empresa del turno manda
+    const { data: shiftRow, error: shiftErr } = await admin
+      .from('cash_shifts')
+      .select('company_id')
+      .eq('id', params.shiftId)
+      .maybeSingle()
+    if (shiftErr || !shiftRow) {
+      return { success: false, error: 'Turno no encontrado' }
+    }
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], shiftRow.company_id)
+    if (!shiftRow.company_id && !auth.isSuperAdmin) {
+      return { success: false, error: 'No autorizado: turno sin empresa asignada' }
+    }
 
     const actual = Number(params.actualCash) || 0
     const diff = actual - params.calculatedExpected
@@ -602,6 +624,18 @@ export async function fetchDailyClosingStatusAction(storeId: string, date: strin
     if (!storeId || !date) return { success: true, closing: null }
 
     const admin = getAdminClient()
+
+    // C-05/C-06: la firma no trae companyId; la empresa se deriva de la sucursal
+    const { data: storeRow } = await admin
+      .from('stores')
+      .select('company_id')
+      .eq('id', storeId)
+      .maybeSingle()
+    if (!storeRow) return { success: true, closing: null }
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], storeRow.company_id)
+    if (!storeRow.company_id && !auth.isSuperAdmin) {
+      return { success: false, error: 'No autorizado: sucursal sin empresa asignada', closing: null }
+    }
     const start = new Date(`${date}T00:00:00`).toISOString()
     const end = new Date(new Date(`${date}T00:00:00`).getTime() + 86400000).toISOString()
 
@@ -642,11 +676,24 @@ export interface RecordCashSaleInput {
  */
 export async function recordCashSaleMovementAction(params: RecordCashSaleInput) {
   try {
+    // C-05: solo personal del tenant; la empresa la resuelve la sesión
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], params.companyId)
+
     const amt = Number(params.amount) || 0
     if (!params.storeId || amt <= 0) return { success: true }
 
     const admin = getAdminClient()
     const userClient = createSupabaseServer()
+
+    // C-06: la sucursal debe pertenecer a la empresa del auth
+    const { data: storeRow } = await admin
+      .from('stores')
+      .select('company_id')
+      .eq('id', params.storeId)
+      .maybeSingle()
+    if (!storeRow || (!auth.isSuperAdmin && storeRow.company_id !== auth.companyId)) {
+      return { success: false, error: 'Sucursal no encontrada en tu empresa' }
+    }
 
     // Buscar turno abierto en la sucursal
     const { data: shift } = await admin
@@ -698,14 +745,6 @@ export async function recordCashSaleMovementAction(params: RecordCashSaleInput) 
 export async function deleteCashMovementAction(movementId: string) {
   try {
     const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado: Debes iniciar sesión' }
-    }
-
     const admin = getAdminClient()
 
     // 1. Obtener datos del movimiento
@@ -717,6 +756,18 @@ export async function deleteCashMovementAction(movementId: string) {
 
     if (fetchErr || !movement) {
       return { success: false, error: 'Movimiento no encontrado' }
+    }
+
+    // C-06: la empresa del turno manda
+    const { data: shiftRow } = await admin
+      .from('cash_shifts')
+      .select('company_id')
+      .eq('id', movement.shift_id)
+      .maybeSingle()
+    const recordCompanyId = shiftRow?.company_id ?? null
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], recordCompanyId)
+    if (!recordCompanyId && !auth.isSuperAdmin) {
+      return { success: false, error: 'No autorizado: turno sin empresa asignada' }
     }
 
     // 2. Eliminar el movimiento
@@ -762,24 +813,22 @@ export async function deleteCashMovementAction(movementId: string) {
 export async function clearShiftMovementsAction(shiftId: string) {
   try {
     const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado: Debes iniciar sesión' }
-    }
-
     const admin = getAdminClient()
 
     const { data: shift, error: fetchErr } = await admin
       .from('cash_shifts')
-      .select('initial_cash')
+      .select('initial_cash, company_id')
       .eq('id', shiftId)
       .maybeSingle()
 
     if (fetchErr || !shift) {
       return { success: false, error: 'Turno no encontrado' }
+    }
+
+    // C-06: la empresa del turno manda
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], shift.company_id)
+    if (!shift.company_id && !auth.isSuperAdmin) {
+      return { success: false, error: 'No autorizado: turno sin empresa asignada' }
     }
 
     // Borrar movimientos asociados a este turno

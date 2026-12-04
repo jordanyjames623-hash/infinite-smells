@@ -3,7 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { createPayableAction } from '@/actions/payables'
-import { verifyServerTenantAccess } from '@/lib/serverAuth'
+import { verifyServerTenantAccess, requireTenantRole } from '@/lib/serverAuth'
 import { registrarAuditoria } from '@/actions/audit'
 
 export interface CreateSupplierInput {
@@ -265,16 +265,35 @@ export interface UpdatePurchaseOrderInput {
 
 export async function updatePurchaseOrderAction(params: UpdatePurchaseOrderInput) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
+    const admin = getAdminClient()
 
-    if (!user) {
-      return { success: false, error: 'No autorizado' }
+    // C-06: la empresa del registro manda
+    const { data: existingOrder, error: fetchErr } = await admin
+      .from('purchase_orders')
+      .select('company_id')
+      .eq('id', params.orderId)
+      .maybeSingle()
+
+    if (fetchErr || !existingOrder) {
+      return { success: false, error: 'Orden de compra no encontrada' }
     }
 
-    const admin = getAdminClient()
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], existingOrder.company_id)
+    if (!existingOrder.company_id && !auth.isSuperAdmin) {
+      return { success: false, error: 'No autorizado: orden sin empresa asignada' }
+    }
+
+    // C-06: la sucursal destino también debe pertenecer a la empresa de la orden
+    if (params.storeId !== undefined && params.storeId) {
+      const { data: storeRow } = await admin
+        .from('stores')
+        .select('company_id')
+        .eq('id', params.storeId)
+        .maybeSingle()
+      if (!storeRow || (!auth.isSuperAdmin && storeRow.company_id !== auth.companyId)) {
+        return { success: false, error: 'Sucursal no encontrada en tu empresa' }
+      }
+    }
 
     const items = params.items || []
     const itemsSubtotal = items.reduce(
@@ -353,14 +372,6 @@ export async function updatePurchaseOrderAction(params: UpdatePurchaseOrderInput
 export async function receivePurchaseOrderAction(orderId: string) {
   try {
     const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado' }
-    }
-
     const admin = getAdminClient()
 
     // 1. Obtener la orden antes de actualizar
@@ -372,6 +383,12 @@ export async function receivePurchaseOrderAction(orderId: string) {
 
     if (fetchErr || !currentOrder) {
       return { success: false, error: 'Orden de compra no encontrada' }
+    }
+
+    // C-06: la empresa del registro manda
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], currentOrder.company_id)
+    if (!currentOrder.company_id && !auth.isSuperAdmin) {
+      return { success: false, error: 'No autorizado: orden sin empresa asignada' }
     }
 
     if (currentOrder.status === 'received') {
@@ -596,29 +613,25 @@ export interface FetchPurchasesParams {
  */
 export async function fetchPurchasesDataAction(params?: FetchPurchasesParams) {
   try {
+    // C-05: solo personal del tenant; la empresa la resuelve la sesión.
+    // (Se elimina además el DELETE de proveedores VERIF QA3/QA4 que se
+    // ejecutaba en cada llamada a esta acción de lectura.)
+    const auth = await requireTenantRole(['admin', 'manager'], params?.companyId)
     const admin = getAdminClient()
     const userClient = createSupabaseServer()
 
-    // 0. Limpieza automática preventiva de proveedores temporales de prueba pendientes
-    try {
-      await admin.from('suppliers').delete().or('name.ilike.%VERIF QA4%,name.ilike.%VERIF QA3%')
-    } catch {}
-
     // 1. Cargar proveedores
-    let suppliersQuery = admin.from('suppliers').select('*').order('name')
-    if (params?.companyId) {
-      suppliersQuery = suppliersQuery.or(`company_id.eq.${params.companyId},company_id.is.null`)
-    }
+    const suppliersQuery = admin.from('suppliers').select('*').eq('company_id', auth.companyId).order('name')
 
     let { data: suppliers, error: supErr } = await suppliersQuery
     if (supErr) {
-      const userSup = await userClient.from('suppliers').select('*').order('name')
+      const userSup = await userClient.from('suppliers').select('*').eq('company_id', auth.companyId).order('name')
       suppliers = userSup.data || []
     }
 
     // 2. Cargar catálogo de productos, costos e inventario para el selector interactivo
     const [prodsRes, costsRes, invRes] = await Promise.all([
-      admin.from('products').select('id, name, sku, brand, price').eq('active', true).order('name'),
+      admin.from('products').select('id, name, sku, brand, price').eq('active', true).eq('company_id', auth.companyId).order('name'),
       admin.from('product_costs').select('product_id, unit_cost'),
       params?.storeId
         ? admin.from('inventory').select('product_id, quantity').eq('store_id', params.storeId)
@@ -645,14 +658,11 @@ export async function fetchPurchasesDataAction(params?: FetchPurchasesParams) {
     })
 
     // 3. Cargar órdenes de compra con items asociados
-    let ordersQuery = admin
+    const ordersQuery = admin
       .from('purchase_orders')
       .select('*, supplier:suppliers(*), items:purchase_order_items(*, product:products(id, name, sku, brand, price))')
+      .eq('company_id', auth.companyId)
       .order('created_at', { ascending: false })
-
-    if (params?.companyId) {
-      ordersQuery = ordersQuery.or(`company_id.eq.${params.companyId},company_id.is.null`)
-    }
 
     let { data: rawOrders, error: ordErr } = await ordersQuery
 
@@ -660,6 +670,7 @@ export async function fetchPurchasesDataAction(params?: FetchPurchasesParams) {
       const userOrd = await userClient
         .from('purchase_orders')
         .select('*, supplier:suppliers(*)')
+        .eq('company_id', auth.companyId)
         .order('created_at', { ascending: false })
       rawOrders = userOrd.data || []
     }
@@ -738,15 +749,23 @@ export async function fetchPurchasesDataAction(params?: FetchPurchasesParams) {
 export async function deleteSupplierAction(supplierId: string) {
   try {
     const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
+    const admin = getAdminClient()
 
-    if (!user) {
-      return { success: false, error: 'No autorizado' }
+    // C-06: la empresa del registro manda
+    const { data: supplier, error: fetchErr } = await admin
+      .from('suppliers')
+      .select('company_id')
+      .eq('id', supplierId)
+      .maybeSingle()
+
+    if (fetchErr || !supplier) {
+      return { success: false, error: 'Proveedor no encontrado' }
     }
 
-    const admin = getAdminClient()
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], supplier.company_id)
+    if (!supplier.company_id && !auth.isSuperAdmin) {
+      return { success: false, error: 'No autorizado: proveedor sin empresa asignada' }
+    }
 
     // Desasociar órdenes de compra y cuentas por pagar asociadas a este suplidor para evitar error de clave foránea
     try {
@@ -772,15 +791,23 @@ export async function deleteSupplierAction(supplierId: string) {
 export async function deletePurchaseOrderAction(orderId: string) {
   try {
     const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
+    const admin = getAdminClient()
 
-    if (!user) {
-      return { success: false, error: 'No autorizado' }
+    // C-06: la empresa del registro manda
+    const { data: order, error: fetchErr } = await admin
+      .from('purchase_orders')
+      .select('company_id')
+      .eq('id', orderId)
+      .maybeSingle()
+
+    if (fetchErr || !order) {
+      return { success: false, error: 'Orden de compra no encontrada' }
     }
 
-    const admin = getAdminClient()
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], order.company_id)
+    if (!order.company_id && !auth.isSuperAdmin) {
+      return { success: false, error: 'No autorizado: orden sin empresa asignada' }
+    }
 
     // Eliminar renglones vinculados en purchase_order_items si existen
     await admin.from('purchase_order_items').delete().eq('purchase_id', orderId)

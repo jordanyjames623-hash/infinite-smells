@@ -442,8 +442,11 @@ export async function createEmployeeAction(input: CreateEmployeeInput) {
       if (customRole) {
         roleDisplayName = customRole.name
         const lower = customRole.name.toLowerCase()
+        // C-06: el nombre libre del rol nunca concede admin por sí solo; solo
+        // un llamador admin / super-admin / owner (canManage, verificado arriba)
+        // puede crear cuentas admin.
         if (lower.includes('admin') || lower.includes('dueño') || lower.includes('propietario')) {
-          systemRole = 'admin'
+          systemRole = canManage ? 'admin' : 'employee'
         } else if (lower.includes('gerente') || lower.includes('supervisor') || lower.includes('contador')) {
           systemRole = 'manager'
         }
@@ -583,7 +586,12 @@ export async function updateEmployeeAction(input: UpdateEmployeeInput) {
       const { data: customRole } = await admin.from('roles').select('name').eq('id', input.customRoleId).maybeSingle()
       if (customRole) {
         const lower = customRole.name.toLowerCase()
-        if (lower.includes('admin') || lower.includes('dueño')) updateProfile.role = 'admin'
+        // C-06: el nombre libre del rol nunca concede admin por sí solo; solo
+        // el llamador admin verificado por requireTenantRole(['admin']) arriba
+        // puede asignarlo.
+        if (lower.includes('admin') || lower.includes('dueño')) {
+          updateProfile.role = auth.role === 'admin' || auth.isSuperAdmin ? 'admin' : 'manager'
+        }
         else if (lower.includes('gerente') || lower.includes('supervisor')) updateProfile.role = 'manager'
         else updateProfile.role = 'employee'
       }
