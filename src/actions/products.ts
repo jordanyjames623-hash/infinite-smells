@@ -113,6 +113,29 @@ export async function createProductAction(input: CreateProductInput) {
 }
 
 /**
+ * Guarda (upsert) el costo unitario de un producto existente.
+ * Hotfix regresión Etapa 2: al mover el upsert de product_costs dentro de
+ * createProductAction, la edición dejó de guardar el costo en silencio.
+ * Espejo exacto de ese bloque (mismo cliente admin, misma carga, misma
+ * clave de conflicto); solo la usa la rama de edición de la página.
+ */
+export async function saveProductCostAction(productId: string, unitCost: number) {
+  try {
+    await requireTenantRole(['admin', 'manager'])
+    const admin = getAdminClient()
+    const { error } = await admin
+      .from('product_costs')
+      .upsert({ product_id: productId, unit_cost: Number(unitCost) }, { onConflict: 'product_id' })
+    if (error) {
+      return { success: false, error: error.message }
+    }
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Error al guardar el costo' }
+  }
+}
+
+/**
  * Vincula un producto existente como variante de un producto padre.
  */
 export async function linkProductVariantAction(params: {

@@ -29,7 +29,7 @@ import { compressImage, compressImageWithStats } from '@/lib/image'
 import type { Category, Product } from '@/lib/types'
 import { formatProductSize } from '@/lib/types'
 import { saveProductWholesalePriceAction } from '@/actions/wholesale'
-import { createProductAction, deleteProductAction, linkProductVariantAction, unlinkProductVariantAction } from '@/actions/products'
+import { createProductAction, deleteProductAction, linkProductVariantAction, saveProductCostAction, unlinkProductVariantAction } from '@/actions/products'
 import { uploadProductImageAction } from '@/actions/storage'
 import { registrarAuditoria } from '@/lib/audit'
 
@@ -418,6 +418,12 @@ export default function ProductosPage() {
       let id = edit.id
       if (id) {
         await run(supabase.from('products').update(payload).eq('id', id))
+        // Hotfix: el costo en edición va por Server Action (admin); el
+        // upsert de navegador ya no corre aquí y sin esto se perdía en silencio.
+        if (isManager && edit.cost !== '') {
+          const costRes = await saveProductCostAction(id, Number(edit.cost))
+          if (!costRes.success) throw new Error(costRes.error || 'Error al guardar el costo')
+        }
       } else {
         const createRes = await createProductAction({
           companyId,
