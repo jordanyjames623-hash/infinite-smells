@@ -1,7 +1,7 @@
 'use server'
 
 import { getAdminClient } from '@/lib/supabase/admin'
-import { createSupabaseServer } from '@/lib/supabase/server'
+import { requireTenantRole } from '@/lib/serverAuth'
 
 const MODULES = [
   'sales',
@@ -40,31 +40,30 @@ export interface SaveRoleInput {
 
 export async function saveRoleAction(params: SaveRoleInput) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado: Debes iniciar sesión como personal' }
-    }
-
     const admin = getAdminClient()
 
-    const { data: profile } = await admin
-      .from('profiles')
-      .select('id, role, default_company_id, active')
-      .eq('id', user.id)
-      .maybeSingle()
-
-    if (!profile || !profile.active) {
-      return { success: false, error: 'Acceso denegado: Tu cuenta no tiene permisos activos' }
+    // C-06: la empresa del registro manda. Al actualizar, verificar contra el
+    // company_id del rol objetivo; al crear, contra la empresa solicitada.
+    // Los roles de sistema solo los toca un super-admin de plataforma.
+    let effectiveCompanyId: string
+    if (params.roleId) {
+      const { data: targetRole } = await admin
+        .from('roles')
+        .select('company_id, is_system')
+        .eq('id', params.roleId)
+        .maybeSingle()
+      if (!targetRole) {
+        return { success: false, error: 'Rol no encontrado' }
+      }
+      const auth = await requireTenantRole(['admin'], targetRole.company_id)
+      if (targetRole.is_system && !auth.isSuperAdmin) {
+        return { success: false, error: 'Los roles del sistema solo pueden modificarse por un super-admin de plataforma' }
+      }
+      effectiveCompanyId = targetRole.company_id ?? ''
+    } else {
+      const auth = await requireTenantRole(['admin'], params.companyId ?? null)
+      effectiveCompanyId = auth.companyId
     }
-
-    const effectiveCompanyId =
-      params.companyId ||
-      profile.default_company_id ||
-      'c0000000-0000-0000-0000-000000000001'
 
     const cleanName = params.name.trim()
     if (!cleanName) {
@@ -174,8 +173,10 @@ export async function saveRoleAction(params: SaveRoleInput) {
 // Cargar roles y permisos con cliente administrativo seguro
 export async function fetchRolesDataAction(companyId?: string | null) {
   try {
+    // C-05: solo admin/manager del tenant verificado.
+    const auth = await requireTenantRole(['admin', 'manager'], companyId)
     const admin = getAdminClient()
-    const effectiveCompanyId = companyId || 'c0000000-0000-0000-0000-000000000001'
+    const effectiveCompanyId = auth.companyId
 
     const { data: rList, error: rErr } = await admin
       .from('roles')
@@ -185,7 +186,14 @@ export async function fetchRolesDataAction(companyId?: string | null) {
 
     if (rErr) console.warn('Aviso cargando roles:', rErr.message)
 
-    const { data: permList } = await admin.from('role_permissions').select('*')
+    // C-05: permisos solo de los roles devueltos (antes se leían TODOS
+    // los role_permissions de todas las empresas).
+    const roleIds = (rList || []).map((r) => r.id)
+    let permList: any[] = []
+    if (roleIds.length > 0) {
+      const { data } = await admin.from('role_permissions').select('*').in('role_id', roleIds)
+      permList = data || []
+    }
 
     const fullRoles = (rList || []).map((r) => ({
       ...r,
@@ -207,16 +215,22 @@ export interface TogglePermissionInput {
 
 export async function togglePermissionAction(params: TogglePermissionInput) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado' }
-    }
-
     const admin = getAdminClient()
+
+    // C-06: la empresa del rol objetivo manda; los roles de sistema solo los
+    // toca un super-admin de plataforma.
+    const { data: targetRole } = await admin
+      .from('roles')
+      .select('company_id, is_system')
+      .eq('id', params.roleId)
+      .maybeSingle()
+    if (!targetRole) {
+      return { success: false, error: 'Rol no encontrado' }
+    }
+    const auth = await requireTenantRole(['admin'], targetRole.company_id)
+    if (targetRole.is_system && !auth.isSuperAdmin) {
+      return { success: false, error: 'Los roles del sistema solo pueden modificarse por un super-admin de plataforma' }
+    }
 
     const { data: existing } = await admin
       .from('role_permissions')
@@ -261,16 +275,23 @@ export interface ToggleSensitivePermissionInput {
 
 export async function toggleSensitivePermissionAction(params: ToggleSensitivePermissionInput) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
+    const admin = getAdminClient()
 
-    if (!user) {
-      return { success: false, error: 'No autorizado' }
+    // C-06: la empresa del rol objetivo manda; los roles de sistema solo los
+    // toca un super-admin de plataforma.
+    const { data: targetRole } = await admin
+      .from('roles')
+      .select('company_id, is_system')
+      .eq('id', params.roleId)
+      .maybeSingle()
+    if (!targetRole) {
+      return { success: false, error: 'Rol no encontrado' }
+    }
+    const auth = await requireTenantRole(['admin'], targetRole.company_id)
+    if (targetRole.is_system && !auth.isSuperAdmin) {
+      return { success: false, error: 'Los roles del sistema solo pueden modificarse por un super-admin de plataforma' }
     }
 
-    const admin = getAdminClient()
     const targetModule = params.flag === 'view_cash' ? 'cash' : 'financials'
 
     const { data: existing } = await admin
@@ -309,16 +330,23 @@ export async function bulkUpdateRolePermissionsAction(params: {
   mode: 'view_only' | 'all' | 'none'
 }) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
+    const admin = getAdminClient()
 
-    if (!user) {
-      return { success: false, error: 'No autorizado' }
+    // C-06: la empresa del rol objetivo manda; los roles de sistema solo los
+    // toca un super-admin de plataforma.
+    const { data: targetRole } = await admin
+      .from('roles')
+      .select('company_id, is_system')
+      .eq('id', params.roleId)
+      .maybeSingle()
+    if (!targetRole) {
+      return { success: false, error: 'Rol no encontrado' }
+    }
+    const auth = await requireTenantRole(['admin'], targetRole.company_id)
+    if (targetRole.is_system && !auth.isSuperAdmin) {
+      return { success: false, error: 'Los roles del sistema solo pueden modificarse por un super-admin de plataforma' }
     }
 
-    const admin = getAdminClient()
     const { roleId, mode } = params
 
     for (const modKey of MODULES) {
@@ -355,20 +383,20 @@ export async function bulkUpdateRolePermissionsAction(params: {
 
 export async function deleteRoleAction(roleId: string) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado' }
-    }
-
     const admin = getAdminClient()
 
-    // Verificar que no sea rol de sistema
-    const { data: role } = await admin.from('roles').select('is_system').eq('id', roleId).maybeSingle()
-    if (role?.is_system) {
+    // C-06: la empresa del rol objetivo manda; los roles de sistema solo los
+    // elimina un super-admin de plataforma.
+    const { data: targetRole } = await admin
+      .from('roles')
+      .select('company_id, is_system')
+      .eq('id', roleId)
+      .maybeSingle()
+    if (!targetRole) {
+      return { success: false, error: 'Rol no encontrado' }
+    }
+    const auth = await requireTenantRole(['admin'], targetRole.company_id)
+    if (targetRole.is_system && !auth.isSuperAdmin) {
       return { success: false, error: 'Los roles del sistema no pueden eliminarse' }
     }
 
