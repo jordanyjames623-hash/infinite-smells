@@ -1,7 +1,7 @@
 'use server'
 
 import { getAdminClient } from '@/lib/supabase/admin'
-import { verifyServerTenantAccess } from '@/lib/serverAuth'
+import { requireTenantRole, verifyServerTenantAccess } from '@/lib/serverAuth'
 import { checkCompanyPlanLimit } from './saas'
 import { registrarAuditoria } from '@/actions/audit'
 import type { Product } from '@/lib/types'
@@ -189,5 +189,44 @@ export async function getProductVariantsAction(productId: string) {
     return { success: true, variants: (data || []) as Product[] }
   } catch (err: any) {
     return { success: false, error: err?.message, variants: [] }
+  }
+}
+
+// C-03 (Etapa 3, P0 dic-2026): la empresa del registro manda.
+// Los registros legacy con company_id NULL pertenecen a la empresa principal
+// (misma regla que la lectura de productos en src/app/admin/(panel)/productos/page.tsx).
+const PRINCIPAL_COMPANY_ID = 'c0000000-0000-0000-0000-000000000001'
+
+/**
+ * Elimina un producto y sus datos dependientes (inventario y costos).
+ */
+export async function deleteProductAction(productId: string) {
+  try {
+    const admin = getAdminClient()
+
+    const { data: product, error: fetchErr } = await admin
+      .from('products')
+      .select('company_id')
+      .eq('id', productId)
+      .maybeSingle()
+
+    if (fetchErr || !product) {
+      return { success: false, error: 'Producto no encontrado' }
+    }
+
+    // NULL legacy -> empresa principal; un admin de otra empresa no pasa.
+    const recordCompanyId = product.company_id ?? PRINCIPAL_COMPANY_ID
+    await requireTenantRole(['admin'], recordCompanyId)
+
+    // Dependencias primero (mismo orden que el borrado directo actual).
+    await admin.from('inventory').delete().eq('product_id', productId)
+    await admin.from('product_costs').delete().eq('product_id', productId)
+
+    const { error } = await admin.from('products').delete().eq('id', productId)
+    if (error) return { success: false, error: error.message }
+
+    return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Error al eliminar producto' }
   }
 }

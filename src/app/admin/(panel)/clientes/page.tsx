@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Plus, Search, Wand2, Copy, MessageCircle, Crown, Clock } from 'lucide-react'
 import { generateWholesaleCodeAction, generateProspectCodeAction, revokeProspectCodeAction } from '@/actions/wholesale'
 import { ensureNextexId } from '@/actions/nextex'
+import { deleteCustomerAction } from '@/actions/customers'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, LiquidCard, Loading, Modal, PageTitle, statusTone, th, td } from '@/components/admin/ui'
 import { errMsg, one, rows, run, useLoad } from '@/components/admin/hooks'
@@ -422,10 +423,10 @@ export default function ClientesPage() {
     }
     setBusy(true)
     try {
-      await supabase.from('customer_codes').delete().eq('customer_id', targetCustomer.id)
-      const { error } = await supabase.from('customers').delete().eq('id', targetCustomer.id)
-      if (error) {
-        toast(error.message || 'Error al eliminar cliente', 'err')
+      // C-03: el borrado va por Server Action guardada (admin + empresa del registro).
+      const delRes = await deleteCustomerAction(targetCustomer.id)
+      if (!delRes.success) {
+        toast(delRes.error || 'Error al eliminar cliente', 'err')
         setConfirmDelete(false)
         return
       }

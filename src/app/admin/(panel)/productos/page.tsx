@@ -29,7 +29,7 @@ import { compressImage, compressImageWithStats } from '@/lib/image'
 import type { Category, Product } from '@/lib/types'
 import { formatProductSize } from '@/lib/types'
 import { saveProductWholesalePriceAction } from '@/actions/wholesale'
-import { createProductAction, linkProductVariantAction, unlinkProductVariantAction } from '@/actions/products'
+import { createProductAction, deleteProductAction, linkProductVariantAction, unlinkProductVariantAction } from '@/actions/products'
 import { uploadProductImageAction } from '@/actions/storage'
 import { registrarAuditoria } from '@/lib/audit'
 
@@ -528,11 +528,10 @@ export default function ProductosPage() {
     }
     setBusy(true)
     try {
-      await supabase.from('inventory').delete().eq('product_id', targetProduct.id)
-      await supabase.from('product_costs').delete().eq('product_id', targetProduct.id)
-      const { error } = await supabase.from('products').delete().eq('id', targetProduct.id)
-      if (error) {
-        toast(error.message || 'Error al eliminar producto', 'err')
+      // C-03: el borrado va por Server Action guardada (admin + empresa del registro).
+      const delRes = await deleteProductAction(targetProduct.id)
+      if (!delRes.success) {
+        toast(delRes.error || 'Error al eliminar producto', 'err')
         setConfirmDelete(false)
         return
       }

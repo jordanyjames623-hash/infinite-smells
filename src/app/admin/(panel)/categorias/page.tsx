@@ -7,6 +7,7 @@ import { Badge, Field, Loading, Modal, PageTitle, th, td } from '@/components/ad
 import { errMsg, rows, run, useLoad } from '@/components/admin/hooks'
 import { slugify } from '@/lib/format'
 import { registrarAuditoria } from '@/lib/audit'
+import { deleteCategoryAction } from '@/actions/categories'
 import type { Category } from '@/lib/types'
 
 interface Editing {
@@ -78,9 +79,10 @@ export default function CategoriasPage() {
     const targetCat = { id: edit.id, name: edit.name, slug: edit.slug }
     setBusy(true)
     try {
-      const { error } = await supabase.from('categories').delete().eq('id', targetCat.id)
-      if (error) {
-        toast(error.message || 'Error al eliminar categoría', 'err')
+      // C-03: el borrado va por Server Action guardada (admin + empresa del registro).
+      const delRes = await deleteCategoryAction(targetCat.id)
+      if (!delRes.success) {
+        toast(delRes.error || 'Error al eliminar categoría', 'err')
         setConfirmDelete(false)
         return
       }
