@@ -50,7 +50,7 @@ import { registrarAuditoria } from '@/lib/audit'
 const COMMON_SIZES = ['100ml', '105ml', '200ml', '50ml', '75ml', '125ml', '150ml', 'Tester', '30ml']
 
 export default function ComprasPage() {
-  const { supabase, companyId, storeId, stores, toast } = useAdmin()
+  const { companyId, storeId, stores, toast } = useAdmin()
   const [tab, setTab] = useState<'orders' | 'suppliers'>('orders')
   const [search, setSearch] = useState('')
 
@@ -477,22 +477,17 @@ export default function ComprasPage() {
     }
     const id = targetSupplier.id
     try {
+      // C-03: el borrado va solo por Server Action guardada (sin delete directo de cliente).
       let deleteOk = false
-      const { data: deletedRows, error: clientErr } = await supabase.from('suppliers').delete().eq('id', id).select()
-
-      if (!clientErr && deletedRows && deletedRows.length > 0) {
-        deleteOk = true
-      } else {
-        const srvRes = await deleteSupplierAction(id)
-        if (!srvRes.success) {
-          const errMsg = srvRes.error || clientErr?.message || 'Error al eliminar proveedor'
-          console.error('[PROVEEDORES] Error al eliminar proveedor:', errMsg)
-          toast(errMsg, 'err')
-          setSupplierToDelete(null)
-          return
-        }
-        deleteOk = true
+      const srvRes = await deleteSupplierAction(id)
+      if (!srvRes.success) {
+        const errMsg = srvRes.error || 'Error al eliminar proveedor'
+        console.error('[PROVEEDORES] Error al eliminar proveedor:', errMsg)
+        toast(errMsg, 'err')
+        setSupplierToDelete(null)
+        return
       }
+      deleteOk = true
 
       if (!deleteOk) {
         toast('No se pudo confirmar la eliminación del proveedor', 'err')
