@@ -189,3 +189,29 @@ export async function verifyServerTenantAccess(
     return { authorized: false, error: err.message || 'Error de verificación de seguridad en servidor' }
   }
 }
+
+// Guardián reutilizable P0 (dic-2026): exige sesión + tenant + rol.
+// Toda Server Action que muta o lee datos de una empresa debe llamarlo
+// al inicio y usar auth.companyId en lugar del companyId del cliente.
+export type AllowedRole = 'admin' | 'manager' | 'employee'
+
+export async function requireTenantRole(
+  allowedRoles: AllowedRole[],
+  requestedCompanyId?: string | null,
+) {
+  const auth = await verifyServerTenantAccess(requestedCompanyId)
+  if (!auth.authorized || !auth.effectiveCompanyId || !auth.user) {
+    throw new Error(auth.error || 'No autorizado: inicia sesión nuevamente.')
+  }
+  const currentRole = (auth.role || '') as AllowedRole
+  if (!auth.isSuperAdmin && !allowedRoles.includes(currentRole)) {
+    throw new Error('Permisos insuficientes para realizar esta operación.')
+  }
+  return {
+    user: auth.user,
+    profile: auth.profile,
+    companyId: auth.effectiveCompanyId,
+    role: currentRole,
+    isSuperAdmin: Boolean(auth.isSuperAdmin),
+  }
+}
