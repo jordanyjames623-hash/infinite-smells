@@ -22,6 +22,8 @@ export function invalidatePublicCache(companyId?: string) {
     const clean = companyId.toLowerCase()
     companyCache.delete(clean)
     publicSettingsCache.delete(clean)
+    categoriesCache.delete(clean)
+    storesCache.delete(clean)
   } else {
     companyCache.clear()
     publicSettingsCache.clear()
@@ -655,13 +657,13 @@ export async function getProductBySlug(slug: string, companyIdOrSlug?: string): 
  * Obtiene las categorías de la empresa activa con caché de 60s.
  */
 export async function getCategories(companyIdOrSlug?: string): Promise<Category[]> {
-  const cacheKey = (companyIdOrSlug || 'default').toLowerCase()
+  const { companyId, isMaster } = await resolveCompany(companyIdOrSlug)
+  const cacheKey = companyId.toLowerCase()
   const cached = categoriesCache.get(cacheKey)
   if (cached && Date.now() < cached.expiresAt) {
     return cached.data
   }
 
-  const { companyId, isMaster } = await resolveCompany(companyIdOrSlug)
   const db = serverClient()
 
   let query = db.from('categories').select('*').eq('active', true)
@@ -690,13 +692,13 @@ export async function getCategories(companyIdOrSlug?: string): Promise<Category[
 }
 
 export async function getPublicStores(companyIdOrSlug?: string): Promise<Store[]> {
-  const cacheKey = (companyIdOrSlug || 'default').toLowerCase()
+  const { companyId, isMaster } = await resolveCompany(companyIdOrSlug)
+  const cacheKey = companyId.toLowerCase()
   const cached = storesCache.get(cacheKey)
   if (cached && Date.now() < cached.expiresAt) {
     return cached.data
   }
 
-  const { companyId, isMaster } = await resolveCompany(companyIdOrSlug)
   const db = serverClient()
 
   let query = db.from('stores').select('*').eq('active', true)
@@ -717,13 +719,13 @@ export async function getPublicStores(companyIdOrSlug?: string): Promise<Store[]
  * Memorizado por petición y en memoria con TTL de 60s.
  */
 export const getPublicSettings = cache(async function getPublicSettings(companyIdOrSlug?: string): Promise<PublicSettings> {
-  const cacheKey = (companyIdOrSlug || 'default').toLowerCase()
+  const { company, companyId, isMaster } = await resolveCompany(companyIdOrSlug)
+  const cacheKey = companyId.toLowerCase()
   const cached = publicSettingsCache.get(cacheKey)
   if (cached && Date.now() < cached.expiresAt) {
     return cached.data
   }
 
-  const { company, isMaster } = await resolveCompany(companyIdOrSlug)
   const db = serverClient()
 
   let activeTemplate: import('./types').TemplateBranding | null = null
