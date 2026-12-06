@@ -89,6 +89,7 @@ export default function ComprasPage() {
   const [invoiceRawText, setInvoiceRawText] = useState('')
   const [uploadedFileName, setUploadedFileName] = useState('')
   const [parseSuccessMsg, setParseSuccessMsg] = useState('')
+  const [parseErrorMsg, setParseErrorMsg] = useState('')
 
   // ================= MODAL VISTA PREVIA & COMPARTIR =================
   const [previewOrder, setPreviewOrder] = useState<any | null>(null)
@@ -228,10 +229,12 @@ export default function ComprasPage() {
   // Lector automático de factura / lista del suplidor (PDF, Excel, CSV o texto)
   async function handleParseInvoice(file?: File | null, customText?: string) {
     if (file && file.size > 10 * 1024 * 1024) {
+      setParseErrorMsg('El archivo supera el tamaño máximo permitido (10 MB)')
       return toast('El archivo supera el tamaño máximo permitido (10 MB)', 'err')
     }
     setIsParsingInvoice(true)
     setParseSuccessMsg('')
+    setParseErrorMsg('')
     try {
       const fd = new FormData()
       if (companyId) fd.append('companyId', companyId)
@@ -247,7 +250,7 @@ export default function ComprasPage() {
 
       const res = await parseSupplierInvoiceAction(fd)
       if (!res || !res.success) {
-        return toast(res.error || 'No se pudo leer la factura', 'err')
+        return toast(res?.error || 'No se pudo leer la factura', 'err')
       }
 
       if (res.items.length === 0) {
@@ -608,6 +611,7 @@ Favor confirmar disponibilidad y tarifas de envío.`
                 setOrderStatus('ordered')
                 setUploadedFileName('')
                 setParseSuccessMsg('')
+                setParseErrorMsg('')
                 setInvoiceRawText('')
                 setOrderStoreId(storeId || stores[0]?.id || '')
                 setModalOrder(true)
@@ -1140,6 +1144,22 @@ Favor confirmar disponibilidad y tarifas de envío.`
                     type="button"
                     onClick={() => setParseSuccessMsg('')}
                     className="text-emerald-400/60 hover:text-emerald-300 cursor-pointer"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
+
+              {parseErrorMsg && (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 font-medium">
+                    <AlertCircle size={15} className="text-rose-400 shrink-0" />
+                    {parseErrorMsg}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setParseErrorMsg('')}
+                    className="text-rose-400/60 hover:text-rose-300 cursor-pointer"
                   >
                     <X size={14} />
                   </button>
