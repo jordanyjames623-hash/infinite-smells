@@ -227,6 +227,9 @@ export default function ComprasPage() {
 
   // Lector automático de factura / lista del suplidor (PDF, Excel, CSV o texto)
   async function handleParseInvoice(file?: File | null, customText?: string) {
+    if (file && file.size > 10 * 1024 * 1024) {
+      return toast('El archivo supera el tamaño máximo permitido (10 MB)', 'err')
+    }
     setIsParsingInvoice(true)
     setParseSuccessMsg('')
     try {
@@ -243,7 +246,7 @@ export default function ComprasPage() {
       }
 
       const res = await parseSupplierInvoiceAction(fd)
-      if (!res.success) {
+      if (!res || !res.success) {
         return toast(res.error || 'No se pudo leer la factura', 'err')
       }
 
@@ -1098,6 +1101,7 @@ Favor confirmar disponibilidad y tarifas de envío.`
                         onChange={(e) => {
                           const f = e.target.files?.[0]
                           if (f) handleParseInvoice(f)
+                          e.currentTarget.value = ''
                         }}
                       />
                     </label>
