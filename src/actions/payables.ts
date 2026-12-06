@@ -535,8 +535,19 @@ export async function deletePayableAction(id: string) {
         ? await requireTenantRole(['admin', 'manager', 'employee'])
         : await requireTenantRole(['admin', 'manager', 'employee'], recordCompanyId ?? PRINCIPAL_COMPANY_ID)
 
+    // Borrar en AMBAS tablas: la fila vive en una sola (accounts_payable
+    // si la tabla existe, expenses como fallback si no), pero un delete de
+    // 0 filas no es error en PostgREST, así que el early return de antes
+    // devolvía success:true sin borrar la fila fallback. Ahora los dos
+    // borrados corren siempre. El borrado de payable_payments va en su
+    // propio try: si esa tabla no existe, su error no debe saltarse el
+    // borrado formal (antes lo hacía).
     try {
-      await admin.from('payable_payments').delete().eq('payable_id', id)
+      try {
+        await admin.from('payable_payments').delete().eq('payable_id', id)
+      } catch {
+        // Ignorar si no existe tabla
+      }
       let del = admin.from('accounts_payable').delete().eq('id', id)
       const delScope = companyScopeOr(auth.companyId)
       if (delScope) {
@@ -544,8 +555,7 @@ export async function deletePayableAction(id: string) {
       } else {
         del = del.eq('company_id', auth.companyId)
       }
-      const { error } = await del
-      if (!error) return { success: true }
+      await del
     } catch {
       // Ignorar si no existe tabla
     }

@@ -85,6 +85,7 @@ export default function CreditosPage() {
   const [modalNewPayable, setModalNewPayable] = useState(false)
   const [modalPayPayable, setModalPayPayable] = useState<PayableItem | null>(null)
   const [modalEditPayable, setModalEditPayable] = useState<PayableItem | null>(null)
+  const [confirmDeletePayable, setConfirmDeletePayable] = useState<PayableItem | null>(null)
   const [submittingPayable, setSubmittingPayable] = useState(false)
 
   // Formulario Nuevo Pasivo / Cuenta por Pagar
@@ -432,12 +433,12 @@ export default function CreditosPage() {
   }
 
   async function handleDeletePayable(id: string) {
-    if (!confirm('¿Seguro que deseas eliminar esta cuenta por pagar?')) return
     setSubmittingPayable(true)
     try {
       const res = await deletePayableAction(id)
       if (!res.success) return toast(res.error || 'Error al eliminar', 'err')
       toast('Cuenta por pagar eliminada')
+      setConfirmDeletePayable(null)
       setModalEditPayable(null)
       fetchPayables()
     } catch (e: any) {
@@ -1284,7 +1285,7 @@ export default function CreditosPage() {
               <button
                 type="button"
                 disabled={submittingPayable}
-                onClick={() => handleDeletePayable(modalEditPayable.id)}
+                onClick={() => { setConfirmDeletePayable(modalEditPayable); setModalEditPayable(null) }}
                 className="btn-danger btn-sm flex items-center gap-1.5"
               >
                 <Trash2 size={13} /> Eliminar Cuenta
@@ -1519,6 +1520,37 @@ export default function CreditosPage() {
               />
             </Field>
           </form>
+        </Modal>
+      )}
+
+      {/* ================= MODAL CONFIRMAR ELIMINAR CUENTA POR PAGAR ================= */}
+      {confirmDeletePayable && (
+        <Modal
+          title="Eliminar cuenta por pagar"
+          onClose={() => setConfirmDeletePayable(null)}
+          footer={
+            <div className="flex gap-2 justify-end w-full">
+              <button
+                type="button"
+                onClick={() => setConfirmDeletePayable(null)}
+                className="btn-ghost btn-sm"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={submittingPayable}
+                onClick={() => handleDeletePayable(confirmDeletePayable.id)}
+                className="btn-danger btn-sm"
+              >
+                {submittingPayable ? 'Eliminando…' : 'Eliminar definitivamente'}
+              </button>
+            </div>
+          }
+        >
+          <p className="text-sm text-sand-200/80">
+            ¿Seguro que deseas eliminar la cuenta por pagar de <strong className="text-sand-50">{confirmDeletePayable.creditor_name}</strong> ({confirmDeletePayable.concept}) por {money(confirmDeletePayable.total_amount)}? Esta acción no se puede deshacer.
+          </p>
         </Modal>
       )}
     </div>
