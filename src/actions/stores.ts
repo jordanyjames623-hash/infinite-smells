@@ -2,7 +2,7 @@
 
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
-import { checkCompanyPlanLimit } from './saas'
+import { checkCompanyPlanLimit, clearShellCache } from './saas'
 import { verifyServerTenantAccess, requireTenantRole, companyScopeOr, PRINCIPAL_COMPANY_ID } from '@/lib/serverAuth'
 
 export interface CreateStoreInput {
@@ -50,6 +50,10 @@ export async function createStoreAction(input: CreateStoreInput) {
     if (insErr) {
       return { success: false, error: insErr.message }
     }
+
+    // Invalidar el caché del shell (45 s): si no, la lista de tiendas
+    // sigue mostrando el estado anterior hasta que expire.
+    clearShellCache()
 
     return { success: true, store }
   } catch (err: any) {
@@ -179,6 +183,10 @@ export async function deleteStoreAction(storeId: string, options?: DeleteStoreOp
     if (delErr) {
       return { success: false, error: delErr.message }
     }
+
+    // Invalidar el caché del shell (45 s): si no, la lista de tiendas
+    // sigue mostrando la sucursal borrada hasta que expire.
+    clearShellCache()
 
     return { success: true }
   } catch (err: any) {
