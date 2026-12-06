@@ -53,7 +53,7 @@ export async function createStoreAction(input: CreateStoreInput) {
 
     // Invalidar el caché del shell (45 s): si no, la lista de tiendas
     // sigue mostrando el estado anterior hasta que expire.
-    clearShellCache()
+    await clearShellCache()
 
     return { success: true, store }
   } catch (err: any) {
@@ -186,7 +186,7 @@ export async function deleteStoreAction(storeId: string, options?: DeleteStoreOp
 
     // Invalidar el caché del shell (45 s): si no, la lista de tiendas
     // sigue mostrando la sucursal borrada hasta que expire.
-    clearShellCache()
+    await clearShellCache()
 
     return { success: true }
   } catch (err: any) {
