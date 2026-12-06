@@ -167,11 +167,16 @@ export async function fetchPayablesAction(companyId?: string) {
     }
 
     // 2. Fallback de lectura desde expenses
-    const { data: expList } = await admin
+    // A-05: este fallback ES el camino en vivo (accounts_payable no existe
+    // en producción, error 42P01) y debe acotarse a la empresa como la vía
+    // principal (companyScopeOr: is.null solo para la principal).
+    const expScope = companyScopeOr(targetComp)
+    let expQuery = admin
       .from('expenses')
       .select('*')
       .ilike('notes', '%[CUENTA_POR_PAGAR%')
-      .order('created_at', { ascending: false })
+    expQuery = expScope ? expQuery.or(expScope) : expQuery.eq('company_id', targetComp)
+    const { data: expList } = await expQuery.order('created_at', { ascending: false })
 
     const list: PayableItem[] = []
     for (const e of expList || []) {

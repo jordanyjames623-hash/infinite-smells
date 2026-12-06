@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getAdminClient } from '@/lib/supabase/admin'
-import { verifyServerTenantAccess } from '@/lib/serverAuth'
+import { verifyServerTenantAccess, companyScopeOr } from '@/lib/serverAuth'
 
 export const dynamic = 'force-dynamic'
 
@@ -95,14 +95,21 @@ async function executeGetSalesSummary(companyId?: string | null, periodo = 'hoy'
     startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
   }
 
+  if (!companyId) {
+    return { error: 'No se pudo resolver la empresa.' }
+  }
+
   let query = admin
     .from('orders')
     .select('id, total, status, created_at')
     .gte('created_at', startDate.toISOString())
     .neq('status', 'cancelled')
 
-  if (companyId) {
-    query = query.or(`company_id.eq.${companyId},company_id.is.null`)
+  const scope = companyScopeOr(companyId)
+  if (scope) {
+    query = query.or(scope)
+  } else {
+    query = query.eq('company_id', companyId)
   }
 
   const { data: orders, error } = await query
@@ -127,20 +134,41 @@ async function executeGetSalesSummary(companyId?: string | null, periodo = 'hoy'
 async function executeGetLowStock(companyId?: string | null, limit = 10) {
   const admin = getAdminClient()
 
-  let prodsQuery = admin.from('products').select('id, name, sku, price, active').eq('active', true)
-  if (companyId) {
-    prodsQuery = prodsQuery.or(`company_id.eq.${companyId},company_id.is.null`)
+  if (!companyId) {
+    return { error: 'No se pudo resolver la empresa.' }
   }
 
-  const [prodsRes, invRes] = await Promise.all([
-    prodsQuery,
-    admin.from('inventory').select('product_id, quantity'),
-  ])
+  let prodsQuery = admin.from('products').select('id, name, sku, price, active').eq('active', true)
+  const prodsScope = companyScopeOr(companyId)
+  if (prodsScope) {
+    prodsQuery = prodsQuery.or(prodsScope)
+  } else {
+    prodsQuery = prodsQuery.eq('company_id', companyId)
+  }
 
+  // A-05: inventory no tiene company_id (clave por product_id + store_id);
+  // se acota por las sucursales de la empresa (mismo patrón que data.ts).
+  const storesScope = companyScopeOr(companyId)
+  let storesQuery = admin.from('stores').select('id')
+  storesQuery = storesScope ? storesQuery.or(storesScope) : storesQuery.eq('company_id', companyId)
+  const { data: companyStores } = await storesQuery
+
+  const storeIds = (companyStores ?? []).map((s) => s.id)
+
+  let invRows: Array<{ product_id: string; quantity: number | null }> = []
+  if (storeIds.length > 0) {
+    const { data } = await admin
+      .from('inventory')
+      .select('product_id, quantity')
+      .in('store_id', storeIds)
+    invRows = data ?? []
+  }
+
+  const prodsRes = await prodsQuery
   if (prodsRes.error) return { error: prodsRes.error.message }
 
   const stockMap = new Map<string, number>()
-  for (const inv of invRes.data ?? []) {
+  for (const inv of invRows) {
     const cur = stockMap.get(inv.product_id) ?? 0
     stockMap.set(inv.product_id, cur + Number(inv.quantity || 0))
   }
@@ -172,14 +200,21 @@ async function executeGetTopProducts(companyId?: string | null, periodo = 'seman
     startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
   }
 
+  if (!companyId) {
+    return { error: 'No se pudo resolver la empresa.' }
+  }
+
   let ordersQuery = admin
     .from('orders')
     .select('id, created_at, status')
     .gte('created_at', startDate.toISOString())
     .neq('status', 'cancelled')
 
-  if (companyId) {
-    ordersQuery = ordersQuery.or(`company_id.eq.${companyId},company_id.is.null`)
+  const scope = companyScopeOr(companyId)
+  if (scope) {
+    ordersQuery = ordersQuery.or(scope)
+  } else {
+    ordersQuery = ordersQuery.eq('company_id', companyId)
   }
 
   const { data: orders, error: ordersErr } = await ordersQuery
@@ -224,10 +259,18 @@ async function executeGetTopProducts(companyId?: string | null, periodo = 'seman
 
 async function executeGetCustomerInfo(companyId?: string | null, phone?: string, name?: string) {
   const admin = getAdminClient()
-  let query = admin.from('customers').select('*')
+  if (!companyId) {
+    return { error: 'No se pudo resolver la empresa.' }
+  }
 
-  if (companyId) {
-    query = query.or(`company_id.eq.${companyId},company_id.is.null`)
+  // A-05: select explícito — nunca asterisco sobre customers.
+  let query = admin.from('customers').select('id, name, phone, credit_enabled, credit_limit, nextex_id')
+
+  const scope = companyScopeOr(companyId)
+  if (scope) {
+    query = query.or(scope)
+  } else {
+    query = query.eq('company_id', companyId)
   }
 
   if (phone) {
@@ -275,6 +318,10 @@ async function executeGetCustomerInfo(companyId?: string | null, phone?: string,
 async function executeGetPendingCredits(companyId?: string | null) {
   const admin = getAdminClient()
 
+  if (!companyId) {
+    return { error: 'No se pudo resolver la empresa.' }
+  }
+
   let query = admin
     .from('orders')
     .select('id, order_number, customer_name, customer_phone, total, pending_amount, due_date, status, credit_status')
@@ -282,8 +329,11 @@ async function executeGetPendingCredits(companyId?: string | null) {
     .neq('status', 'cancelled')
     .order('created_at', { ascending: false })
 
-  if (companyId) {
-    query = query.or(`company_id.eq.${companyId},company_id.is.null`)
+  const scope = companyScopeOr(companyId)
+  if (scope) {
+    query = query.or(scope)
+  } else {
+    query = query.eq('company_id', companyId)
   }
 
   const { data: orders, error } = await query
@@ -484,10 +534,11 @@ export async function POST(req: Request) {
         data2.candidates?.[0]?.content?.parts?.[0]?.text ||
         'Listo, pero no pude generar un resumen de texto.'
 
+      // A-05: no se devuelve el toolResult crudo al navegador (los datos
+      // ya van a Gemini como functionResponse; la UI solo usa toolCalled).
       return NextResponse.json({
         reply: finalText,
         toolCalled: name,
-        toolResult,
       })
     }
 
