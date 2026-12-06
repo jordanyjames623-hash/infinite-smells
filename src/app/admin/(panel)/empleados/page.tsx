@@ -46,6 +46,7 @@ export default function EmpleadosPage() {
   const [modalNew, setModalNew] = useState(false)
   const [modalEdit, setModalEdit] = useState<any | null>(null)
   const [modalCredentials, setModalCredentials] = useState<any | null>(null)
+  const [confirmToggleEmp, setConfirmToggleEmp] = useState<any | null>(null)
   const [copied, setCopied] = useState(false)
 
   // Estados Formulario Nuevo Empleado
@@ -241,10 +242,6 @@ export default function EmpleadosPage() {
       return toast('La cuenta del propietario / administrador principal no puede ser desactivada', 'err')
     }
     const nextState = !emp.active
-    const confirmMsg = nextState
-      ? `¿Reactivar el acceso de ${emp.fullName}?`
-      : `¿Suspender inmediatamente el acceso de ${emp.fullName}? No podrá iniciar sesión ni cobrar en caja.`
-    if (!confirm(confirmMsg)) return
 
     try {
       const res = await toggleEmployeeStatusAction(emp.id, companyId, nextState)
@@ -576,7 +573,7 @@ export default function EmpleadosPage() {
                         <button
                           type="button"
                           disabled={emp.isOwner || isMe}
-                          onClick={() => handleToggleStatus(emp)}
+                          onClick={() => setConfirmToggleEmp(emp)}
                           className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                             emp.active
                               ? 'border border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
@@ -1042,6 +1039,38 @@ export default function EmpleadosPage() {
               </div>
             </div>
           </div>
+        </Modal>
+      )}
+
+      {/* ================= MODAL CONFIRMAR SUSPENDER / REACTIVAR EMPLEADO ================= */}
+      {confirmToggleEmp && (
+        <Modal
+          title={confirmToggleEmp.active ? 'Suspender empleado' : 'Reactivar empleado'}
+          onClose={() => setConfirmToggleEmp(null)}
+          footer={
+            <div className="flex gap-2 justify-end w-full">
+              <button
+                type="button"
+                onClick={() => setConfirmToggleEmp(null)}
+                className="btn-ghost btn-sm"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={async () => { const emp = confirmToggleEmp; setConfirmToggleEmp(null); await handleToggleStatus(emp) }}
+                className="btn-danger btn-sm"
+              >
+                {confirmToggleEmp.active ? 'Suspender' : 'Reactivar'}
+              </button>
+            </div>
+          }
+        >
+          <p className="text-sm text-sand-200/80">
+            {confirmToggleEmp.active
+              ? `¿Suspender inmediatamente el acceso de ${confirmToggleEmp.fullName}? No podrá iniciar sesión ni cobrar en caja.`
+              : `¿Reactivar el acceso de ${confirmToggleEmp.fullName}?`}
+          </p>
         </Modal>
       )}
     </div>
