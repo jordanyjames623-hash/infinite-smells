@@ -1185,7 +1185,7 @@ function VentaPageContent() {
           )}
 
           <div className="relative mb-4">
-            <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-black/35" />
+            <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sand-200/50" />
             <input
               className="field !pl-10"
               placeholder={
@@ -1676,7 +1676,7 @@ function VentaPageContent() {
                 </Field>
                 <Field label="Monto Venta (RD$) *">
                   <input
-                    className="field font-mono font-bold text-base !py-2 text-emerald-700"
+                    className="field font-mono font-bold text-base !py-2 text-emerald-400"
                     type="number"
                     min="0"
                     step="1"

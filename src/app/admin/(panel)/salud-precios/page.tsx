@@ -332,8 +332,8 @@ export default function SaludPreciosPage() {
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-xl border border-emerald-600/30 bg-emerald-50/90 px-3 py-1.5 font-mono text-xs font-bold text-emerald-950 dark:border-white/15 dark:bg-black/60 dark:text-emerald-300 shadow-sm dark:shadow-inner">
-            <span className="text-emerald-900/80 dark:text-sand-200/50 text-[11px] font-semibold">Markup general:</span>
+          <div className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/60 px-3 py-1.5 font-mono text-xs font-bold text-emerald-300 shadow-inner">
+            <span className="text-sand-200/50 text-[11px] font-semibold">Markup general:</span>
             <input
               type="text"
               inputMode="numeric"
@@ -343,9 +343,9 @@ export default function SaludPreciosPage() {
                 setMarkupInput(val)
               }}
               placeholder="45"
-              className="w-12 bg-transparent text-center font-extrabold text-emerald-950 dark:text-emerald-300 text-sm outline-none"
+              className="w-12 bg-transparent text-center font-extrabold text-emerald-300 text-sm outline-none"
             />
-            <span className="text-emerald-700 dark:text-emerald-400 font-bold">%</span>
+            <span className="text-emerald-400 font-bold">%</span>
           </div>
         </div>
       </div>
@@ -450,8 +450,8 @@ export default function SaludPreciosPage() {
                     <td className="p-3.5">
                       <div className="space-y-1.5">
                         <div className="flex items-center gap-1.5">
-                          <div className="flex items-center gap-1 rounded-lg border border-stone-300 bg-stone-50/90 dark:border-white/15 dark:bg-black/40 px-2 py-1 font-mono text-xs shadow-inner">
-                            <span className="text-[10px] text-stone-500 dark:text-sand-200/50 font-bold">+</span>
+                          <div className="flex items-center gap-1 rounded-lg border border-white/15 bg-black/40 px-2 py-1 font-mono text-xs shadow-inner">
+                            <span className="text-[10px] text-sand-200/50 font-bold">+</span>
                             <input
                               type="number"
                               min="0"
@@ -461,9 +461,9 @@ export default function SaludPreciosPage() {
                                 const val = e.target.value
                                 setProductMarkups((prev) => ({ ...prev, [p.id]: val }))
                               }}
-                              className="w-10 bg-transparent text-center font-bold text-emerald-800 dark:text-emerald-300 outline-none text-xs"
+                              className="w-10 bg-transparent text-center font-bold text-emerald-300 outline-none text-xs"
                             />
-                            <span className="text-emerald-700 dark:text-emerald-400 font-bold">%</span>
+                            <span className="text-emerald-400 font-bold">%</span>
                           </div>
 
                           {/* Presets rápidos por fila */}

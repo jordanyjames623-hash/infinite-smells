@@ -420,6 +420,8 @@ html:not(.admin-light) .admin-shell .border-stone-300,
 /* Campos de entrada, búsquedas y selects */
 html:not(.admin-light) .admin-shell .field,
 .admin-shell:not(.admin-light) .field,
+html:not(.admin-light) .admin-modal .field,
+.admin-modal:not(.admin-light) .field,
 [class*="bg-[#07130b]"] .field {
   background-color: rgba(255, 255, 255, 0.05) !important;
   border: 1px solid rgba(255, 255, 255, 0.16) !important;
@@ -430,16 +432,37 @@ html:not(.admin-light) .admin-shell .field::placeholder,
 html:not(.admin-light) .admin-shell input::placeholder,
 .admin-shell:not(.admin-light) .field::placeholder,
 .admin-shell:not(.admin-light) input::placeholder,
+html:not(.admin-light) .admin-modal .field::placeholder,
+html:not(.admin-light) .admin-modal input::placeholder,
+.admin-modal:not(.admin-light) .field::placeholder,
+.admin-modal:not(.admin-light) input::placeholder,
 [class*="bg-[#07130b]"] .field::placeholder {
   color: rgba(244, 239, 227, 0.5) !important;
 }
 
 html:not(.admin-light) .admin-shell .field:focus,
 .admin-shell:not(.admin-light) .field:focus,
+html:not(.admin-light) .admin-modal .field:focus,
+.admin-modal:not(.admin-light) .field:focus,
 [class*="bg-[#07130b]"] .field:focus {
   border-color: rgba(52, 211, 153, 0.6) !important;
   background-color: rgba(255, 255, 255, 0.08) !important;
   box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15) !important;
+}
+
+/* Controles nativos del panel en tema oscuro: el desplegable de los selects,
+   el calendario y demás controles usan la paleta oscura en vez del blanco del sistema. */
+html:not(.admin-light) .admin-shell,
+html:not(.admin-light) .admin-modal {
+  color-scheme: dark;
+}
+
+html:not(.admin-light) .admin-shell select option,
+.admin-shell:not(.admin-light) select option,
+html:not(.admin-light) .admin-modal select option,
+.admin-modal:not(.admin-light) select option {
+  background-color: #07130b;
+  color: #f5f1e6;
 }
 
 /* Tablas */

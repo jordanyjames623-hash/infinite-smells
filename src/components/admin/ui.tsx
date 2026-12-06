@@ -107,7 +107,7 @@ export function Modal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/85 p-2 sm:p-6 md:p-8 backdrop-blur-md overflow-hidden"
+      className="admin-modal fixed inset-0 z-[9999] flex items-center justify-center bg-black/85 p-2 sm:p-6 md:p-8 backdrop-blur-md overflow-hidden"
       onClick={(e) => e.target === e.currentTarget && onClose()}
       onTouchEnd={(e) => e.target === e.currentTarget && onClose()}
     >
