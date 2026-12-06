@@ -586,7 +586,6 @@ export default function CotizacionesPage() {
         type: 'cotizacion',
         companyId,
         orderNumber: res.quotation.order_number,
-        fallbackData: instantInvoice.data,
       }).then((invRes) => {
         if (invRes.success && invRes.invoice) {
           setPreviewInvoice(invRes.invoice)
@@ -597,7 +596,6 @@ export default function CotizacionesPage() {
           movementId: res.quotation.id,
           type: 'cotizacion',
           companyId,
-          fallbackData: instantInvoice.data,
         }).then((retryRes) => {
           if (retryRes.success && retryRes.invoice) {
             setPreviewInvoice(retryRes.invoice)
