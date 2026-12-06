@@ -224,15 +224,13 @@ async function priceItemsFromServer(
     }
 
     // Precio válido: el de su nivel si el cliente tiene nivel mayorista;
-    // si no se conoce el nivel, cualquiera de los precios del producto
-    // (PVP/N1/N2). Un precio fuera de esa lista es fraude o error y se
-    // rechaza (salvo precio manual de admin con motivo).
+    // si no se conoce el nivel, SOLO el PVP (A-04: un cliente sin tier
+    // mayorista no puede pagar N1/N2). Un precio fuera de esa lista es
+    // fraude o error y se rechaza (salvo precio manual de admin con motivo).
     const pvp = Number(prod.price || 0)
-    const n1 = Number(wsMap[prod.id] || 0)
-    const n2 = Number(wsMap2[prod.id] || 0) > 0 ? Number(wsMap2[prod.id]) : Number(prod.wholesale_price_2 || 0)
     const allowedPrices = tier
       ? [serverPriceForProduct(prod, tier, wsMap, wsMap2)]
-      : [pvp, n1, n2].filter((p) => p > 0)
+      : [pvp].filter((p) => p > 0)
     const expected = allowedPrices[0] ?? pvp
     if (!allowedPrices.includes(requested)) {
       if (callerRole === 'admin' && manualPriceReason?.trim()) {
