@@ -894,7 +894,7 @@ export async function deleteCompanyTenantAction(input: DeleteCompanyTenantInput)
 const SHELL_CACHE_TTL_MS = 45 * 1000
 const shellDataCache = new Map<string, { payload: any; expiresAt: number }>()
 
-function clearShellCache() {
+export function clearShellCache() {
   shellDataCache.clear()
 }
 
