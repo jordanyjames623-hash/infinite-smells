@@ -502,7 +502,7 @@ export async function confirmTenantEmailAction(email: string, userId?: string) {
       ])
     }
 
-    clearShellCache()
+    await clearShellCache()
     return { success: true }
   } catch (err: any) {
     return { success: false, error: err.message || 'Error al activar cuenta' }
@@ -521,7 +521,7 @@ export async function updateCompanyPlanServerAction(companyId: string, planId: s
     const admin = getAdminClient()
     const { error } = await admin.from('companies').update({ plan_id: planId }).eq('id', companyId)
     if (error) return { success: false, error: error.message }
-    clearShellCache()
+    await clearShellCache()
     return { success: true }
   } catch (err: any) {
     return { success: false, error: err.message || 'Error al actualizar plan' }
@@ -540,7 +540,7 @@ export async function toggleCompanyStatusServerAction(companyId: string, nextSta
     const admin = getAdminClient()
     const { error } = await admin.from('companies').update({ status: nextStatus }).eq('id', companyId)
     if (error) return { success: false, error: error.message }
-    clearShellCache()
+    await clearShellCache()
     return { success: true }
   } catch (err: any) {
     return { success: false, error: err.message || 'Error al cambiar estado' }
@@ -583,7 +583,7 @@ export async function savePlanConfigAction(input: SavePlanConfigInput) {
       return { success: false, error: error.message }
     }
 
-    clearShellCache()
+    await clearShellCache()
     return { success: true, plan: data }
   } catch (err: any) {
     return { success: false, error: err.message || 'Error al guardar configuración del plan' }
@@ -894,7 +894,7 @@ export async function deleteCompanyTenantAction(input: DeleteCompanyTenantInput)
 const SHELL_CACHE_TTL_MS = 45 * 1000
 const shellDataCache = new Map<string, { payload: any; expiresAt: number }>()
 
-export function clearShellCache() {
+export async function clearShellCache() {
   shellDataCache.clear()
 }
 
