@@ -624,7 +624,7 @@ export default function CreditosPage() {
                 placeholder="Buscar por cliente o número de factura..."
                 value={searchCobrar}
                 onChange={(e) => setSearchCobrar(e.target.value)}
-                className="w-full rounded-xl border border-stone-200 bg-stone-50/80 pl-9 pr-3 py-2 text-xs text-stone-900 placeholder:text-stone-400 outline-none focus:border-army-500 focus:bg-white dark:border-white/10 dark:bg-white/[0.03] dark:text-sand-100 dark:placeholder:text-sand-200/30 dark:focus:border-white/20"
+                className="w-full rounded-xl border border-white/10 bg-white/[0.03] pl-9 pr-3 py-2 text-xs text-sand-100 placeholder:text-sand-200/30 outline-none focus:border-white/20"
               />
             </div>
 
@@ -832,7 +832,7 @@ export default function CreditosPage() {
                   placeholder="Buscar por acreedor, suplidor, concepto o referencia..."
                   value={searchPagar}
                   onChange={(e) => setSearchPagar(e.target.value)}
-                  className="w-full rounded-xl border border-stone-200 bg-stone-50/80 pl-9 pr-3 py-2 text-xs text-stone-900 placeholder:text-stone-400 outline-none focus:border-army-500 focus:bg-white dark:border-white/10 dark:bg-white/[0.03] dark:text-sand-100 dark:placeholder:text-sand-200/30 dark:focus:border-white/20"
+                  className="w-full rounded-xl border border-white/10 bg-white/[0.03] pl-9 pr-3 py-2 text-xs text-sand-100 placeholder:text-sand-200/30 outline-none focus:border-white/20"
                 />
               </div>
 

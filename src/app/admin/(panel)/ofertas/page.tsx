@@ -169,7 +169,7 @@ export default function OfertasPage() {
       <div className="card overflow-hidden">
         <div className="p-4 border-b border-black/5 flex flex-col sm:flex-row gap-3 items-center justify-between">
           <div className="relative w-full sm:w-80">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-black/40 pointer-events-none" />
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-sand-200/50 pointer-events-none" />
             <input
               type="text"
               placeholder="Buscar por nombre, marca o SKU…"
@@ -339,7 +339,7 @@ export default function OfertasPage() {
                   placeholder="Ej: 20"
                   className="field !py-2.5 !pr-10 w-full font-mono text-base"
                 />
-                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-black/40 font-bold">%</span>
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sand-200/50 font-bold">%</span>
               </div>
             </div>
 
