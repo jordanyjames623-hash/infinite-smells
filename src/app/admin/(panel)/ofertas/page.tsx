@@ -294,18 +294,18 @@ export default function OfertasPage() {
           }
         >
           <div className="space-y-4 py-1">
-            <div className="rounded-xl bg-sand-50 p-3.5 border border-black/5 space-y-1">
+            <div className="rounded-xl bg-black/40 p-3.5 border border-white/10 space-y-1">
               <div className="flex justify-between text-sm">
-                <span className="text-black/55">Precio de lista actual:</span>
+                <span className="text-sand-200/70">Precio de lista actual:</span>
                 <span className="font-semibold font-mono">{money(basePrice)}</span>
               </div>
               <div className="flex justify-between text-sm">
-                <span className="text-black/55">Ahorro para el cliente:</span>
-                <span className="font-semibold font-mono text-amber-700">−{money(discountAmount)} ({validPercent}%)</span>
+                <span className="text-sand-200/70">Ahorro para el cliente:</span>
+                <span className="font-semibold font-mono text-amber-300">−{money(discountAmount)} ({validPercent}%)</span>
               </div>
-              <div className="flex justify-between text-base pt-2 border-t border-black/10">
+              <div className="flex justify-between text-base pt-2 border-t border-white/10">
                 <span className="font-bold">Nuevo precio en catálogo:</span>
-                <span className="font-bold font-mono text-emerald-700 text-lg">{money(finalPrice)}</span>
+                <span className="font-bold font-mono text-emerald-300 text-lg">{money(finalPrice)}</span>
               </div>
             </div>
 
