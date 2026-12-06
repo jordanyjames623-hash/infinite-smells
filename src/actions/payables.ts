@@ -2,7 +2,7 @@
 
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createExpenseRecord } from '@/actions/sales'
-import { verifyServerTenantAccess, requireTenantRole } from '@/lib/serverAuth'
+import { verifyServerTenantAccess, requireTenantRole, companyScopeOr, PRINCIPAL_COMPANY_ID } from '@/lib/serverAuth'
 
 export type PayableCategory = 'supplier' | 'loan' | 'credit_card' | 'service' | 'other'
 export type PayableStatus = 'pending' | 'partial' | 'paid' | 'cancelled'
@@ -382,10 +382,9 @@ export async function updatePayableAction(params: UpdatePayableInput) {
     if (!params.creditorName.trim()) return { success: false, error: 'El acreedor es obligatorio' }
     if (!params.concept.trim()) return { success: false, error: 'El concepto es obligatorio' }
 
-    // C-06: la empresa del registro manda. El guard no restringe el rol
-    // (la función original solo exigía sesión): cualquier rol del tenant
-    // puede actualizar sus propias cuentas por pagar, pero nunca las de
-    // otra empresa. `undefined` = registro no encontrado en ninguna tabla.
+    // C-06: la empresa del registro manda. Cualquier rol del tenant puede
+    // actualizar sus propias cuentas por pagar, pero nunca las de otra
+    // empresa. `undefined` = registro no encontrado en ninguna tabla.
     let recordCompanyId: string | null | undefined
     try {
       const { data: payable } = await admin
@@ -409,9 +408,13 @@ export async function updatePayableAction(params: UpdatePayableInput) {
         // Ignorar si no existe tabla
       }
     }
-    if (recordCompanyId !== undefined) {
-      await requireTenantRole(['admin', 'manager', 'employee'], recordCompanyId)
-    }
+    // C-06 resto: NULL legacy = empresa principal (solo su personal o
+    // super-admin pasa); sin registro, el guard de sesión+rol sigue
+    // corriendo aunque la operación sea no-op.
+    const auth =
+      recordCompanyId === undefined
+        ? await requireTenantRole(['admin', 'manager', 'employee'])
+        : await requireTenantRole(['admin', 'manager', 'employee'], recordCompanyId ?? PRINCIPAL_COMPANY_ID)
 
     try {
       let upd = admin
@@ -429,8 +432,14 @@ export async function updatePayableAction(params: UpdatePayableInput) {
           updated_at: new Date().toISOString(),
         })
         .eq('id', params.id)
-      if (recordCompanyId) {
-        upd = upd.eq('company_id', recordCompanyId)
+      // C-06 resto: el filtro sigue a la empresa efectiva del guard;
+      // companyScopeOr incluye is.null solo para la principal, así que un
+      // registro legacy NULL queda acotado a su empresa.
+      const scope = companyScopeOr(auth.companyId)
+      if (scope) {
+        upd = upd.or(scope)
+      } else {
+        upd = upd.eq('company_id', auth.companyId)
       }
 
       const { error } = await upd
@@ -452,7 +461,8 @@ export async function deletePayableAction(id: string) {
 
     // C-06: la empresa del registro manda (mismo criterio que en
     // updatePayableAction). `undefined` = registro no encontrado en
-    // ninguna tabla; en ese caso los borrados son no-op, como antes.
+    // ninguna tabla; en ese caso los borrados son no-op, como antes,
+    // pero el guard de sesión+rol sí corre.
     let recordCompanyId: string | null | undefined
     try {
       const { data: payable } = await admin
@@ -476,15 +486,22 @@ export async function deletePayableAction(id: string) {
         // Ignorar si no existe tabla
       }
     }
-    if (recordCompanyId !== undefined) {
-      await requireTenantRole(['admin', 'manager', 'employee'], recordCompanyId)
-    }
+    // C-06 resto: NULL legacy = empresa principal (solo su personal o
+    // super-admin pasa); sin registro, el guard de sesión+rol sigue
+    // corriendo aunque la operación sea no-op.
+    const auth =
+      recordCompanyId === undefined
+        ? await requireTenantRole(['admin', 'manager', 'employee'])
+        : await requireTenantRole(['admin', 'manager', 'employee'], recordCompanyId ?? PRINCIPAL_COMPANY_ID)
 
     try {
       await admin.from('payable_payments').delete().eq('payable_id', id)
       let del = admin.from('accounts_payable').delete().eq('id', id)
-      if (recordCompanyId) {
-        del = del.eq('company_id', recordCompanyId)
+      const delScope = companyScopeOr(auth.companyId)
+      if (delScope) {
+        del = del.or(delScope)
+      } else {
+        del = del.eq('company_id', auth.companyId)
       }
       const { error } = await del
       if (!error) return { success: true }
@@ -494,8 +511,11 @@ export async function deletePayableAction(id: string) {
 
     try {
       let delExp = admin.from('expenses').delete().eq('id', id)
-      if (recordCompanyId) {
-        delExp = delExp.eq('company_id', recordCompanyId)
+      const delExpScope = companyScopeOr(auth.companyId)
+      if (delExpScope) {
+        delExp = delExp.or(delExpScope)
+      } else {
+        delExp = delExp.eq('company_id', auth.companyId)
       }
       await delExp
     } catch {}

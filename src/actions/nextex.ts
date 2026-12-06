@@ -2,7 +2,7 @@
 
 import crypto from 'crypto'
 import { getAdminClient } from '@/lib/supabase/admin'
-import { requireTenantRole } from '@/lib/serverAuth'
+import { requireTenantRole, PRINCIPAL_COMPANY_ID } from '@/lib/serverAuth'
 
 export interface EnsureNextexIdResult {
   success: boolean
@@ -47,7 +47,7 @@ export async function ensureNextexId(customerId: string): Promise<EnsureNextexId
     // del cliente (o super-admin) puede ver o regenerar su nextex_id y
     // su api key. Lanza si no hay sesión, si el usuario no pertenece a
     // esa empresa o si su rol no está permitido.
-    await requireTenantRole(['admin', 'manager'], customer.company_id)
+    await requireTenantRole(['admin', 'manager'], customer.company_id ?? PRINCIPAL_COMPANY_ID)
 
     // Si ya tiene tanto nextex_id como nextex_api_key, retornar sin cambios
     if (customer.nextex_id && customer.nextex_api_key) {

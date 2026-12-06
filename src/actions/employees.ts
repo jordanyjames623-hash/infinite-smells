@@ -3,7 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { checkCompanyPlanLimit } from './saas'
-import { verifyServerTenantAccess, isPlatformSuperAdmin, requireTenantRole } from '@/lib/serverAuth'
+import { verifyServerTenantAccess, isPlatformSuperAdmin, requireTenantRole, companyScopeOr } from '@/lib/serverAuth'
 import { registrarAuditoria } from '@/actions/audit'
 
 export interface CreateEmployeeInput {
@@ -330,42 +330,17 @@ export async function fetchEmployeesAction(companyId: string) {
  */
 export async function createEmployeeAction(input: CreateEmployeeInput) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user: caller },
-    } = await userClient.auth.getUser()
-
-    if (!caller) {
-      return { success: false, error: 'No autorizado: Debes iniciar sesión como administrador' }
-    }
+    // C-06 resto: el rol admin es por empresa, no global. Antes un admin
+    // de otra empresa pasaba por su profile.role global y podía crear
+    // empleados en esta empresa. requireTenantRole exige admin (o
+    // super-admin) de la empresa destino; lanza si no hay permiso y el
+    // catch exterior lo devuelve como error visible.
+    const auth = await requireTenantRole(['admin'], input.companyId)
 
     const admin = getAdminClient()
 
-    // Verificar permisos del creador
-    const { data: callerAccess } = await admin
-      .from('user_company_access')
-      .select('is_owner, role_id')
-      .eq('user_id', caller.id)
-      .eq('company_id', input.companyId)
-      .maybeSingle()
-
-    const { data: callerProf } = await admin
-      .from('profiles')
-      .select('role, is_super_admin')
-      .eq('id', caller.id)
-      .maybeSingle()
-
-    const canManage =
-      callerProf?.is_super_admin ||
-      callerProf?.role === 'admin' ||
-      callerAccess?.is_owner
-
-    if (!canManage) {
-      return { success: false, error: 'Acceso denegado: Solo administradores pueden crear empleados' }
-    }
-
     // Validar límite del Plan SaaS de la empresa para empleados/usuarios
-    if (!callerProf?.is_super_admin) {
+    if (!auth.isSuperAdmin) {
       const limitCheck = await checkCompanyPlanLimit(input.companyId, 'users', 1)
       if (!limitCheck.allowed) {
         return {
@@ -387,6 +362,21 @@ export async function createEmployeeAction(input: CreateEmployeeInput) {
     }
     if (!code) return { success: false, error: 'El código único de empleado es obligatorio' }
 
+    // C-06 resto: las sucursales asignadas deben pertenecer a la empresa
+    // destino (NULL legacy solo cuenta si es la principal). Se valida
+    // antes de crear nada para no dejar un usuario a medias.
+    if (input.storeIds && input.storeIds.length > 0) {
+      const uniqueStoreIds = [...new Set(input.storeIds)]
+      const scope = companyScopeOr(input.companyId)
+      let storesQuery = admin.from('stores').select('id').in('id', uniqueStoreIds)
+      if (scope) storesQuery = storesQuery.or(scope)
+      else storesQuery = storesQuery.eq('company_id', input.companyId)
+      const { data: validStores } = await storesQuery
+      if ((validStores || []).length !== uniqueStoreIds.length) {
+        return { success: false, error: 'Una o más sucursales no pertenecen a esta empresa' }
+      }
+    }
+
     // 1. Validar que el código no exista en perfiles
     const { data: codeCheck } = await admin.from('profiles').select('id').eq('employee_code', code).maybeSingle()
     if (codeCheck) {
@@ -399,6 +389,12 @@ export async function createEmployeeAction(input: CreateEmployeeInput) {
       .select('id, slug, name')
       .eq('id', input.companyId)
       .single()
+
+    // C-06 resto: la empresa destino debe existir (antes un companyId
+    // inexistente seguía con slug 'infinite').
+    if (!company) {
+      return { success: false, error: 'Empresa no encontrada' }
+    }
 
     const compSlug = company?.slug || 'infinite'
 
@@ -442,11 +438,11 @@ export async function createEmployeeAction(input: CreateEmployeeInput) {
       if (customRole) {
         roleDisplayName = customRole.name
         const lower = customRole.name.toLowerCase()
-        // C-06: el nombre libre del rol nunca concede admin por sí solo; solo
-        // un llamador admin / super-admin / owner (canManage, verificado arriba)
-        // puede crear cuentas admin.
+        // C-06: el nombre libre del rol nunca concede admin por sí solo; el
+        // llamador ya está verificado como admin/super-admin de la empresa
+        // por requireTenantRole arriba.
         if (lower.includes('admin') || lower.includes('dueño') || lower.includes('propietario')) {
-          systemRole = canManage ? 'admin' : 'employee'
+          systemRole = 'admin'
         } else if (lower.includes('gerente') || lower.includes('supervisor') || lower.includes('contador')) {
           systemRole = 'manager'
         }
@@ -493,9 +489,9 @@ export async function createEmployeeAction(input: CreateEmployeeInput) {
       active: true,
     })
 
-    // 8. Asignar sucursales en store_users
+    // 8. Asignar sucursales en store_users (ya validadas arriba).
     if (input.storeIds && input.storeIds.length > 0) {
-      const storeInserts = input.storeIds.map((sid) => ({
+      const storeInserts = [...new Set(input.storeIds)].map((sid) => ({
         store_id: sid,
         user_id: newUserId,
       }))
