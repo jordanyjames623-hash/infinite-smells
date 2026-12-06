@@ -138,28 +138,73 @@ async function priceItemsFromServer(
   manualPriceReason: string | null,
   allowBelowFloor: boolean = false,
 ): Promise<{ items: ServerPricedItem[]; subtotal: number; manualOverrides: ServerPricedItem[]; floors: Map<string, number>; error?: string; floorBreach?: FloorBreach }> {
-  // Nivel mayorista del cliente (si lo hay). La columna wholesale_tier vive
-  // en customers; si la consulta falla, se vende a PVP (fail-closed).
+  // Nivel mayorista del cliente (si lo hay). A-04 v2: el tier se resuelve
+  // desde TODAS las fuentes autorizadas, espejando la detección del
+  // cliente (cotizaciones/page.tsx y venta/page.tsx): la fila customers
+  // (customer_type, tags, wholesale_code) o un código MAY- activo y
+  // vigente en customer_codes. Si la consulta falla, se vende a PVP
+  // (fail-closed).
   let tier: 1 | 2 | null = null
   if (customerId) {
     const { data: cust } = await admin
       .from('customers')
-      .select('id, wholesale_tier, customer_type, notes')
+      .select('id, wholesale_tier, wholesale_code, customer_type, notes')
       .eq('id', customerId)
       .eq('company_id', companyId)
       .maybeSingle()
+    // Códigos MAY- del cliente (fuente que el cliente ya usa para
+    // encender «Al Mayor» y que el servidor nunca consultaba). La columna
+    // wholesale_tier de customer_codes puede no existir en producción:
+    // si la consulta falla por eso, se reintenta sin ella (mismo patrón
+    // defensivo que generateProspectCodeAction en wholesale.ts).
+    let codes: any[] = []
+    if (cust) {
+      const { data: codeRows, error: codeErr } = await admin
+        .from('customer_codes')
+        .select('code, wholesale_tier, active, expires_at')
+        .eq('customer_id', customerId)
+      if (!codeErr) {
+        codes = codeRows ?? []
+      } else {
+        const retry = await admin
+          .from('customer_codes')
+          .select('code, active, expires_at')
+          .eq('customer_id', customerId)
+        if (!retry.error) codes = retry.data ?? []
+      }
+    }
+    // Un código MAY- cuenta solo si está activo y no vencido (misma
+    // regla que el POS: un temporal vencido ya no es mayorista).
+    const activeMayCodes = codes.filter((k: any) => {
+      if (!k.active || !String(k.code ?? '').startsWith('MAY-')) return false
+      if (k.expires_at) {
+        const raw = String(k.expires_at)
+        const expTime = new Date(raw.includes('T') ? raw : `${raw}T23:59:59`).getTime()
+        if (!isNaN(expTime) && expTime < Date.now()) return false
+      }
+      return true
+    })
     // El nivel solo aplica si el cliente ES mayorista: un wholesale_tier
     // con valor por defecto (p. ej. 1) en un cliente final no es un nivel.
     // Sin esta puerta, cualquier valor 1 convierte al cliente en Nivel 1.
     const isWholesale = Boolean(
       (cust as any)?.customer_type === 'wholesale' ||
       (cust as any)?.notes?.includes('[TIPO:MAYORISTA]') ||
-      (cust as any)?.notes?.includes('[MAYORISTA]'),
+      (cust as any)?.notes?.includes('[MAYORISTA]') ||
+      Boolean((cust as any)?.wholesale_code) ||
+      activeMayCodes.length > 0,
     )
     if (isWholesale) {
+      // Puerta 2: nivel 2 si alguna fuente lo marca; si no, nivel 1 por
+      // defecto cuando el cliente es mayorista (un wholesale_tier NULL
+      // —caso real de Kaponi— no puede dejar al mayorista sin nivel).
       const rawTier = String((cust as any)?.wholesale_tier ?? '').toLowerCase()
-      if (rawTier.includes('2')) tier = 2
-      else if (rawTier.includes('1') || rawTier.includes('mayor')) tier = 1
+      const notes = (cust as any)?.notes ?? ''
+      const tier2FromCode = activeMayCodes.some(
+        (k: any) => (k as any)?.wholesale_tier === 2 || (k as any)?.wholesale_tier === '2',
+      )
+      if (rawTier.includes('2') || tier2FromCode || notes.includes('[NIVEL_MAYORISTA:2]') || notes.includes('[TIER:2]')) tier = 2
+      else tier = 1
     }
   }
 
