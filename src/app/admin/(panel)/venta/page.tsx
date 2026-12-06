@@ -632,7 +632,6 @@ function VentaPageContent() {
       type: 'venta',
       companyId,
       orderNumber: res.order.order_number,
-      fallbackData: instantInvoice.data,
     }).then((invRes) => {
       if (invRes.success && invRes.invoice) {
         setPreviewInvoice(invRes.invoice)
@@ -644,7 +643,6 @@ function VentaPageContent() {
         type: 'venta',
         companyId,
         orderNumber: res.order.order_number,
-        fallbackData: instantInvoice.data,
       }).then((retryRes) => {
         if (retryRes.success && retryRes.invoice) {
           setPreviewInvoice(retryRes.invoice)
@@ -755,7 +753,6 @@ function VentaPageContent() {
         type: 'venta',
         companyId,
         orderNumber: res.order.order_number,
-        fallbackData: instantInvoice.data,
       }).then((invRes) => {
         if (invRes.success && invRes.invoice) {
           setPreviewInvoice(invRes.invoice)
@@ -766,7 +763,6 @@ function VentaPageContent() {
           movementId: res.order.id,
           type: 'venta',
           companyId,
-          fallbackData: instantInvoice.data,
         }).then((retryRes) => {
           if (retryRes.success && retryRes.invoice) {
             setPreviewInvoice(retryRes.invoice)
@@ -1122,7 +1118,6 @@ function VentaPageContent() {
                 type: 'venta',
                 companyId,
                 orderNumber: order.order_number,
-                fallbackData: instantInvoice.data,
               }).then((invRes) => {
                 if (invRes.success && invRes.invoice) {
                   setPreviewInvoice(invRes.invoice)

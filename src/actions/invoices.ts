@@ -1,8 +1,7 @@
 'use server'
 
 import { getAdminClient } from '@/lib/supabase/admin'
-import { createSupabaseServer } from '@/lib/supabase/server'
-import { verifyServerTenantAccess } from '@/lib/serverAuth'
+import { companyScopeOr, requireTenantRole } from '@/lib/serverAuth'
 import type { Invoice, InvoiceData, InvoiceLine } from '@/lib/types'
 
 export interface GetOrCreateInvoiceParams {
@@ -10,7 +9,6 @@ export interface GetOrCreateInvoiceParams {
   type: 'venta' | 'cotizacion'
   companyId?: string | null
   orderNumber?: number | string | null
-  fallbackData?: Partial<InvoiceData>
 }
 
 function cleanMachineTags(notes?: string | null): string | null {
@@ -31,21 +29,13 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
   error?: string
 }> {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado: Debes iniciar sesión' }
-    }
+    // M-06(1): guard de rol + tenant. La factura nace de una venta/cotización
+    // que puede generar cualquier personal activo (admin, manager o empleado),
+    // así que el guard exige rol conocido, no solo sesión.
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], params.companyId)
+    const companyId = auth.companyId
 
     const admin = getAdminClient()
-    const auth = await verifyServerTenantAccess(params.companyId)
-    if (!auth.authorized || !auth.effectiveCompanyId) {
-      return { success: false, error: auth.error || 'No autorizado para acceder a esta empresa' }
-    }
-    const companyId = auth.effectiveCompanyId
 
     // 1. Ejecutar en paralelo: verificar si ya existe, obtener datos de empresa y orden
     const [existingRes, compRes, orderRes, allInvsRes, topOrderRes] = await Promise.all([
@@ -69,13 +59,17 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
         .maybeSingle(),
       (async () => {
         try {
-          return await admin
+          // M-06(1): la orden de origen debe pertenecer a la empresa efectiva.
+          const scope = companyScopeOr(companyId)
+          let q = admin
             .from('orders')
             .select(
               'id, order_number, customer_name, customer_phone, subtotal, discount_amount, total, payment_method, notes, created_at, order_items(id, product_name, sku, quantity, unit_price)',
             )
             .eq('id', params.movementId)
-            .maybeSingle()
+          if (scope) q = q.or(scope)
+          else q = q.eq('company_id', companyId)
+          return await q.maybeSingle()
         } catch {
           return { data: null, error: null }
         }
@@ -131,11 +125,18 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
       return { success: true, invoice: existingInv }
     }
 
+    // M-06(1): sin orden de origen no hay factura. La factura solo se genera
+    // desde una orden existente en BD (los datos vienen de orders/order_items,
+    // nunca de datos en memoria enviados por el cliente).
+    if (!order) {
+      return { success: false, error: 'Orden no encontrada: no se puede generar la factura sin la orden de origen' }
+    }
+
     const comp = compRes?.data
     let activeTemplateLogo: string | null = null
 
-    // Si la empresa tiene active_template_id y no viene logo en fallback, consultar plantilla
-    if (comp?.active_template_id && !params.fallbackData?.company?.logo_url) {
+    // Si la empresa tiene active_template_id, consultar plantilla
+    if (comp?.active_template_id) {
       try {
         const { data: tmpl } = await admin
           .from('templates')
@@ -149,28 +150,11 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
 
     const compSettings = (comp?.settings as Record<string, any>) || {}
     const companyInfo = {
-      name:
-        params.fallbackData?.company?.name ||
-        comp?.name ||
-        compSettings.business_name ||
-        'Infinite Smells',
-      logo_url:
-        params.fallbackData?.company?.logo_url ||
-        activeTemplateLogo ||
-        comp?.logo_url ||
-        compSettings.logo_url ||
-        null,
-      phone:
-        params.fallbackData?.company?.phone ||
-        comp?.phone ||
-        compSettings.whatsapp_number ||
-        null,
-      address:
-        params.fallbackData?.company?.address ||
-        comp?.address ||
-        compSettings.address ||
-        'República Dominicana',
-      rnc: params.fallbackData?.company?.rnc || comp?.rnc || compSettings.rnc || null,
+      name: comp?.name || compSettings.business_name || 'Infinite Smells',
+      logo_url: activeTemplateLogo || comp?.logo_url || compSettings.logo_url || null,
+      phone: comp?.phone || compSettings.whatsapp_number || null,
+      address: comp?.address || compSettings.address || 'República Dominicana',
+      rnc: comp?.rnc || compSettings.rnc || null,
     }
 
     let lines: InvoiceLine[] = []
@@ -208,21 +192,6 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
             sku: it.sku || null,
           }
         })
-      }
-    }
-
-    // Priorizar datos de fallback si fueron enviados en memoria
-    if (params.fallbackData) {
-      if (params.fallbackData.customer?.name) customerName = params.fallbackData.customer.name
-      if (params.fallbackData.customer?.phone) customerPhone = params.fallbackData.customer.phone
-      if (params.fallbackData.subtotal !== undefined) subtotal = params.fallbackData.subtotal
-      if (params.fallbackData.discount !== undefined) discount = params.fallbackData.discount
-      if (params.fallbackData.total !== undefined) total = params.fallbackData.total
-      if (params.fallbackData.payment_method !== undefined)
-        paymentMethod = params.fallbackData.payment_method
-      if (params.fallbackData.notes !== undefined) rawNotes = params.fallbackData.notes
-      if (params.fallbackData.lines && params.fallbackData.lines.length > 0) {
-        lines = params.fallbackData.lines
       }
     }
 
@@ -328,23 +297,13 @@ export async function getOrCreateInvoiceAction(params: GetOrCreateInvoiceParams)
       }
 
       console.warn('Aviso insertando invoice en base de datos:', insErr?.message)
+      // M-06(1): si la inserción falló, error visible. Nunca devolver
+      // success:true con una factura fabricada en memoria.
+      return { success: false, error: insErr?.message || 'No se pudo guardar la factura' }
     } catch (insertCatchErr: any) {
       console.warn('Excepción al insertar invoice:', insertCatchErr?.message)
+      return { success: false, error: insertCatchErr?.message || 'No se pudo guardar la factura' }
     }
-
-    // Fallback si la inserción falló
-    const fallbackInvoice: Invoice = {
-      id: params.movementId,
-      company_id: companyId,
-      movement_id: params.movementId,
-      type: params.type,
-      number,
-      issued_at: issuedAt,
-      data: invoiceData,
-      created_at: issuedAt,
-    }
-
-    return { success: true, invoice: fallbackInvoice }
   } catch (err: any) {
     console.error('Error en getOrCreateInvoiceAction:', err)
     return { success: false, error: err.message || 'Error al generar factura' }
@@ -360,19 +319,21 @@ export async function getInvoiceByMovementAction(
   error?: string
 }> {
   try {
+    const auth = await requireTenantRole(['admin', 'manager', 'employee'], companyId)
+    const effCompanyId = auth.companyId
+
     const admin = getAdminClient()
-    const auth = await verifyServerTenantAccess(companyId)
-    if (!auth.authorized || !auth.effectiveCompanyId) {
-      return { success: false, error: auth.error || 'No autorizado' }
-    }
-    const effCompanyId = auth.effectiveCompanyId
 
     // 1. Obtener la orden de origen primero para conocer su número y tipo
-    const { data: order } = await admin
+    // M-06(1): la orden debe pertenecer a la empresa efectiva.
+    const orderScope = companyScopeOr(effCompanyId)
+    let orderQuery = admin
       .from('orders')
       .select('id, order_number, notes, payment_method')
       .eq('id', movementId)
-      .maybeSingle()
+    if (orderScope) orderQuery = orderQuery.or(orderScope)
+    else orderQuery = orderQuery.eq('company_id', effCompanyId)
+    const { data: order } = await orderQuery.maybeSingle()
 
     // 2. Buscar factura existente con índice
     try {
