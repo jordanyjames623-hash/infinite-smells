@@ -2,7 +2,7 @@
 
 import zlib from 'zlib'
 import { getAdminClient } from '@/lib/supabase/admin'
-import { createSupabaseServer } from '@/lib/supabase/server'
+import { requireTenantRole, companyScopeOr } from '@/lib/serverAuth'
 import type { PurchaseOrderItemInput } from '@/actions/purchases'
 
 export interface ParsedInvoiceItem extends PurchaseOrderItemInput {
@@ -23,12 +23,36 @@ export interface ParseInvoiceResponse {
   rawTextPreview?: string
 }
 
+// M-05 (P1 dic-2026): topes anti-DoS para la subida y descompresión de facturas.
+// Una factura real de suplidor pesa KB; estos límites son holgados para uso
+// legítimo y frenan ZIP bombs / PDFs con streams gigantes.
+const MAX_INVOICE_FILE_BYTES = 10 * 1024 * 1024 // 10 MB
+const MAX_RAW_TEXT_CHARS = 500_000
+const MAX_ZIP_ENTRIES = 200
+const MAX_UNZIP_TOTAL_BYTES = 20 * 1024 * 1024 // 20 MB descomprimidos en total
+const MAX_UNZIP_ENTRY_BYTES = 10 * 1024 * 1024 // 10 MB por entrada
+const MAX_PDF_STREAMS = 500
+const MAX_PDF_TEXT_CHARS = 2_000_000
+const MAX_EXCEL_ROWS = 10_000
+const MAX_TEXT_LINES = 20_000
+
+/**
+ * Escapa un texto para usarlo literal dentro de `new RegExp(...)`.
+ * Sin esto, un SKU/nombre con `(` sin cerrar tumba el parseo (SyntaxError)
+ * y un patrón con cuantificadores anidados es vector ReDoS.
+ */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 /**
  * Descomprime un archivo ZIP en memoria para extraer archivos internos de un .xlsx
  */
 function unzipBuffer(buf: Buffer): Record<string, string> {
   const files: Record<string, string> = {}
   let offset = 0
+  let entryCount = 0
+  let totalBytes = 0
 
   while (offset < buf.length - 4) {
     const sig = buf.readUInt32LE(offset)
@@ -38,6 +62,10 @@ function unzipBuffer(buf: Buffer): Record<string, string> {
       offset = next
       continue
     }
+
+    // M-05: tope de entradas (un ZIP con miles de entradas no es una factura)
+    entryCount += 1
+    if (entryCount > MAX_ZIP_ENTRIES) break
 
     const method = buf.readUInt16LE(offset + 8)
     const compSize = buf.readUInt32LE(offset + 18)
@@ -49,8 +77,14 @@ function unzipBuffer(buf: Buffer): Record<string, string> {
 
     try {
       if (method === 8) {
-        files[name] = zlib.inflateRawSync(data).toString('utf8')
+        // M-05: maxOutputLength frena la expansión (ZIP bomb) por entrada
+        const out = zlib.inflateRawSync(data, { maxOutputLength: MAX_UNZIP_ENTRY_BYTES })
+        totalBytes += out.length
+        if (totalBytes > MAX_UNZIP_TOTAL_BYTES) break
+        files[name] = out.toString('utf8')
       } else if (method === 0) {
+        totalBytes += data.length
+        if (totalBytes > MAX_UNZIP_TOTAL_BYTES) break
         files[name] = data.toString('utf8')
       }
     } catch {
@@ -105,6 +139,8 @@ function parseExcelToRows(buf: Buffer): string[][] {
       }
       if (row.some((cell) => cell.length > 0)) {
         allRows.push(row)
+        // M-05: tope de filas (una factura real no tiene 10.000 renglones)
+        if (allRows.length >= MAX_EXCEL_ROWS) return allRows
       }
     }
   }
@@ -118,10 +154,15 @@ function parseExcelToRows(buf: Buffer): string[][] {
 function extractPdfText(buf: Buffer): string {
   let text = ''
   let idx = 0
+  let streamCount = 0
 
   while (true) {
     const sIdx = buf.indexOf('stream', idx)
     if (sIdx === -1) break
+
+    // M-05: tope de streams por archivo
+    streamCount += 1
+    if (streamCount > MAX_PDF_STREAMS) break
 
     let dataStart = sIdx + 6
     if (buf[dataStart] === 0x0d && buf[dataStart + 1] === 0x0a) dataStart += 2
@@ -134,10 +175,12 @@ function extractPdfText(buf: Buffer): string {
     let decompressed: Buffer | null = null
 
     try {
-      decompressed = zlib.inflateSync(streamData)
+      // M-05: maxOutputLength en AMBOS inflates — sin él, el fallback
+      // inflateRawSync anularía el tope del primer intento
+      decompressed = zlib.inflateSync(streamData, { maxOutputLength: MAX_UNZIP_ENTRY_BYTES })
     } catch {
       try {
-        decompressed = zlib.inflateRawSync(streamData)
+        decompressed = zlib.inflateRawSync(streamData, { maxOutputLength: MAX_UNZIP_ENTRY_BYTES })
       } catch {
         decompressed = streamData
       }
@@ -162,12 +205,14 @@ function extractPdfText(buf: Buffer): string {
           text += parenMatches.map((p) => p.slice(1, -1)).join(' ') + '\n'
         }
       }
+      // M-05: tope de texto acumulado por archivo
+      if (text.length >= MAX_PDF_TEXT_CHARS) break
     }
 
     idx = eIdx + 9
   }
 
-  return text
+  return text.slice(0, MAX_PDF_TEXT_CHARS)
 }
 
 /**
@@ -211,9 +256,11 @@ function matchProductInCatalog(line: string, catalog: any[]) {
 function extractQuantityAndCost(line: string, matchedProduct: any) {
   let workingLine = line
   if (matchedProduct) {
-    if (matchedProduct.sku) workingLine = workingLine.replace(new RegExp(matchedProduct.sku, 'gi'), ' ')
-    if (matchedProduct.name) workingLine = workingLine.replace(new RegExp(matchedProduct.name, 'gi'), ' ')
-    if (matchedProduct.brand) workingLine = workingLine.replace(new RegExp(matchedProduct.brand, 'gi'), ' ')
+    // M-05: escapar SKU/nombre/marca antes de usarlos como patrón — un
+    // `(` sin cerrar tumbaba el parseo y `.*` casaba de más
+    if (matchedProduct.sku) workingLine = workingLine.replace(new RegExp(escapeRegExp(matchedProduct.sku), 'gi'), ' ')
+    if (matchedProduct.name) workingLine = workingLine.replace(new RegExp(escapeRegExp(matchedProduct.name), 'gi'), ' ')
+    if (matchedProduct.brand) workingLine = workingLine.replace(new RegExp(escapeRegExp(matchedProduct.brand), 'gi'), ' ')
   }
 
   const sizeMatch = line.match(/\b(\d{2,3}\s*ml|tester)\b/i)
@@ -271,17 +318,17 @@ function extractQuantityAndCost(line: string, matchedProduct: any) {
  */
 export async function parseSupplierInvoiceAction(formData: FormData): Promise<ParseInvoiceResponse> {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'No autorizado', items: [], matchedCount: 0, unmatchedCount: 0, totalEstimated: 0 }
-    }
+    // M-05: guard de tenant/rol. El companyId viene de FormData (no confiable):
+    // se valida contra los accesos del usuario y se usa SIEMPRE el companyId
+    // efectivo de la sesión. Solo admin/manager: el flujo alimenta la creación
+    // de órdenes de compra (purchases.ts exige admin/manager) y lee el
+    // catálogo con precios de la empresa. Lanza si no autoriza; el catch
+    // general de la acción lo convierte en success:false.
+    const requestedCompanyId = formData.get('companyId') as string | null
+    const auth = await requireTenantRole(['admin', 'manager'], requestedCompanyId)
+    const companyId = auth.companyId
 
     const admin = getAdminClient()
-    const companyId = formData.get('companyId') as string | null
     const file = formData.get('file') as File | null
     const rawTextInput = (formData.get('rawText') as string | null)?.trim() || ''
 
@@ -296,18 +343,46 @@ export async function parseSupplierInvoiceAction(formData: FormData): Promise<Pa
       }
     }
 
-    // 1. Cargar catálogo de productos de la empresa
+    // M-05: topes de entrada antes de leer nada a memoria
+    if (file && file.size > MAX_INVOICE_FILE_BYTES) {
+      return {
+        success: false,
+        error: 'El archivo supera el tamaño máximo permitido (10 MB)',
+        items: [],
+        matchedCount: 0,
+        unmatchedCount: 0,
+        totalEstimated: 0,
+      }
+    }
+    if (rawTextInput.length > MAX_RAW_TEXT_CHARS) {
+      return {
+        success: false,
+        error: 'El texto pegado supera el tamaño máximo permitido (500.000 caracteres)',
+        items: [],
+        matchedCount: 0,
+        unmatchedCount: 0,
+        totalEstimated: 0,
+      }
+    }
+
+    // 1. Cargar catálogo de productos de la empresa (empresa efectiva de la sesión)
+    // NULL legacy solo para la principal (companyScopeOr); el resto, .eq estricto.
+    const companyScope = companyScopeOr(companyId)
     let prodsQuery = admin.from('products').select('id, name, sku, brand, price').eq('active', true).order('name')
-    if (companyId) {
-      prodsQuery = prodsQuery.or(`company_id.eq.${companyId},company_id.is.null`)
+    if (companyScope) {
+      prodsQuery = prodsQuery.or(companyScope)
+    } else {
+      prodsQuery = prodsQuery.eq('company_id', companyId)
     }
     const { data: catalogProducts } = await prodsQuery
     const catalog = catalogProducts || []
 
     // 2. Cargar proveedores existentes para matching automático
     let supQuery = admin.from('suppliers').select('id, name').order('name')
-    if (companyId) {
-      supQuery = supQuery.or(`company_id.eq.${companyId},company_id.is.null`)
+    if (companyScope) {
+      supQuery = supQuery.or(companyScope)
+    } else {
+      supQuery = supQuery.eq('company_id', companyId)
     }
     const { data: dbSuppliers } = await supQuery
     const suppliers = dbSuppliers || []
@@ -412,7 +487,11 @@ export async function parseSupplierInvoiceAction(formData: FormData): Promise<Pa
     // Caso B: Si es PDF, CSV o texto libre (procesar por líneas)
     if (detectedItems.length === 0 && fullTextContent) {
       const rawLines = fullTextContent.split(/\r?\n/)
+      let processedLines = 0
       for (const line of rawLines) {
+        // M-05: tope de líneas procesadas por factura
+        if (processedLines >= MAX_TEXT_LINES) break
+        processedLines += 1
         const trimmed = line.trim()
         if (trimmed.length < 6) continue
         if (/^(factura|invoice|fecha|date|subtotal|total|balance|tax|itbis|cliente|suplidor|rnc)/i.test(trimmed)) continue
