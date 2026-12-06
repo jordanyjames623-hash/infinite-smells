@@ -3,7 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { checkCompanyPlanLimit } from './saas'
-import { verifyServerTenantAccess } from '@/lib/serverAuth'
+import { verifyServerTenantAccess, requireTenantRole, companyScopeOr, PRINCIPAL_COMPANY_ID } from '@/lib/serverAuth'
 
 export interface CreateStoreInput {
   companyId?: string | null
@@ -74,7 +74,7 @@ export async function deleteStoreAction(storeId: string, options?: DeleteStoreOp
 
     const admin = getAdminClient()
 
-    // 1. Verificar perfil y rol de administrador
+    // 1. Verificar perfil activo (el rol se verifica con requireTenantRole abajo)
     const { data: profile } = await admin
       .from('profiles')
       .select('id, role, active, default_company_id')
@@ -83,10 +83,6 @@ export async function deleteStoreAction(storeId: string, options?: DeleteStoreOp
 
     if (!profile || !profile.active) {
       return { success: false, error: 'Acceso denegado' }
-    }
-
-    if (profile.role !== 'admin') {
-      return { success: false, error: 'Solo los administradores pueden eliminar puntos de venta' }
     }
 
     // 2. Obtener datos de la sucursal
@@ -100,18 +96,19 @@ export async function deleteStoreAction(storeId: string, options?: DeleteStoreOp
       return { success: false, error: 'Punto de venta no encontrado' }
     }
 
-    const auth = await verifyServerTenantAccess(store.company_id)
-    if (!auth.authorized) {
-      return { success: false, error: auth.error || 'Acceso denegado: no puedes eliminar sucursales de otra empresa' }
-    }
+    // C-06 resto: rol admin por empresa (no el profile.role global) y
+    // NULL legacy = principal. Lanza si no hay permiso; el catch exterior
+    // lo devuelve como error visible.
+    await requireTenantRole(['admin'], store.company_id ?? PRINCIPAL_COMPANY_ID)
 
-    const companyId = store.company_id || profile.default_company_id
+    // C-06 resto: la empresa es la de la sucursal; NULL legacy = principal.
+    const companyId = store.company_id ?? PRINCIPAL_COMPANY_ID
 
     // 3. Validar que no sea la única sucursal
     const { count: totalStores } = await admin
       .from('stores')
       .select('*', { count: 'exact', head: true })
-      .or(`company_id.eq.${companyId},company_id.is.null`)
+      .or(companyScopeOr(companyId) ?? `company_id.eq.${companyId}`)
 
     if ((totalStores ?? 0) <= 1) {
       return {
@@ -146,7 +143,9 @@ export async function deleteStoreAction(storeId: string, options?: DeleteStoreOp
           .select('id, company_id')
           .eq('id', targetId)
           .maybeSingle()
-        if (!targetStore || targetStore.company_id !== store.company_id) {
+        // C-06 resto: comparar empresas normalizadas (NULL legacy = principal).
+        const targetCompanyId = targetStore?.company_id ?? PRINCIPAL_COMPANY_ID
+        if (!targetStore || targetCompanyId !== companyId) {
           return {
             success: false,
             error: 'La sucursal destino no existe o pertenece a otra empresa.',

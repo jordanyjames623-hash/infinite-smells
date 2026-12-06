@@ -1,7 +1,7 @@
 'use server'
 
 import { getAdminClient } from '@/lib/supabase/admin'
-import { requireTenantRole } from '@/lib/serverAuth'
+import { requireTenantRole, PRINCIPAL_COMPANY_ID } from '@/lib/serverAuth'
 
 const MODULES = [
   'sales',
@@ -55,7 +55,7 @@ export async function saveRoleAction(params: SaveRoleInput) {
       if (!targetRole) {
         return { success: false, error: 'Rol no encontrado' }
       }
-      const auth = await requireTenantRole(['admin'], targetRole.company_id)
+      const auth = await requireTenantRole(['admin'], targetRole.company_id ?? PRINCIPAL_COMPANY_ID)
       if (targetRole.is_system && !auth.isSuperAdmin) {
         return { success: false, error: 'Los roles del sistema solo pueden modificarse por un super-admin de plataforma' }
       }
@@ -181,7 +181,13 @@ export async function fetchRolesDataAction(companyId?: string | null) {
     const { data: rList, error: rErr } = await admin
       .from('roles')
       .select('*')
-      .or(`company_id.eq.${effectiveCompanyId},is_system.eq.true,company_id.is.null`)
+      // C-06 resto: company_id.is.null solo para la principal (legacy);
+      // los roles de sistema (is_system) sí se ven en todas las empresas.
+      .or(
+        effectiveCompanyId === PRINCIPAL_COMPANY_ID
+          ? `company_id.eq.${effectiveCompanyId},is_system.eq.true,company_id.is.null`
+          : `company_id.eq.${effectiveCompanyId},is_system.eq.true`,
+      )
       .order('created_at')
 
     if (rErr) console.warn('Aviso cargando roles:', rErr.message)
@@ -227,7 +233,7 @@ export async function togglePermissionAction(params: TogglePermissionInput) {
     if (!targetRole) {
       return { success: false, error: 'Rol no encontrado' }
     }
-    const auth = await requireTenantRole(['admin'], targetRole.company_id)
+    const auth = await requireTenantRole(['admin'], targetRole.company_id ?? PRINCIPAL_COMPANY_ID)
     if (targetRole.is_system && !auth.isSuperAdmin) {
       return { success: false, error: 'Los roles del sistema solo pueden modificarse por un super-admin de plataforma' }
     }
@@ -287,7 +293,7 @@ export async function toggleSensitivePermissionAction(params: ToggleSensitivePer
     if (!targetRole) {
       return { success: false, error: 'Rol no encontrado' }
     }
-    const auth = await requireTenantRole(['admin'], targetRole.company_id)
+    const auth = await requireTenantRole(['admin'], targetRole.company_id ?? PRINCIPAL_COMPANY_ID)
     if (targetRole.is_system && !auth.isSuperAdmin) {
       return { success: false, error: 'Los roles del sistema solo pueden modificarse por un super-admin de plataforma' }
     }
@@ -342,7 +348,7 @@ export async function bulkUpdateRolePermissionsAction(params: {
     if (!targetRole) {
       return { success: false, error: 'Rol no encontrado' }
     }
-    const auth = await requireTenantRole(['admin'], targetRole.company_id)
+    const auth = await requireTenantRole(['admin'], targetRole.company_id ?? PRINCIPAL_COMPANY_ID)
     if (targetRole.is_system && !auth.isSuperAdmin) {
       return { success: false, error: 'Los roles del sistema solo pueden modificarse por un super-admin de plataforma' }
     }
@@ -395,7 +401,7 @@ export async function deleteRoleAction(roleId: string) {
     if (!targetRole) {
       return { success: false, error: 'Rol no encontrado' }
     }
-    const auth = await requireTenantRole(['admin'], targetRole.company_id)
+    const auth = await requireTenantRole(['admin'], targetRole.company_id ?? PRINCIPAL_COMPANY_ID)
     if (targetRole.is_system && !auth.isSuperAdmin) {
       return { success: false, error: 'Los roles del sistema no pueden eliminarse' }
     }

@@ -2,7 +2,7 @@
 
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
-import { requireTenantRole } from '@/lib/serverAuth'
+import { requireTenantRole, PRINCIPAL_COMPANY_ID } from '@/lib/serverAuth'
 import { getClientIp, checkRateLimit } from '@/lib/rateLimit'
 
 export interface WholesaleSettings {
@@ -49,12 +49,11 @@ export async function saveWholesaleSettingsAction(params: {
   enabled?: boolean
 }) {
   try {
-    const userClient = createSupabaseServer()
-    const {
-      data: { user },
-    } = await userClient.auth.getUser()
+    // C-06 resto: solo admin (como los demás guardados de settings);
+    // antes cualquier autenticado podía sobrescribir estos ajustes.
+    await requireTenantRole(['admin'])
 
-    if (!user) return { success: false, error: 'No autorizado' }
+    const userClient = createSupabaseServer()
 
     const admin = getAdminClient()
     const minUnits = Math.max(1, Number(params.minUnits) || 3)
@@ -171,7 +170,7 @@ export async function saveProductWholesalePriceAction(
       .eq('id', productId)
       .maybeSingle()
     if (!prod) return { success: false, error: 'Producto no encontrado' }
-    await requireTenantRole(['admin'], prod.company_id)
+    await requireTenantRole(['admin'], prod.company_id ?? PRINCIPAL_COMPANY_ID)
 
     const settingsKey = tier === 2 ? 'product_wholesale_prices_2' : 'product_wholesale_prices'
     const current = tier === 2 ? await getWholesalePrices2Action() : await getWholesalePricesAction()
@@ -270,7 +269,7 @@ export async function generateProspectCodeAction(
       .eq('id', customerId)
       .maybeSingle()
     if (!customer) return { success: false, error: 'Cliente no encontrado' }
-    await requireTenantRole(['admin', 'manager'], customer.company_id)
+    await requireTenantRole(['admin', 'manager'], customer.company_id ?? PRINCIPAL_COMPANY_ID)
 
     const cleanTier: 1 | 2 = tier === 2 ? 2 : 1
     const cleanDays = [1, 3, 7, 30].includes(Number(days)) ? Number(days) : 7
@@ -340,7 +339,7 @@ export async function revokeProspectCodeAction(
       .eq('id', customerId)
       .maybeSingle()
     if (!customer) return { success: false, error: 'Cliente no encontrado' }
-    await requireTenantRole(['admin', 'manager'], customer.company_id)
+    await requireTenantRole(['admin', 'manager'], customer.company_id ?? PRINCIPAL_COMPANY_ID)
 
     const { error } = await admin
       .from('customer_codes')
