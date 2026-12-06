@@ -416,6 +416,11 @@ export async function updatePayableAction(params: UpdatePayableInput) {
         ? await requireTenantRole(['admin', 'manager', 'employee'])
         : await requireTenantRole(['admin', 'manager', 'employee'], recordCompanyId ?? PRINCIPAL_COMPANY_ID)
 
+    // 1. Intentar actualizar en accounts_payable. Con .select('id') el
+    // resultado trae las filas casadas: 0 filas = la cuenta vive en
+    // expenses como fallback (accounts_payable no existe en producción)
+    // y hay que actualizar el tag ahí. Sin .select no hay forma de
+    // saberlo: un update de 0 filas no devuelve error en PostgREST.
     try {
       let upd = admin
         .from('accounts_payable')
@@ -442,14 +447,50 @@ export async function updatePayableAction(params: UpdatePayableInput) {
         upd = upd.eq('company_id', auth.companyId)
       }
 
-      const { error } = await upd
-
-      if (!error) return { success: true }
+      const { data: updated, error } = await upd.select('id')
+      if (!error && updated && updated.length > 0) return { success: true }
     } catch {
-      // Ignorar si no existe tabla
+      // Ignorar si no existe tabla: caer al fallback en expenses
     }
 
-    return { success: true }
+    // 2. Fallback: la fila vive en expenses con el tag
+    // [CUENTA_POR_PAGAR:cat=...:cred=...:tot=...:pend=...:due=...:ref=...]
+    // (mismo formato que createPayableAction y applyPayablePaymentAction).
+    // Se actualizan concepto, beneficiario, categoría, referencia y el tag
+    // con los valores nuevos. `amount` se deja en 0 a propósito, como en
+    // la creación: la fila es el registro de la deuda, no un gasto; poner
+    // el total ahí alteraría los balances.
+    try {
+      let qExp = admin.from('expenses').select('*').eq('id', params.id)
+      if (!auth.isSuperAdmin) {
+        qExp = qExp.eq('company_id', auth.companyId)
+      }
+      const { data: expRow } = await qExp.maybeSingle()
+      if (expRow && expRow.notes?.includes('[CUENTA_POR_PAGAR:')) {
+        const creditor = params.creditorName.trim()
+        const concept = params.concept.trim()
+        const due = params.dueDate ? params.dueDate.split('T')[0] : ''
+        const ref = params.referenceNumber?.trim() || ''
+        const newTag = `[CUENTA_POR_PAGAR:cat=${params.category}:cred=${creditor}:tot=${total}:pend=${pending}:due=${due}:ref=${ref}]`
+        const userNotes = (params.notes || '').replace(/\[CUENTA_POR_PAGAR:[^\]]+\]/g, '').trim()
+          || (expRow.notes || '').replace(/\[CUENTA_POR_PAGAR:[^\]]+\]/g, '').trim()
+        const { error: expErr } = await admin
+          .from('expenses')
+          .update({
+            concept: `[Por Pagar] ${creditor} - ${concept}`,
+            category: `Deuda: ${params.category}`,
+            beneficiary: creditor,
+            reference: ref || null,
+            notes: [userNotes, newTag].filter(Boolean).join(' · '),
+          })
+          .eq('id', expRow.id)
+        if (!expErr) return { success: true }
+      }
+    } catch {
+      // Ignorar y devolver no encontrada
+    }
+
+    return { success: false, error: 'Cuenta por pagar no encontrada' }
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error al actualizar cuenta por pagar' }
   }
