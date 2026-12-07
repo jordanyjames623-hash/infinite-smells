@@ -45,14 +45,26 @@ export function CatalogView({
     if (typeof window === 'undefined') return
     const params = new URLSearchParams(window.location.search)
     const codeFromUrl = params.get('mayorista') || params.get('codigo')
-    if (codeFromUrl && !isWholesale) {
+    if (!codeFromUrl) return
+    if (!isWholesale) {
       verifyWholesaleCodeAction(codeFromUrl).then((res) => {
         if (res.success && res.customer) {
           activateWholesale(res.customer, res.settings)
         }
-      })
+      }).catch(() => {})
+    } else if (
+      wholesaleCustomer?.code &&
+      codeFromUrl.toUpperCase() === wholesaleCustomer.code.toUpperCase()
+    ) {
+      // La URL trae el mismo código de la sesión activa: re-validarlo.
+      // Si el servidor lo rechaza de forma definitiva (revocado o vencido),
+      // la sesión ya no es válida y se cierra. No se cierra por bloqueo de
+      // rate limit ni por fallo de transporte.
+      verifyWholesaleCodeAction(codeFromUrl).then((res) => {
+        if (res.success === false && !('blocked' in res && res.blocked)) deactivateWholesale()
+      }).catch(() => {})
     }
-  }, [isWholesale, activateWholesale])
+  }, [isWholesale, wholesaleCustomer?.code, activateWholesale, deactivateWholesale])
 
   // REGLA CRÍTICA SOLICITADA POR EL USUARIO:
   // "SI UN PRODUCTO NO TIENE PRECIO AL POR MAYOR NO SERA VISIBLE EN EL CATALOGO (EN MODO MAYORISTA)"
