@@ -68,7 +68,16 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const rawWholesale = localStorage.getItem(WHOLESALE_KEY)
     if (rawWholesale) {
       const parsedWs = JSON.parse(rawWholesale)
-      if (parsedWs?.customer?.code) {
+      // La sesión mayorista expira: un código vencido no debe seguir
+      // mostrando precios al por mayor al restaurar la sesión (la fecha
+      // sin hora se interpreta como fin de ese día, igual que en el servidor).
+      const expiresAt = parsedWs?.customer?.expiresAt as string | null | undefined
+      const expired = expiresAt
+        ? new Date(expiresAt.includes('T') ? expiresAt : `${expiresAt}T23:59:59`).getTime() <= Date.now()
+        : false
+      if (expired) {
+        localStorage.removeItem(WHOLESALE_KEY)
+      } else if (parsedWs?.customer?.code) {
         setWholesaleCustomer(parsedWs.customer)
         if (parsedWs.settings) setWholesaleSettings(parsedWs.settings)
       }
