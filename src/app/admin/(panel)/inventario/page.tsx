@@ -1,13 +1,14 @@
 'use client'
 
-import { Crown, Settings, AlertTriangle, Check, Copy, DollarSign, ExternalLink, MessageCircle, Package, Percent, Share2, TrendingUp } from 'lucide-react'
+import { Clock, Crown, Settings, AlertTriangle, Check, Copy, DollarSign, ExternalLink, MessageCircle, Package, Percent, Share2, TrendingUp, Wand2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { BRAND, SITE_URL } from '@/lib/config'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { Badge, Field, Loading, Modal, PageTitle, Stat, th, td } from '@/components/admin/ui'
 import { errMsg, rows, run, useLoad } from '@/components/admin/hooks'
 import { fmtDate, money } from '@/lib/format'
-import { getWholesaleSettingsAction, type WholesaleSettings } from '@/actions/wholesale'
+import { generateProspectCodeAction, getWholesaleSettingsAction, revokeProspectCodeAction, type WholesaleSettings } from '@/actions/wholesale'
+import { createCustomerAction } from '@/actions/customers'
 import Link from 'next/link'
 
 interface Row {
@@ -26,6 +27,14 @@ interface Move {
   created_at: string
 }
 
+interface TempClient {
+  id: string
+  name: string
+  phone: string | null
+  wholesale_tier?: number | string | null
+  customer_codes?: { id?: string; code: string; active: boolean; expires_at: string | null; wholesale_tier?: number | string | null }[]
+}
+
 const REASON: Record<string, string> = {
   sale: 'Venta',
   restock: 'Reposición',
@@ -39,6 +48,22 @@ export default function InventarioPage() {
   const [shareTab, setShareTab] = useState<'retail' | 'wholesale'>('retail')
   const [copied, setCopied] = useState(false)
   const [copiedWholesale, setCopiedWholesale] = useState(false)
+
+  // Código temporal (reemplaza al botón suelto «Catálogo Al Por Mayor»):
+  // mismo flujo que la sección ámbar de Clientes, pero desde Inventario.
+  const [tempOpen, setTempOpen] = useState(false)
+  const [tempSearch, setTempSearch] = useState('')
+  const [tempClients, setTempClients] = useState<TempClient[] | null>(null)
+  const [tempLoadingClients, setTempLoadingClients] = useState(false)
+  const [tempClient, setTempClient] = useState<TempClient | null>(null)
+  const [tempCreating, setTempCreating] = useState(false)
+  const [tempNewName, setTempNewName] = useState('')
+  const [tempNewPhone, setTempNewPhone] = useState('')
+  const [tempDays, setTempDays] = useState<1 | 3 | 7 | 30>(7)
+  const [tempTier, setTempTier] = useState<1 | 2>(1)
+  const [tempCode, setTempCode] = useState<{ id: string; code: string; expires_at: string } | null>(null)
+  const [tempHadPrevious, setTempHadPrevious] = useState(false)
+  const [tempCopied, setTempCopied] = useState(false)
 
   const companySlug = company?.slug && company.slug !== 'infinite-smells' ? company.slug : ''
   const catalogPath = companySlug ? `/catalogo/${companySlug}` : '/catalogo'
@@ -71,6 +96,162 @@ export default function InventarioPage() {
     } catch {
       if (typeof toast === "function") toast("No se pudo copiar el enlace", "err")
       else alert("No se pudo copiar el enlace")
+    }
+  }
+
+  const tempCodeOf = (c: TempClient) =>
+    (c.customer_codes ?? []).find((k) => k.code.startsWith('MAY-') && k.active && k.expires_at) ?? null
+
+  const tempFiltered = useMemo(() => {
+    const t = tempSearch.trim().toLowerCase()
+    return (tempClients ?? [])
+      .filter(
+        (c) =>
+          !t ||
+          c.name.toLowerCase().includes(t) ||
+          (c.phone ?? '').includes(t) ||
+          (c.customer_codes ?? []).some((k) => k.code.toLowerCase().includes(t)),
+      )
+      .slice(0, 8)
+  }, [tempClients, tempSearch])
+
+  async function openTempCode() {
+    setTempSearch('')
+    setTempClient(null)
+    setTempCreating(false)
+    setTempNewName('')
+    setTempNewPhone('')
+    setTempDays(7)
+    setTempTier(1)
+    setTempCode(null)
+    setTempHadPrevious(false)
+    setTempOpen(true)
+    setTempLoadingClients(true)
+    try {
+      let q = supabase.from('customers').select('id,name,phone,wholesale_tier,customer_codes(*)').order('name')
+      if (companyId) {
+        // Mismo criterio que Clientes: NULL legacy = empresa principal.
+        if (companyId === 'c0000000-0000-0000-0000-000000000001') q = q.or(`company_id.eq.${companyId},company_id.is.null`)
+        else q = q.eq('company_id', companyId)
+      }
+      setTempClients(await rows<TempClient>(q))
+    } catch (e) {
+      toast(errMsg(e), 'err')
+    } finally {
+      setTempLoadingClients(false)
+    }
+  }
+
+  function selectTempClient(c: TempClient) {
+    const existing = tempCodeOf(c)
+    const tier2 =
+      c.wholesale_tier === 2 ||
+      (c as any).wholesale_tier === '2' ||
+      (c.customer_codes ?? []).some((k) => (k as any).wholesale_tier === 2 || (k as any).wholesale_tier === '2')
+    setTempClient(c)
+    setTempCode(existing ? { id: existing.id ?? '', code: existing.code, expires_at: existing.expires_at! } : null)
+    setTempTier(tier2 ? 2 : 1)
+    setTempHadPrevious(false)
+  }
+
+  async function handleCreateTempProspect() {
+    if (!tempNewName.trim()) return toast('Escribe el nombre del prospecto', 'err')
+    setBusy(true)
+    try {
+      let createRes = await createCustomerAction({
+        companyId,
+        name: tempNewName.trim(),
+        phone: tempNewPhone.trim() || null,
+        notes: null,
+        active: true,
+        customer_type: 'final',
+        wholesale_tier: null,
+        discount_percent: 0,
+        credit_enabled: false,
+        credit_limit: null,
+      })
+      if (!createRes.ok && /column/i.test(createRes.error || '')) {
+        // La base de datos no tiene las columnas nuevas: reintento mínimo.
+        createRes = await createCustomerAction({
+          companyId,
+          name: tempNewName.trim(),
+          phone: tempNewPhone.trim() || null,
+          notes: null,
+          active: true,
+        })
+      }
+      if (!createRes.ok) throw new Error(createRes.error || 'Error al crear cliente')
+      const created: TempClient = {
+        id: createRes.id,
+        name: tempNewName.trim(),
+        phone: tempNewPhone.trim() || null,
+        wholesale_tier: null,
+        customer_codes: [],
+      }
+      setTempClients((prev) => (prev ? [...prev, created] : [created]))
+      setTempClient(created)
+      setTempCode(null)
+      setTempTier(1)
+      setTempCreating(false)
+      setTempNewName('')
+      setTempNewPhone('')
+      toast('Prospecto creado')
+    } catch (e: any) {
+      toast(e?.message || 'Error al crear prospecto', 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleGenerateTempCode() {
+    if (!tempClient) return
+    const hadPrevious = Boolean(tempCode)
+    setBusy(true)
+    try {
+      const res = await generateProspectCodeAction(tempClient.id, tempTier, tempDays)
+      if (res.success && res.code && res.expiresAt) {
+        setTempCode({ id: res.codeId || '', code: res.code, expires_at: res.expiresAt })
+        setTempHadPrevious(hadPrevious)
+        toast(`Código temporal ${res.code} generado`)
+      } else {
+        toast(res.error || 'Error al generar código temporal', 'err')
+      }
+    } catch (e: any) {
+      toast(e?.message || 'Error al generar código temporal', 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleRevokeTempCode() {
+    if (!tempClient || !tempCode?.id) return
+    setBusy(true)
+    try {
+      const res = await revokeProspectCodeAction(tempCode.id, tempClient.id)
+      if (res.success) {
+        setTempCode(null)
+        setTempHadPrevious(false)
+        toast('Código temporal revocado')
+      } else {
+        toast(res.error || 'Error al revocar código temporal', 'err')
+      }
+    } catch (e: any) {
+      toast(e?.message || 'Error al revocar código temporal', 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function copyTempLink() {
+    if (!tempCode) return
+    const link = `${window.location.origin}${catalogPath}?mayorista=${tempCode.code}`
+    try {
+      await navigator.clipboard.writeText(link)
+      setTempCopied(true)
+      setTimeout(() => setTempCopied(false), 2000)
+      toast('Enlace copiado al portapapeles')
+    } catch {
+      toast('No se pudo copiar el enlace', 'err')
     }
   }
 
@@ -203,17 +384,16 @@ export default function InventarioPage() {
         sub={storeName ? `Existencias en ${storeName}` : "Selecciona un punto de venta"}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setShareTab('wholesale')
-                setShare(true)
-              }}
-              className="btn-wholesale-catalog rounded-2xl border border-purple-700 bg-purple-700 hover:bg-purple-800 text-white dark:border-purple-500/40 dark:bg-purple-950/40 dark:hover:bg-purple-900/50 dark:text-purple-200 px-3.5 py-2 text-xs font-bold transition flex items-center gap-2 shadow-sm cursor-pointer active:scale-95"
-            >
-              <Crown size={14} className="text-amber-300 dark:text-purple-300 shrink-0" />
-              <span className="font-bold tracking-tight">Catálogo Al Por Mayor</span>
-            </button>
+            {isManager && (
+              <button
+                type="button"
+                onClick={() => void openTempCode()}
+                className="rounded-2xl border border-amber-700 bg-amber-600 hover:bg-amber-700 text-white dark:border-amber-500/40 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 dark:text-amber-200 px-3.5 py-2 text-xs font-bold transition flex items-center gap-2 shadow-sm cursor-pointer active:scale-95"
+              >
+                <Clock size={14} className="text-amber-100 dark:text-amber-300 shrink-0" />
+                <span className="font-bold tracking-tight">Código temporal</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -786,6 +966,252 @@ export default function InventarioPage() {
                 </a>
               </div>
             )}
+          </div>
+        </Modal>
+      )}
+      {tempOpen && (
+        <Modal
+          title="Código temporal — Catálogo al por mayor"
+          onClose={() => setTempOpen(false)}
+          wide
+          footer={
+            <button type="button" className="btn-ghost btn-sm" onClick={() => setTempOpen(false)}>
+              Cerrar
+            </button>
+          }
+        >
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-amber-200 dark:border-amber-500/25 bg-amber-50/90 dark:bg-amber-950/20 p-4 space-y-3.5">
+              <div>
+                <span className="text-xs font-extrabold uppercase tracking-wider text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
+                  <Clock size={14} className="text-amber-700 dark:text-amber-400" /> Código temporal para prospecto
+                </span>
+                <p className="text-[11px] text-amber-800/85 dark:text-amber-200/70 mt-0.5 font-medium">
+                  Comparte el catálogo al por mayor con alguien que aún no es cliente. El código vence solo en la fecha elegida.
+                </p>
+              </div>
+
+              {!tempClient ? (
+                <>
+                  <input
+                    className="field"
+                    placeholder="Buscar cliente por nombre o teléfono…"
+                    value={tempSearch}
+                    onChange={(e) => setTempSearch(e.target.value)}
+                    autoFocus
+                  />
+                  {tempLoadingClients ? (
+                    <p className="text-xs text-amber-900 dark:text-amber-200/70 text-center py-2">Cargando clientes…</p>
+                  ) : tempFiltered.length === 0 ? (
+                    <p className="text-xs text-amber-900 dark:text-amber-200/70 text-center py-2">
+                      {tempSearch.trim() ? 'Sin coincidencias. Puedes crear el prospecto abajo.' : 'Sin clientes.'}
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                      {tempFiltered.map((c) => {
+                        const hasTemp = Boolean(tempCodeOf(c))
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => selectTempClient(c)}
+                            className="w-full text-left rounded-xl border border-amber-200 dark:border-white/10 bg-white dark:bg-white/5 hover:bg-amber-100/50 dark:hover:bg-white/10 px-3 py-2 transition flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <span>
+                              <span className="block text-sm font-semibold text-amber-950 dark:text-sand-100">{c.name}</span>
+                              <span className="block text-[11px] text-amber-900/70 dark:text-amber-200/60">{c.phone ?? 'Sin teléfono'}</span>
+                            </span>
+                            {hasTemp && (
+                              <span className="shrink-0 rounded-full bg-amber-600 text-white px-2 py-0.5 text-[10px] font-bold">Temporal</span>
+                            )}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  {!tempCreating ? (
+                    <button
+                      type="button"
+                      onClick={() => setTempCreating(true)}
+                      className="text-xs font-bold text-amber-900 dark:text-amber-300 hover:underline cursor-pointer"
+                    >
+                      + Crear prospecto nuevo
+                    </button>
+                  ) : (
+                    <div className="space-y-2.5 pt-1 border-t border-amber-200 dark:border-amber-500/15">
+                      <Field label="Nombre del prospecto *">
+                        <input
+                          className="field"
+                          value={tempNewName}
+                          onChange={(e) => setTempNewName(e.target.value)}
+                          placeholder="Ej: Laura Martínez"
+                        />
+                      </Field>
+                      <Field label="Teléfono (opcional)">
+                        <input
+                          className="field"
+                          inputMode="tel"
+                          value={tempNewPhone}
+                          onChange={(e) => setTempNewPhone(e.target.value)}
+                          placeholder="Ej: 809-555-0102"
+                        />
+                      </Field>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleCreateTempProspect()}
+                          className="btn-primary btn-sm disabled:opacity-50"
+                        >
+                          Guardar prospecto y continuar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTempCreating(false)}
+                          className="btn-ghost btn-sm"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-full bg-amber-600 text-white px-3 py-1 text-xs font-bold">
+                      Para: {tempClient.name}{tempClient.phone ? ` · ${tempClient.phone}` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTempClient(null)
+                        setTempCode(null)
+                        setTempHadPrevious(false)
+                      }}
+                      className="text-xs font-bold text-amber-900 dark:text-amber-300 hover:underline cursor-pointer"
+                    >
+                      Cambiar
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-amber-950 dark:text-amber-300">Vigencia</span>
+                    {([1, 3, 7, 30] as const).map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setTempDays(d)}
+                        className={`rounded-full border px-3 py-1 text-xs font-bold transition cursor-pointer ${
+                          tempDays === d
+                            ? 'border-amber-700 bg-amber-600 text-white shadow-sm'
+                            : 'border-amber-200 dark:border-white/10 bg-white dark:bg-white/5 text-amber-950 dark:text-sand-100 hover:bg-amber-100/50'
+                        }`}
+                      >
+                        {d === 1 ? '24 horas' : `${d} días`}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTempTier(1)}
+                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                        tempTier === 1
+                          ? 'border-amber-700 bg-amber-600 text-white shadow-sm font-bold'
+                          : 'border-amber-200 dark:border-white/10 bg-white dark:bg-white/5 text-amber-950 dark:text-sand-100 hover:bg-amber-100/50'
+                      }`}
+                    >
+                      <span className="text-xs font-extrabold">Nivel 1: Al Mayor</span>
+                      <p className="text-[10px] mt-0.5 opacity-80 leading-snug">El prospecto ve el <strong>Precio Al Mayor</strong> estándar.</p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTempTier(2)}
+                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                        tempTier === 2
+                          ? 'border-amber-700 bg-amber-600 text-white shadow-sm font-bold'
+                          : 'border-amber-200 dark:border-white/10 bg-white dark:bg-white/5 text-amber-950 dark:text-sand-100 hover:bg-amber-100/50'
+                      }`}
+                    >
+                      <span className="text-xs font-extrabold">Nivel 2: Mayorista</span>
+                      <p className="text-[10px] mt-0.5 opacity-80 leading-snug">El prospecto ve el segundo <strong>Precio Mayorista</strong>.</p>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleGenerateTempCode()}
+                    className="rounded-xl border border-amber-700 dark:border-amber-500/40 bg-amber-600 hover:bg-amber-700 text-white font-bold px-3.5 py-2 text-xs shadow-sm transition flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50"
+                  >
+                    <Wand2 size={13} className="text-amber-100 shrink-0" />
+                    <span className="text-white font-bold">{tempCode ? 'Generar uno nuevo' : 'Generar código temporal'}</span>
+                  </button>
+
+                  {tempCode ? (
+                    <div className="space-y-2.5 pt-1 border-t border-amber-200 dark:border-amber-500/15">
+                      {tempHadPrevious && (
+                        <p className="text-[11px] font-semibold text-amber-900 dark:text-amber-200">
+                          El código anterior de este cliente quedó revocado.
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="rounded-xl border border-amber-300 dark:border-amber-500/40 bg-white dark:bg-black/50 px-3.5 py-1.5 font-mono font-extrabold text-sm text-amber-950 dark:text-amber-300 tracking-wider shadow-sm">
+                          {tempCode.code}
+                        </div>
+                        <span className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                          {new Date(tempCode.expires_at).getTime() < Date.now()
+                            ? `Venció el ${fmtDate(tempCode.expires_at)}`
+                            : `Vence: ${fmtDate(tempCode.expires_at)}`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void copyTempLink()}
+                          className="rounded-xl border border-amber-200 bg-white hover:bg-amber-100/70 text-amber-900 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10 dark:text-sand-100 px-3 py-1.5 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+                        >
+                          <Copy size={13} /> {tempCopied ? 'Copiado' : 'Copiar link de catálogo'}
+                        </button>
+                        {tempClient.phone && (() => {
+                          const link = `${window.location.origin}${catalogPath}?mayorista=${tempCode.code}`
+                          const businessName = company?.name || 'Infinite Smells'
+                          return (
+                            <a
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              href={`https://wa.me/${tempClient.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hola ${tempClient.name}, te comparto el catálogo al por mayor de ${businessName} con tu código temporal ${tempCode.code} (válido hasta ${fmtDate(tempCode.expires_at)}): ${link}`)}`}
+                              className="rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-1.5 text-xs font-semibold transition flex items-center gap-1.5 shadow-sm"
+                            >
+                              <MessageCircle size={13} /> Enviar por WhatsApp
+                            </a>
+                          )
+                        })()}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleRevokeTempCode()}
+                          className="rounded-xl border border-red-200 bg-white hover:bg-red-50 text-red-700 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10 dark:text-red-300 px-3 py-1.5 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
+                        >
+                          Revocar
+                        </button>
+                      </div>
+                      <p className="text-[11px] font-mono text-amber-900/80 dark:text-amber-300/80 truncate font-semibold">
+                        Link directo: {window.location.origin}{catalogPath}?mayorista={tempCode.code}
+                      </p>
+                      <p className="text-[11px] text-amber-800/85 dark:text-amber-200/70 font-medium">
+                        Puedes verlo o revocarlo cuando quieras en Clientes → {tempClient.name}. Si generas uno nuevo, este deja de funcionar.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-amber-300 dark:border-amber-500/30 bg-white/70 dark:bg-transparent p-3 text-center text-xs text-amber-900 dark:text-amber-200/70 font-medium">
+                      Sin código temporal activo. Elige la vigencia y el nivel y genera uno.
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         </Modal>
       )}
