@@ -101,10 +101,14 @@ export async function deleteCollaboratorAction(collaboratorId: string, companyId
     }
 
     // 4. Limpiar registros accesorios en 0 de inventario, ventas y pagos para prevenir violaciones de foreign key
+    // (incluye la solicitud de auto-registro: su `collaborator_id` referencia
+    // a este colaborador y sin borrarla el DELETE viola la FK
+    // `collaborator_registration` — pasó en la verificación en vivo del PR #30).
     try {
       await admin.from('collaborator_inventory').delete().eq('collaborator_id', cleanId)
       await admin.from('collaborator_payouts').delete().eq('collaborator_id', cleanId)
       await admin.from('collaborator_sales').delete().eq('collaborator_id', cleanId)
+      await admin.from('collaborator_registrations').delete().eq('collaborator_id', cleanId)
     } catch (cleanupErr: any) {
       console.warn('Aviso limpiando registros accesorios de colaborador:', cleanupErr?.message)
     }
