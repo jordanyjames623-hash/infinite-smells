@@ -47,6 +47,15 @@ async function findActiveCollaboratorByPhone(admin: AdminClient, phoneDigits: st
   )
 }
 
+// Resultado discriminado de la activación. `success` es literal
+// (`true | false`), no `boolean`: con `success: boolean` el llamador no
+// puede estrechar con `if (!res.success) return` y el build de Vercel
+// falla con TS2339 al leer `alreadyActive`/`code` (pasó en el PR #30,
+// misma familia que `res.blocked` en el PR #29).
+type ActivationResult =
+  | { success: true; alreadyActive: boolean; code: string | null; collaboratorId: string | null }
+  | { success: false; error: string }
+
 // Núcleo de activación, compartido por la vía automática (al entregar) y la
 // manual (Aceptar del admin). Idempotente: si la solicitud ya está activa,
 // no hace nada. Devuelve el código asignado.
@@ -54,13 +63,7 @@ async function activateRegistration(
   admin: AdminClient,
   registrationId: string,
   opts: { activatedVia: 'auto' | 'manual'; orderNumber?: number | null },
-): Promise<{
-  success: boolean
-  error?: string
-  alreadyActive?: boolean
-  code?: string | null
-  collaboratorId?: string | null
-}> {
+): Promise<ActivationResult> {
   const { data: reg, error } = await admin
     .from('collaborator_registrations')
     .select('*')
@@ -304,7 +307,7 @@ export async function getRegistrationStatusAction(token: string) {
 // el colaborador antes de que el pedido se entregue. Solo personal con
 // acceso a la empresa principal. El camino público sigue exigiendo el pedido
 // entregado de 2 piezas.
-export async function acceptRegistrationAction(registrationId: string) {
+export async function acceptRegistrationAction(registrationId: string): Promise<ActivationResult> {
   try {
     const cleanId = String(registrationId || '').trim()
     if (!UUID_RE.test(cleanId)) {
@@ -315,7 +318,7 @@ export async function acceptRegistrationAction(registrationId: string) {
     const res = await activateRegistration(admin, cleanId, { activatedVia: 'manual' })
     if (!res.success) return res
     if (res.alreadyActive) {
-      return { success: true, alreadyActive: true, code: res.code }
+      return { success: true, alreadyActive: true, code: res.code, collaboratorId: res.collaboratorId }
     }
     return { success: true, alreadyActive: false, code: res.code, collaboratorId: res.collaboratorId }
   } catch (err: any) {
