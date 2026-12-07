@@ -3,6 +3,7 @@
 import { getAdminClient } from '@/lib/supabase/admin'
 import { createSupabaseServer } from '@/lib/supabase/server'
 import { registerCommission } from '@/actions/checkout'
+import { activateRegistrationForOrderAction } from '@/actions/collaboratorRegistration'
 import { registrarAuditoria } from '@/actions/audit'
 import type { OrderStatus } from '@/lib/types'
 import { verifyServerTenantAccess } from '@/lib/serverAuth'
@@ -222,6 +223,22 @@ export async function updateOrderStatusAction({
         })
       } catch {
         // Ignorar si no está disponible
+      }
+    }
+
+    // 5. Auto-registro de colaborador: si el pedido llegó a Entregado y
+    // tiene una solicitud pendiente vinculada (marcador en notes o
+    // teléfono + nombre), activar el código. Nunca rompe el cambio de
+    // estado: cualquier fallo solo queda en el log y el admin puede activar
+    // manual desde Solicitudes pendientes.
+    if (nextStatus === 'delivered') {
+      try {
+        const act = await activateRegistrationForOrderAction(order.id)
+        if (!act.success) {
+          console.warn('Aviso: no se pudo activar auto-registro de colaborador:', act.error)
+        }
+      } catch (err) {
+        console.warn('Aviso: error activando auto-registro de colaborador:', err)
       }
     }
 
