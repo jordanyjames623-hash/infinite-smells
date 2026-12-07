@@ -4,12 +4,14 @@ import { useState } from 'react'
 import { useAdmin } from '@/components/admin/AdminContext'
 import { createExpenseRecord } from '@/actions/sales'
 import { deleteCollaboratorAction } from '@/actions/collaborators'
+import { acceptRegistrationAction, deleteRegistrationAction } from '@/actions/collaboratorRegistration'
 import { Field, Loading, Modal, PageTitle, td, th } from '@/components/admin/ui'
 import { rows, run, useLoad } from '@/components/admin/hooks'
 import { money } from '@/lib/format'
 import {
   Boxes,
   CheckCircle2,
+  ClipboardList,
   Clock,
   CreditCard,
   Edit2,
@@ -86,6 +88,29 @@ interface SimpleProduct {
   price: number
 }
 
+// Solicitud de auto-registro desde el catálogo (tabla collaborator_registrations).
+interface Registration {
+  id: string
+  company_id: string | null
+  name: string
+  phone: string
+  status: 'pending' | 'active' | 'rejected'
+  token: string
+  order_number: number | null
+  collaborator_id: string | null
+  code: string | null
+  activated_via: 'auto' | 'manual' | null
+  created_at: string
+  activated_at: string | null
+}
+
+interface LinkedOrder {
+  id: string
+  order_number: number
+  status: string
+  notes: string | null
+}
+
 export default function ColaboradoresPage() {
   const { supabase, storeId, stores, companyId, toast } = useAdmin()
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -157,6 +182,10 @@ export default function ColaboradoresPage() {
   })
   const [deleting, setDeleting] = useState(false)
 
+  // Solicitudes de auto-registro: confirmación de eliminación + bloqueo de botones
+  const [confirmRegDelete, setConfirmRegDelete] = useState<Registration | null>(null)
+  const [regBusy, setRegBusy] = useState(false)
+
   // Carga de datos
   const data = useLoad(async () => {
     const collabs = await rows<Collaborator>(
@@ -174,7 +203,22 @@ export default function ColaboradoresPage() {
     const payouts = await rows<PayoutRecord>(
       supabase.from('collaborator_payouts').select('*').order('created_at', { ascending: false })
     )
-    return { collabs, items, prods, sales, payouts }
+    // Solicitudes de auto-registro + pedidos ligados por el marcador. Si la
+    // tabla aún no existe (migración pendiente de aplicar en producción), la
+    // sección queda vacía sin romper el resto de la página.
+    let registrations: Registration[] = []
+    let linkedOrders: LinkedOrder[] = []
+    try {
+      registrations = await rows<Registration>(
+        supabase.from('collaborator_registrations').select('*').order('created_at', { ascending: false })
+      )
+      linkedOrders = await rows<LinkedOrder>(
+        supabase.from('orders').select('id, order_number, status, notes').like('notes', '%[REGISTRO-COLABORADOR:%')
+      )
+    } catch (e) {
+      console.warn('Solicitudes de auto-registro no disponibles:', e)
+    }
+    return { collabs, items, prods, sales, payouts, registrations, linkedOrders }
   }, [])
 
   const collabs = data.data?.collabs ?? []
@@ -182,6 +226,17 @@ export default function ColaboradoresPage() {
   const prods = data.data?.prods ?? []
   const sales = data.data?.sales ?? []
   const payouts = data.data?.payouts ?? []
+  const registrations = data.data?.registrations ?? []
+  const linkedOrders = data.data?.linkedOrders ?? []
+
+  const pendingRegs = registrations.filter((r) => r.status === 'pending')
+  const activeRegByCollab = new Map(
+    registrations
+      .filter((r) => r.status === 'active' && r.collaborator_id)
+      .map((r) => [r.collaborator_id as string, r]),
+  )
+  const linkedOrderFor = (reg: Registration) =>
+    linkedOrders.find((o) => (o.notes || '').includes(`[REGISTRO-COLABORADOR: ${reg.id}]`)) || null
 
   const activeCollab = collabs.find((c) => c.id === (selectedId ?? collabs[0]?.id))
   const activeItems = items.filter((it) => it.collaborator_id === activeCollab?.id)
@@ -256,6 +311,48 @@ export default function ColaboradoresPage() {
       toast(e?.message || 'Error al eliminar colaborador', 'err')
     } finally {
       setDeleting(false)
+    }
+  }
+
+  // Auto-registro: aceptar la solicitud antes de la entrega (override manual
+  // auditado) o eliminarla. La activación automática corre sola al entregar.
+  async function handleAcceptReg(reg: Registration) {
+    setRegBusy(true)
+    try {
+      const res = await acceptRegistrationAction(reg.id)
+      if (!res.success) {
+        toast(res.error || 'No se pudo aceptar la solicitud', 'err')
+        return
+      }
+      toast(
+        res.alreadyActive
+          ? 'La solicitud ya estaba activa'
+          : `Colaborador activado con código ${res.code}`,
+      )
+      data.reload()
+    } catch (e: any) {
+      toast(e?.message || 'No se pudo aceptar la solicitud', 'err')
+    } finally {
+      setRegBusy(false)
+    }
+  }
+
+  async function handleConfirmRegDelete() {
+    if (!confirmRegDelete) return
+    setRegBusy(true)
+    try {
+      const res = await deleteRegistrationAction(confirmRegDelete.id)
+      if (!res.success) {
+        toast(res.error || 'No se pudo eliminar la solicitud', 'err')
+        return
+      }
+      toast('Solicitud eliminada')
+      setConfirmRegDelete(null)
+      data.reload()
+    } catch (e: any) {
+      toast(e?.message || 'No se pudo eliminar la solicitud', 'err')
+    } finally {
+      setRegBusy(false)
     }
   }
 
@@ -594,6 +691,71 @@ export default function ColaboradoresPage() {
         </div>
       </div>
 
+      {/* SOLICITUDES PENDIENTES DE AUTO-REGISTRO */}
+      {pendingRegs.length > 0 && (
+        <div className="card p-6 mb-6">
+          <div className="flex items-center gap-2">
+            <ClipboardList size={18} className="text-amber-700" />
+            <h3 className="font-display text-lg font-bold text-army-950">
+              Solicitudes pendientes de auto-registro
+            </h3>
+            <span className="rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+              {pendingRegs.length}
+            </span>
+          </div>
+          <p className="text-xs text-black/55 mt-1 mb-4">
+            Personas que se registraron desde el catálogo. El código se activa solo cuando su pedido
+            de 2 piezas se marque como Entregado; también puedes aceptarlo antes con el botón Aceptar.
+          </p>
+          <div className="space-y-2">
+            {pendingRegs.map((r) => {
+              const linked = linkedOrderFor(r)
+              return (
+                <div
+                  key={r.id}
+                  className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-black/5 bg-white/[0.03] p-3.5"
+                >
+                  <div className="flex-1 min-w-0">
+                    <p className="font-semibold text-sand-50 text-sm">{r.name}</p>
+                    <p className="text-xs text-sand-200/70">
+                      {r.phone} · {new Date(r.created_at).toLocaleDateString('es-DO')}
+                    </p>
+                    {linked && (
+                      <p className="text-xs text-amber-300 mt-0.5">
+                        Pedido #{linked.order_number} ·{' '}
+                        {linked.status === 'delivered'
+                          ? 'Entregado'
+                          : linked.status === 'cancelled'
+                          ? 'Cancelado'
+                          : 'En curso'}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="btn-primary btn-sm"
+                      disabled={regBusy}
+                      onClick={() => void handleAcceptReg(r)}
+                    >
+                      Aceptar
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm"
+                      disabled={regBusy}
+                      onClick={() => setConfirmRegDelete(r)}
+                    >
+                      Eliminar
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       {data.loading && !data.data ? (
         <Loading error={data.error} />
       ) : collabs.length === 0 ? (
@@ -630,6 +792,7 @@ export default function ColaboradoresPage() {
               const isSelected = activeCollab?.id === c.id
               const cItems = items.filter((it) => it.collaborator_id === c.id)
               const count = cItems.reduce((acc, it) => acc + Number(it.quantity || 0), 0)
+              const autoReg = activeRegByCollab.get(c.id)
 
               return (
                 <div
@@ -647,6 +810,11 @@ export default function ColaboradoresPage() {
                       {c.code && (
                         <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 border border-emerald-500/25 px-1.5 py-0.5 text-[10px] font-mono font-bold text-emerald-300 mt-1">
                           🏷️ {c.code}
+                        </span>
+                      )}
+                      {autoReg && (
+                        <span className="inline-flex items-center gap-1 rounded bg-sky-500/15 border border-sky-500/25 px-1.5 py-0.5 text-[10px] font-bold text-sky-300 mt-1 ml-1">
+                          Auto-registro{autoReg.order_number ? ` · Pedido #${autoReg.order_number}` : ''}
                         </span>
                       )}
                     </div>
@@ -708,6 +876,15 @@ export default function ColaboradoresPage() {
                     ) : (
                       <span className="text-xs text-black/40 italic">Sin código asignado</span>
                     )}
+                    {(() => {
+                      const autoReg = activeRegByCollab.get(activeCollab.id)
+                      return autoReg ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-sky-100 border border-sky-300 px-2 py-0.5 text-xs font-bold text-sky-900">
+                          Auto-registro{autoReg.order_number ? ` · Pedido #${autoReg.order_number}` : ''} ·{' '}
+                          {autoReg.activated_via === 'manual' ? 'Aceptado por admin' : 'Activado al entregar'}
+                        </span>
+                      ) : null
+                    })()}
                     {activeCollab.phone && <span className="text-xs text-black/55">• {activeCollab.phone}</span>}
                   </div>
                 </div>
@@ -1349,6 +1526,46 @@ export default function ColaboradoresPage() {
               <p className="text-sand-200/60 pt-1 border-t border-white/5">
                 Mercancía asignada en mano: <strong className="text-sand-50">0 unidades</strong> • Comisiones pendientes: <strong className="text-sand-50">RD$0</strong>
               </p>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* MODAL CONFIRMAR ELIMINACIÓN DE SOLICITUD DE AUTO-REGISTRO */}
+      {confirmRegDelete && (
+        <Modal
+          title="Eliminar solicitud"
+          onClose={() => !regBusy && setConfirmRegDelete(null)}
+          footer={
+            <div className="flex items-center justify-end gap-3 w-full">
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => setConfirmRegDelete(null)}
+                disabled={regBusy}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn-danger btn-sm font-bold shadow-lift cursor-pointer flex items-center gap-1.5"
+                onClick={handleConfirmRegDelete}
+                disabled={regBusy}
+              >
+                <Trash2 size={14} />
+                {regBusy ? 'Eliminando…' : 'Eliminar solicitud'}
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-3">
+            <p className="text-sm text-sand-200">
+              ¿Eliminar esta solicitud de auto-registro? La persona no recibirá código y tendrá que
+              registrarse de nuevo.
+            </p>
+            <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5 text-xs space-y-1.5">
+              <span className="font-semibold text-sand-50 text-sm">{confirmRegDelete.name}</span>
+              <p className="text-sand-200/60">{confirmRegDelete.phone}</p>
             </div>
           </div>
         </Modal>

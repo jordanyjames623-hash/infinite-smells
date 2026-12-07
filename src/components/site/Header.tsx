@@ -98,6 +98,7 @@ export function Header() {
     : [
         { href: '/', label: 'Inicio' },
         { href: '/catalogo', label: 'Catálogo' },
+        { href: '/colaborador', label: 'Ser colaborador' },
         { href: '/#nosotros', label: 'Nosotros' },
         { href: '/#contacto', label: 'Contacto' },
       ]

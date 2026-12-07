@@ -529,7 +529,20 @@ export function CartView({
       ? `[Pago: ${paymentMethodLabel}${paymentReference.trim() ? ` · Ref: ${paymentReference.trim()}` : ''}]`
       : `[Pago: ${paymentMethodLabel}]`
 
-    const fullNotes = [wholesaleNote, notes.trim(), shippingNote, collabNote, paymentNote].filter(Boolean).join(' · ')
+    // Auto-registro de colaborador: marcador que liga el pedido a la
+    // solicitud pendiente (lo pone la página de estado al pulsar "Hacer mi
+    // pedido de 2 piezas"). El marcador solo es un puntero: la activación se
+    // verifica en servidor al entregar (identidad, unidades, estado) y nunca
+    // se activa nada por el marcador solo.
+    let registrationNote = ''
+    try {
+      const regId = sessionStorage.getItem('infinite_collab_registration_id') || ''
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(regId)) {
+        registrationNote = `[REGISTRO-COLABORADOR: ${regId}]`
+      }
+    } catch {}
+
+    const fullNotes = [wholesaleNote, notes.trim(), shippingNote, collabNote, paymentNote, registrationNote].filter(Boolean).join(' · ')
 
     const { data, error } = await supabase.rpc('place_catalog_order', {
       p_items: lines.map((l) => ({ product_id: l.id, quantity: l.qty })),
@@ -548,6 +561,12 @@ export function CartView({
       setErr('No se pudo procesar el pedido. Verifica los datos.')
       return
     }
+
+    // El pedido ya existe con su marcador: el enlace registro↔pedido queda
+    // guardado en notes y no debe repetirse en el próximo pedido.
+    try {
+      sessionStorage.removeItem('infinite_collab_registration_id')
+    } catch {}
 
     // SEC-013: pedido ya creado con su token: ahora sí se sube el
     // comprobante atado a ese pedido pendiente.
@@ -574,7 +593,7 @@ export function CartView({
     const paymentNoteFinal = paymentMethod === 'transfer'
       ? `[Pago: ${paymentMethodLabel}${paymentReference.trim() ? ` · Ref: ${paymentReference.trim()}` : ''}${uploadedReceiptUrl ? ` · Comprobante: ${uploadedReceiptUrl}` : ''}]`
       : `[Pago: ${paymentMethodLabel}]`
-    const finalNotes = [wholesaleNote, notes.trim(), shippingNote, collabNote, paymentNoteFinal].filter(Boolean).join(' · ')
+    const finalNotes = [wholesaleNote, notes.trim(), shippingNote, collabNote, paymentNoteFinal, registrationNote].filter(Boolean).join(' · ')
 
     // Actualización de orden con método de pago, referencia, comprobante, envío y colaborador
     const updatePayload: Record<string, any> = {
