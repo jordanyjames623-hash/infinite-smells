@@ -11,9 +11,11 @@ import { getTenantBrandingAction, type TenantBranding } from '@/actions/settings
 // Gorro de Santa en SVG (temporal, Navidad): rojo con borde blanco y pompón,
 // ligeramente inclinado, sentado encima del logo. Solo en la tienda principal
 // (sin activeTenant); no va en tiendas de otros negocios.
-// Offset -top-5/w-10: con -top-4 el pico del gorro apenas sobresalía ~3 px por
-// encima de la píldora y el borde la cortaba visualmente en móvil; con este
-// offset sobresalen ~7 px y el pico queda ~5 px dentro del viewport.
+// El gorro va ENTERO dentro de la píldora: la píldora está a 12 px del borde
+// superior del viewport (pt-3) y el logo a 22 px, así que un gorro que asome
+// por encima del borde se lee cortado en móvil (pasó con -top-4 y -top-5).
+// Con -top-2/w-9 el pico queda ~5 px por debajo del borde superior de la
+// píldora y el gorro completo se ve sobre el círculo del logo. NO subirlo.
 function SantaHat({ className = '' }: { className?: string }) {
   return (
     <svg
@@ -167,7 +169,7 @@ export function Header() {
             ) : (
               <span className="relative inline-block">
                 <Logo light={dark} logoUrl={branding?.logoUrl} name={branding?.name} />
-                <SantaHat className="-left-1 -top-5 w-10 -rotate-12" />
+                <SantaHat className="-left-1 -top-2 w-9 -rotate-12" />
               </span>
             )}
           </Link>
@@ -268,7 +270,7 @@ export function Header() {
               ) : (
                 <span className="relative inline-block">
                   <Logo light logoUrl={branding?.logoUrl} name={branding?.name} />
-                  <SantaHat className="-left-1 -top-5 w-10 -rotate-12" />
+                  <SantaHat className="-left-1 -top-2 w-9 -rotate-12" />
                 </span>
               )}
             </Link>
