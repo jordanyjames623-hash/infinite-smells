@@ -14,21 +14,26 @@ import { getTenantBrandingAction, type TenantBranding } from '@/actions/settings
 // El gorro va ENTERO dentro de la píldora: la píldora está a 12 px del borde
 // superior del viewport (pt-3) y el logo a 22 px, así que un gorro que asome
 // por encima del borde se lee cortado en móvil (pasó con -top-4 y -top-5).
-// Con -top-2/w-9 el pico queda ~5 px por debajo del borde superior de la
-// píldora y el gorro completo se ve sobre el círculo del logo. NO subirlo.
+// Con -top-0.5/w-9 el pico queda ~11 px por debajo del borde superior de la
+// píldora y el pompón cae sobre el círculo oscuro del logo. NO subirlo:
+// con -top-2 el pompón quedaba ~90% sobre la píldora clara (blanco sobre
+// blanco = invisible) y la punta se leía cortada aunque el pico estaba entero.
+// El stroke gris y el drop-shadow hacen legibles la banda y el pompón también
+// sobre fondo claro.
 function SantaHat({ className = '' }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 64 56"
       aria-hidden="true"
       className={`pointer-events-none absolute ${className}`}
+      style={{ filter: 'drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35))' }}
     >
       <path
         d="M4 42 C 6 20, 22 6, 40 6 C 50 6, 56 12, 55 20 C 54 27, 48 29, 43 26 C 36 21, 28 25, 24 33 C 21 38, 20 40, 20 42 Z"
         fill="#dc2626"
       />
-      <rect x="2" y="40" width="52" height="10" rx="5" fill="#ffffff" stroke="#e5e7eb" strokeWidth="1" />
-      <circle cx="53" cy="22" r="7" fill="#ffffff" stroke="#e5e7eb" strokeWidth="1" />
+      <rect x="2" y="40" width="52" height="10" rx="5" fill="#ffffff" stroke="#64748b" strokeWidth="1.5" />
+      <circle cx="53" cy="22" r="7" fill="#ffffff" stroke="#64748b" strokeWidth="1.5" />
     </svg>
   )
 }
@@ -169,7 +174,7 @@ export function Header() {
             ) : (
               <span className="relative inline-block">
                 <Logo light={dark} logoUrl={branding?.logoUrl} name={branding?.name} />
-                <SantaHat className="-left-1 -top-2 w-9 -rotate-12" />
+                <SantaHat className="-left-1 -top-0.5 w-9 -rotate-12" />
               </span>
             )}
           </Link>
@@ -270,7 +275,7 @@ export function Header() {
               ) : (
                 <span className="relative inline-block">
                   <Logo light logoUrl={branding?.logoUrl} name={branding?.name} />
-                  <SantaHat className="-left-1 -top-2 w-9 -rotate-12" />
+                  <SantaHat className="-left-1 -top-0.5 w-9 -rotate-12" />
                 </span>
               )}
             </Link>
