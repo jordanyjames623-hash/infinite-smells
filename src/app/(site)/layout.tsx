@@ -2,6 +2,7 @@ import { CatalogSettingsModal } from '@/components/site/CatalogSettingsModal'
 import type { ReactNode } from 'react'
 import { CartProvider } from '@/components/site/CartProvider'
 import { Header } from '@/components/site/Header'
+import { ChristmasDecor } from '@/components/site/ChristmasDecor'
 import { Footer } from '@/components/site/Footer'
 import { NextexChatWidget } from '@/components/common/NextexChatWidget'
 import { getPublicSettings } from '@/lib/data'
@@ -141,6 +142,7 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
         />
       </div>
       <Header />
+      <ChristmasDecor />
       <main>
         {children}
         <CatalogSettingsModal />

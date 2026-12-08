@@ -20,6 +20,10 @@ export default async function HomePage() {
   const featuredAll = products.filter((p) => p.featured)
   const featured = (featuredAll.length ? featuredAll : products).slice(0, 8)
   const hero = featured.filter((p) => p.image_url).slice(0, 2)
+  const daysToChristmas = Math.max(
+    0,
+    Math.ceil((new Date('2026-12-25T00:00:00-04:00').getTime() - Date.now()) / 86400000),
+  )
 
   return (
     <>
@@ -43,20 +47,23 @@ export default async function HomePage() {
         <div className="mx-auto grid max-w-6xl items-center gap-8 px-4 pb-14 pt-24 sm:px-6 sm:pb-20 sm:pt-32 lg:grid-cols-[1.15fr_0.85fr]">
           <div className="text-left">
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-army-300">
-              Infinite Smells
+              Feliz Navidad
             </p>
             <h1 className="mt-3 font-display text-4xl font-medium uppercase leading-[1.05] tracking-tight sm:text-6xl lg:text-[5.2rem]">
-              Fragancias que dejan huella
+              Regala una fragancia que deje huella
             </h1>
             <p className="mt-4 max-w-md text-base text-sand-200/80 sm:text-lg">
-              Más que un aroma, es una esencia.
+              Más que un aroma, es una esencia. Esta temporada elige el perfume perfecto para esa persona especial — o para ti.
+            </p>
+            <p className="mt-5 inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-sand-100">
+              Faltan para Navidad: {daysToChristmas} {daysToChristmas === 1 ? 'día' : 'días'}
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
               <Link href="/catalogo" className="btn-light px-6 py-3.5 text-sm font-medium sm:px-8 sm:py-4">
                 Explorar colección <ArrowRight size={16} />
               </Link>
-              <Link href="#nosotros" className="btn glass-dark px-6 py-3.5 text-sm text-sand-50 hover:!bg-white/10 sm:px-8 sm:py-4">
-                Conócenos
+              <Link href="/catalogo?categoria=decants" className="btn glass-dark px-6 py-3.5 text-sm text-sand-50 hover:!bg-white/10 sm:px-8 sm:py-4">
+                Ver decants
               </Link>
             </div>
           </div>
