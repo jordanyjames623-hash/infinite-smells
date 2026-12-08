@@ -8,6 +8,26 @@ import { Logo } from './Logo'
 import { useCart } from './CartProvider'
 import { getTenantBrandingAction, type TenantBranding } from '@/actions/settings'
 
+// Gorro de Santa en SVG (temporal, Navidad): rojo con borde blanco y pompón,
+// ligeramente inclinado, sentado encima del logo. Solo en la tienda principal
+// (sin activeTenant); no va en tiendas de otros negocios.
+function SantaHat({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 64 56"
+      aria-hidden="true"
+      className={`pointer-events-none absolute ${className}`}
+    >
+      <path
+        d="M4 42 C 6 20, 22 6, 40 6 C 50 6, 56 12, 55 20 C 54 27, 48 29, 43 26 C 36 21, 28 25, 24 33 C 21 38, 20 40, 20 42 Z"
+        fill="#dc2626"
+      />
+      <rect x="2" y="40" width="52" height="10" rx="5" fill="#ffffff" stroke="#e5e7eb" strokeWidth="1" />
+      <circle cx="53" cy="22" r="7" fill="#ffffff" stroke="#e5e7eb" strokeWidth="1" />
+    </svg>
+  )
+}
+
 export function Header() {
   const pathname = usePathname()
   const router = useRouter()
@@ -142,7 +162,10 @@ export function Header() {
                 </span>
               </div>
             ) : (
-              <Logo light={dark} logoUrl={branding?.logoUrl} name={branding?.name} />
+              <span className="relative inline-block">
+                <Logo light={dark} logoUrl={branding?.logoUrl} name={branding?.name} />
+                <SantaHat className="-left-1 -top-4 w-9 -rotate-12" />
+              </span>
             )}
           </Link>
 
@@ -240,7 +263,10 @@ export function Header() {
                   </span>
                 </div>
               ) : (
-                <Logo light logoUrl={branding?.logoUrl} name={branding?.name} />
+                <span className="relative inline-block">
+                  <Logo light logoUrl={branding?.logoUrl} name={branding?.name} />
+                  <SantaHat className="-left-1 -top-4 w-9 -rotate-12" />
+                </span>
               )}
             </Link>
             <button
