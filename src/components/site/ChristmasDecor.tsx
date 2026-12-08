@@ -208,7 +208,13 @@ export function ChristmasDecor() {
           pino superior metido detrás del borde inferior de la barra (tuck de
           14px) para que quede a ras y unida, sin hueco y sin sobresalir. Al
           bajar se encoge solo en vertical (scaleY), nunca se despega ni se
-          angosta. */}
+          angosta. Los adornos de los extremos van hacia adentro para que no
+          los recorten las esquinas redondeadas de la píldora (pasa en móvil
+          y en escritorio). En móvil (<640px) el SVG tiene alto fijo de 56px
+          y preserveAspectRatio slice: se recorta el centro (campana, pascuas,
+          bastones) y la guirnalda se ve completa y legible en vez de una
+          franja fina; en escritorio (≥640px) el alto es automático y no se
+          recorta nada. */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-40 px-3 pt-3 sm:px-6 sm:pt-4">
         <div className="mx-auto max-w-6xl">
           <div
@@ -219,7 +225,7 @@ export function ChristmasDecor() {
               transition: 'transform 300ms ease',
             }}
           >
-            <svg viewBox="0 0 1200 104" className="block h-auto w-full">
+            <svg viewBox="0 0 1200 104" preserveAspectRatio="xMidYMid slice" className="block h-14 w-full sm:h-auto">
               <defs>
                 <g id="xmas-sprig" stroke="#166534" strokeWidth="2.6" strokeLinecap="round" fill="none">
                   <path d="M20 1 L20 33" stroke="#14532d" strokeWidth="3" />
@@ -229,7 +235,7 @@ export function ChristmasDecor() {
 
               {/* Banda de pino superior */}
               <path d="M0 8 Q300 2 600 9 T1200 8 L1200 30 Q900 38 600 31 T0 30 Z" fill="#14532d" />
-              {[30, 105, 180, 255, 330, 405, 480, 555, 630, 705, 780, 855, 930, 1005, 1080, 1150].map((x, i) => (
+              {[72, 105, 180, 255, 330, 405, 480, 555, 630, 705, 780, 855, 930, 1005, 1080, 1128].map((x, i) => (
                 <use
                   key={x}
                   href="#xmas-sprig"
@@ -241,23 +247,23 @@ export function ChristmasDecor() {
               <circle cx="250" cy="16" r="4" fill="#dc2626" />
               <circle cx="700" cy="12" r="4" fill="#dc2626" />
               <circle cx="950" cy="16" r="4" fill="#dc2626" />
-              <circle cx="60" cy="20" r="3.5" fill="#dc2626" />
-              <circle cx="1140" cy="20" r="3.5" fill="#dc2626" />
+              <circle cx="108" cy="20" r="3.5" fill="#dc2626" />
+              <circle cx="1092" cy="20" r="3.5" fill="#dc2626" />
 
               {/* Flores de pascua */}
-              <Poinsettia x={120} y={42} scale={0.42} />
-              <Poinsettia x={300} y={50} scale={0.62} />
+              <Poinsettia x={168} y={42} scale={0.42} />
+              <Poinsettia x={340} y={50} scale={0.62} />
               <Poinsettia x={600} y={44} scale={0.58} gold />
-              <Poinsettia x={900} y={50} scale={0.62} />
-              <Poinsettia x={1080} y={42} scale={0.42} />
+              <Poinsettia x={860} y={50} scale={0.62} />
+              <Poinsettia x={1032} y={42} scale={0.42} />
 
               {/* Bastones de caramelo */}
               <CandyCane x={455} y={22} />
               <CandyCane x={770} y={22} flip />
 
               {/* Piñas */}
-              <Pinecone x={185} y={64} scale={0.9} />
-              <Pinecone x={1015} y={64} scale={0.9} />
+              <Pinecone x={218} y={64} scale={0.9} />
+              <Pinecone x={982} y={64} scale={0.9} />
 
               {/* Cintas rojas rizadas en los extremos */}
               <path
@@ -266,7 +272,7 @@ export function ChristmasDecor() {
                 strokeWidth="6"
                 fill="none"
                 strokeLinecap="round"
-                transform="translate(34 26)"
+                transform="translate(96 26)"
               />
               <path
                 d="M0 0 C 22 2, 34 16, 22 28 C 13 37, -2 32, 4 20"
@@ -274,7 +280,7 @@ export function ChristmasDecor() {
                 strokeWidth="6"
                 fill="none"
                 strokeLinecap="round"
-                transform="translate(1166 26) scale(-1 1)"
+                transform="translate(1104 26) scale(-1 1)"
               />
 
               {/* Acebo con bayas */}
