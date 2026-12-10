@@ -82,7 +82,7 @@ export function CatalogView({
 
   const list = useMemo(() => {
     const term = q.trim().toLowerCase()
-    return baseProducts.filter((p) => {
+    const filtered = baseProducts.filter((p) => {
       // 1. Filtro de Ofertas
       if (showSales && !(Number(p.discount_percent) > 0)) {
         return false
@@ -114,6 +114,12 @@ export function CatalogView({
       const sku = (p.sku || '').toLowerCase()
       return name.includes(term) || brand.includes(term) || desc.includes(term) || sku.includes(term)
     })
+    // Disponibles arriba y agotados abajo, sin tocar el orden relativo dentro de cada grupo.
+    // Misma definición de "disponible" que el filtro "Solo disponibles" de arriba:
+    // frasco con stock o decants con al menos 5 ml restantes.
+    const isAvailable = (p: CatalogProduct) =>
+      p.in_stock || (p.has_decants && (p.remaining_ml ?? 0) >= 5)
+    return [...filtered.filter(isAvailable), ...filtered.filter((p) => !isAvailable(p))]
   }, [baseProducts, q, cat, onlyStock, showSales, sizeFilter])
 
   const regularCategories = useMemo(() => {
