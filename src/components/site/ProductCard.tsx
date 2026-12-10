@@ -266,9 +266,9 @@ export function ProductCard({
               </div>
             </div>
           ) : (
-            <div className="mt-2.5 flex items-baseline gap-2">
+            <div className="mt-2.5 flex flex-col gap-1">
               {selectedVariant === 'bottle' && p.discount_percent && p.discount_percent > 0 && p.original_price && p.original_price > p.price ? (
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-xs text-black/40 line-through dark:text-white/40 tabular-nums">
                     {money(p.original_price)}
                   </span>
@@ -277,14 +277,16 @@ export function ProductCard({
                   </span>
                 </div>
               ) : null}
-              <span className="product-price font-display text-lg font-bold text-army-950 dark:text-emerald-400 tabular-nums">
-                {money(currentPrice)}
-              </span>
-              {p.has_decants && (
-                <span className="text-[10px] text-sand-200/50 font-mono">
-                  {selectedVariant === '5ml' ? '· 5ml' : selectedVariant === '10ml' ? '· 10ml' : '· Frasco'}
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="product-price font-display text-lg font-bold text-army-950 dark:text-emerald-400 tabular-nums">
+                  {money(currentPrice)}
                 </span>
-              )}
+                {p.has_decants && (
+                  <span className="text-[10px] text-sand-200/50 font-mono">
+                    {selectedVariant === '5ml' ? '· 5ml' : selectedVariant === '10ml' ? '· 10ml' : '· Frasco'}
+                  </span>
+                )}
+              </div>
             </div>
           )}
         </div>
