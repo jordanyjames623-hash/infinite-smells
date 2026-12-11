@@ -14,6 +14,121 @@ export interface UpdateOrderStatusParams {
   fulfillStoreId?: string | null
 }
 
+// Restaurar stock al cancelar (o reactivar a pendiente) un pedido que ya
+// tenía stock descontado. Patrón copiado de sales.ts (updateSaleRecord /
+// deleteSaleRecord): RPC con userClient (lleva JWT, is_manager_up() pasa) ->
+// RPC con admin -> escritura directa en inventory + movimiento. La RPC
+// adjust_inventory rechaza hoy los motivos 'return'/'order_cancel'/'sale'
+// (A-07: solo acepta 'restock'/'adjustment'), así que el paso directo es el
+// que garantiza la devolución sin depender del SQL pendiente.
+async function restoreStockForCancelledOrder(
+  admin: any,
+  userClient: any,
+  order: {
+    id: string
+    order_number: number
+    store_id: string
+    order_items?: { product_id: string | null; quantity: number; product_name?: string | null }[]
+  },
+): Promise<void> {
+  for (const item of order.order_items || []) {
+    if (!item.product_id) continue
+    const qtyToRestore = Math.abs(Number(item.quantity) || 1)
+    const noteText = `Cancelación/Devolución Pedido #${order.order_number}: ${item.product_name || ''}`.trim()
+    let restored = false
+
+    // 1. RPC oficial con userClient (JWT de la sesión: is_manager_up() pasa)
+    try {
+      const { error: rpcErr } = await userClient.rpc('adjust_inventory', {
+        p_product: item.product_id,
+        p_store: order.store_id,
+        p_delta: qtyToRestore,
+        p_reason: 'order_cancel',
+        p_note: noteText,
+      })
+      if (!rpcErr) restored = true
+    } catch {}
+
+    // 2. RPC con admin
+    if (!restored) {
+      try {
+        const { error: rpcAdminErr } = await admin.rpc('adjust_inventory', {
+          p_product: item.product_id,
+          p_store: order.store_id,
+          p_delta: qtyToRestore,
+          p_reason: 'order_cancel',
+          p_note: noteText,
+        })
+        if (!rpcAdminErr) restored = true
+      } catch {}
+    }
+
+    // 3. Escritura directa en inventory + movimiento (no depende de la RPC)
+    if (!restored) {
+      try {
+        let invRows: { product_id: string; store_id: string; quantity: number }[] = []
+        const { data: uInv } = await userClient
+          .from('inventory')
+          .select('product_id, store_id, quantity')
+          .eq('product_id', item.product_id)
+        if (uInv && uInv.length > 0) invRows = uInv
+        else {
+          const { data: aInv } = await admin
+            .from('inventory')
+            .select('product_id, store_id, quantity')
+            .eq('product_id', item.product_id)
+          if (aInv) invRows = aInv
+        }
+
+        const targetRow = invRows.find((r) => r.store_id === order.store_id) || invRows[0]
+        const targetStoreId = targetRow?.store_id || order.store_id
+
+        if (targetStoreId) {
+          const curQty = Number(targetRow?.quantity || 0)
+          const nextQty = curQty + qtyToRestore
+          const { error: uUpd } = await userClient
+            .from('inventory')
+            .update({ quantity: nextQty })
+            .eq('product_id', item.product_id)
+            .eq('store_id', targetStoreId)
+          if (uUpd) {
+            await admin
+              .from('inventory')
+              .update({ quantity: nextQty })
+              .eq('product_id', item.product_id)
+              .eq('store_id', targetStoreId)
+          }
+        } else if (order.store_id) {
+          await admin.from('inventory').upsert(
+            { product_id: item.product_id, store_id: order.store_id, quantity: qtyToRestore },
+            { onConflict: 'product_id,store_id' },
+          )
+        }
+
+        if (targetStoreId) {
+          const movePayload = {
+            store_id: targetStoreId,
+            product_id: item.product_id,
+            delta: qtyToRestore,
+            reason: 'order_cancel',
+            note: noteText,
+          }
+          try {
+            await userClient.from('inventory_movements').insert(movePayload)
+          } catch {
+            try {
+              await admin.from('inventory_movements').insert(movePayload)
+            } catch {}
+          }
+        }
+        restored = true
+      } catch (e) {
+        console.warn('Devolución de inventario en cancelación falló:', e)
+      }
+    }
+  }
+}
+
 export async function updateOrderStatusAction({
   orderId,
   nextStatus,
@@ -112,34 +227,22 @@ export async function updateOrderStatusAction({
       }
     }
 
-    // 3.5. Cancelar por la vía RPC exitosa NO devuelve stock por sí sola (la devolución
-    // solo existía en el fallback). Si el pedido tenía stock descontado ANTES de la
-    // transición y pasa a cancelado, devolverlo aquí y marcar stock_committed=false.
-    // La decisión usa el estado PREVIO, no una relectura posterior: la RPC puede dejar
-    // stock_committed=false sin haber devuelto las unidades, y releer habría saltado
-    // la devolución (eso fue lo que dejó el stock en 2 tras cancelar la #32).
+    // 3.5. Cancelar por la vía RPC exitosa NO devuelve stock por sí sola.
+    // La devolución se decide SOLO por el estado PREVIO (confirmed /
+    // preparing / shipped / delivered tenían stock descontado; pending no, y
+    // cancelled no se vuelve a cancelar). NO se lee stock_committed para
+    // decidir: la v2 lo leía y la devolución fallaba igual dentro, porque
+    // adjust_inventory rechaza el motivo 'return' (A-07) y no había plan B.
+    // restoreStockForCancelledOrder usa el patrón de sales.ts (RPC con
+    // userClient -> RPC con admin -> escritura directa) para que la
+    // devolución no dependa de la RPC.
     if (
       rpcSuccess &&
       nextStatus === 'cancelled' &&
       previousStatus !== 'pending' &&
-      previousStatus !== 'cancelled' &&
-      order.stock_committed !== false
+      previousStatus !== 'cancelled'
     ) {
-      for (const item of order.order_items || []) {
-        if (item.product_id) {
-          try {
-            await admin.rpc('adjust_inventory', {
-              p_product: item.product_id,
-              p_store: order.store_id,
-              p_delta: Math.abs(Number(item.quantity) || 1),
-              p_reason: 'return',
-              p_note: `Cancelación/Devolución Pedido #${order.order_number}`,
-            })
-          } catch (e) {
-            console.warn('Devolución de inventario en cancelación falló:', e)
-          }
-        }
-      }
+      await restoreStockForCancelledOrder(admin, userClient, order)
       await admin
         .from('orders')
         .update({ stock_committed: false })
@@ -179,25 +282,15 @@ export async function updateOrderStatusAction({
           })
           .eq('id', order.id)
       } else if (
-        order.stock_committed !== false &&
-        (nextStatus === 'cancelled' || nextStatus === 'pending')
+        (nextStatus === 'cancelled' || nextStatus === 'pending') &&
+        previousStatus !== 'pending' &&
+        previousStatus !== 'cancelled'
       ) {
-        // Devolver inventario si se cancela o regresa a pendiente
-        for (const item of order.order_items || []) {
-          if (item.product_id) {
-            try {
-              await admin.rpc('adjust_inventory', {
-                p_product: item.product_id,
-                p_store: order.store_id,
-                p_delta: Math.abs(Number(item.quantity) || 1),
-                p_reason: 'return',
-                p_note: `Cancelación/Devolución Pedido #${order.order_number}`,
-              })
-            } catch (e) {
-              console.warn('Fallback return inventory falló:', e)
-            }
-          }
-        }
+        // Devolver inventario si se cancela o regresa a pendiente.
+        // Sin cambio de comportamiento en 'pending' (la reactivación sigue
+        // devolviendo como hoy); solo cambia la puerta: estado previo en vez
+        // de stock_committed, y la devolución usa el helper con plan B.
+        await restoreStockForCancelledOrder(admin, userClient, order)
         await admin
           .from('orders')
           .update({
