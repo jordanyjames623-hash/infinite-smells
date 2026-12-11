@@ -113,12 +113,15 @@ async function restoreStockForCancelledOrder(
             reason: 'order_cancel',
             note: noteText,
           }
-          try {
-            await userClient.from('inventory_movements').insert(movePayload)
-          } catch {
-            try {
-              await admin.from('inventory_movements').insert(movePayload)
-            } catch {}
+          // El cliente de Supabase devuelve el error en { error } en vez de
+          // lanzarlo: el try/catch no rescata el fallo de RLS (la tabla no
+          // tiene política de INSERT) y el respaldo al admin nunca corría.
+          // Revisar el error devuelto y reintentar por admin (#234b).
+          const { error: mErr } = await userClient
+            .from('inventory_movements')
+            .insert(movePayload)
+          if (mErr) {
+            await admin.from('inventory_movements').insert(movePayload)
           }
         }
         restored = true
