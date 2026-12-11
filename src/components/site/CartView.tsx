@@ -224,7 +224,7 @@ export function CartView({
     const t = setTimeout(async () => {
       const { data, error } = await supabase.rpc('price_cart', {
         p_items: lines.map((l) => ({ product_id: l.id, quantity: l.qty })),
-        p_code: code || null,
+        p_code: effectiveCode || null,
         p_delivery: delivery,
       })
       if (mine !== seq.current) return
@@ -289,7 +289,7 @@ export function CartView({
       setPriced(d)
     }, 250)
     return () => clearTimeout(t)
-  }, [linesKey, code, delivery, isCartReady, isWholesale, wholesaleCustomer?.tier])
+  }, [linesKey, code, delivery, isCartReady, isWholesale, wholesaleCustomer?.tier, wholesaleCustomer?.code])
 
   // Sincronizar precios mayoristas si los productos del catálogo terminan de cargar tras el RPC
   useEffect(() => {
@@ -335,6 +335,16 @@ export function CartView({
   }, [priced])
   const issueIds = useMemo(() => new Set((priced?.issues ?? []).map((i) => i.product_id)), [priced])
   const applied = !!code && appliedCode === code
+
+  // El código mayorista de la sesión activa es el mismo código que el
+  // servidor necesita en p_code. La sesión se puede activar desde la URL
+  // (?mayorista=MAY-...) o desde el modal del catálogo, y en esos dos
+  // caminos nunca se escribe el campo `code` del carrito (solo applyCode,
+  // al teclear el código en el carrito, hace setCode). Sin esto,
+  // place_catalog_order recibe p_code: null y tarifa a PVP aunque el
+  // carrito muestre N1 (fallo #103). El código tecleado manda sobre el de
+  // la sesión; sin código ni sesión, queda '' y el pedido es PVP normal.
+  const effectiveCode = code || wholesaleCustomer?.code || ''
 
   async function applyCode() {
     const c = codeInput.trim().toUpperCase()
@@ -546,7 +556,7 @@ export function CartView({
 
     const { data, error } = await supabase.rpc('place_catalog_order', {
       p_items: lines.map((l) => ({ product_id: l.id, quantity: l.qty })),
-      p_code: code || null,
+      p_code: effectiveCode || null,
       p_customer_name: name.trim(),
       p_customer_phone: phone.trim(),
       p_delivery: delivery,
